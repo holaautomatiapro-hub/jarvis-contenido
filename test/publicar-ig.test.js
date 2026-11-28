@@ -178,6 +178,21 @@ describe('publicador', () => {
     assert.equal(jarvis.actualizarPieza(p.id, { portada: null }).portada, null);
   });
 
+  test('reel de prueba: manda trial_params (MANUAL o SS_PERFORMANCE) y no lo comparte al feed', async () => {
+    const { jarvis, pub, llamadas } = entorno();
+    const p = jarvis.crearPieza({ titulo: 'Reel de prueba', formato: 'Reel', archivos: [mp4()], ig_prueba: 'manual' });
+    assert.equal(jarvis.listarPiezas().find((x) => x.id === p.id).ig_prueba, 'manual');
+    pub.publicarAhora(p.id);
+    await new Promise((ok) => setTimeout(ok, 30));
+    await pub.revisar();
+    const cont = llamadas.find((l) => l.ruta === 'ig1/media').body;
+    assert.equal(cont.media_type, 'REELS');
+    assert.deepEqual(JSON.parse(cont.trial_params), { graduation_strategy: 'MANUAL' });
+    assert.equal(cont.share_to_feed, undefined);
+    assert.equal(jarvis.actualizarPieza(p.id, { ig_prueba: 'automatica' }).ig_prueba, 'automatica');
+    assert.equal(jarvis.actualizarPieza(p.id, { ig_prueba: 'otra-cosa' }).ig_prueba, null);
+  });
+
   test('carrusel: un contenedor por archivo y luego el carrusel', async () => {
     const { jarvis, pub, llamadas } = entorno();
     const p = jarvis.crearPieza({ titulo: 'Carr', formato: 'Carrusel', archivos: [jpg(), mp4()] });

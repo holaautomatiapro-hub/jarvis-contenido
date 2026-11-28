@@ -266,6 +266,8 @@ export function openDb(file) {
   ]) migrar(sql);
   // Cómo se unió la pieza con su publicación de Instagram: jarvis, enlace, caption, fecha, manual o ninguna (soltada a mano)
   migrar('ALTER TABLE piezas ADD COLUMN ig_vinculo TEXT');
+  // Reel de prueba de Instagram (solo lo ven quienes no te siguen): null, 'manual' o 'automatica'
+  migrar('ALTER TABLE piezas ADD COLUMN ig_prueba TEXT');
   // Estrategia: cada semana del calendario de marketing (atraer, educar o vender) y, si se cambia, su propia tabla de días
   db.exec(`CREATE TABLE IF NOT EXISTS estrategia_semanas (
     lunes TEXT PRIMARY KEY,

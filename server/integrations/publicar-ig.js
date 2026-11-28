@@ -161,10 +161,17 @@ export function createPublicadorIg({ db, jarvis, instagram, almacen, archivos, f
     } else if (!st.contenedor) {
       paso('preparando la publicación en Instagram…');
       const s = st.subidos[0];
-      const params = tipo === 'REELS' ? { media_type: 'REELS', video_url: s.url, caption, share_to_feed: true, ...(st.portada?.url ? { cover_url: st.portada.url } : {}) }
+      // Reel de prueba: solo se enseña a quienes no te siguen; con MANUAL lo pasas tú a tus seguidores desde la app,
+      // con SS_PERFORMANCE Instagram lo pasa solo si funciona bien. No va al feed hasta que se pase.
+      const prueba = tipo === 'REELS' && ['manual', 'automatica'].includes(p.ig_prueba) ? { trial_params: { graduation_strategy: p.ig_prueba === 'automatica' ? 'SS_PERFORMANCE' : 'MANUAL' } } : null;
+      const params = tipo === 'REELS' ? { media_type: 'REELS', video_url: s.url, caption, ...(prueba || { share_to_feed: true }), ...(st.portada?.url ? { cover_url: st.portada.url } : {}) }
         : tipo === 'STORIES' ? { media_type: 'STORIES', ...(s.video ? { video_url: s.url } : { image_url: s.url }) }
           : { image_url: s.url, caption };
-      st.contenedor = (await g.post(`${c.igUserId}/media`, params)).id;
+      try { st.contenedor = (await g.post(`${c.igUserId}/media`, params)).id; }
+      catch (e) {
+        if (!prueba) throw e;
+        throw new PublicarError(`Instagram no ha aceptado el reel de prueba (${e.message}). Si tu cuenta aún no los admite, quita «reel de prueba» y guarda: se publicará como reel normal.`);
+      }
       guardar();
     }
     if (st.paso !== 'Instagram está procesando el archivo…') paso('Instagram está procesando el archivo…');
@@ -180,7 +187,7 @@ export function createPublicadorIg({ db, jarvis, instagram, almacen, archivos, f
     // Si la pieza tenía preparada su versión de Instagram (en «Versiones por red»), también queda publicada
     if (RED_DE_TIPO_IG[tipo]) db.prepare("UPDATE pub_versiones SET estado = 'publicado', publicado = datetime('now','localtime'), actualizado = datetime('now','localtime') WHERE pieza_id = ? AND red = ? AND estado != 'publicado'").run(p.id, RED_DE_TIPO_IG[tipo]);
     almacen.borrar(st.subidos.map((s) => s.ruta).filter(Boolean));
-    jarvis.registrar('Contenido', `Publicado en Instagram (${NOMBRE_TIPO_IG[tipo]}): ${p.titulo}`, 'dashboard');
+    jarvis.registrar('Contenido', `Publicado en Instagram (${NOMBRE_TIPO_IG[tipo]}${tipo === 'REELS' && p.ig_prueba ? ', reel de prueba' : ''}): ${p.titulo}`, 'dashboard');
     return { listo: true, permalink };
   }
 

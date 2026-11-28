@@ -72,11 +72,16 @@ function Pildoras({ opciones, valor, onCambio, color }) {
 }
 
 // ---------- Publicar en Instagram (solo si tú marcas la casilla) ----------
-function CajaInstagram({ ig, pieza, plan, marcado, onMarcar, onAhora, onConvertir, onRepublicar, ocupado, texto = 'Publicar sola en Instagram el día y la hora de arriba' }) {
+// Reel normal o de prueba (solo lo ven quienes no te siguen; se pasa a tus seguidores a mano o solo si funciona)
+const OPCIONES_PRUEBA = [['', 'Reel normal'], ['manual', 'De prueba · lo paso yo'], ['automatica', 'De prueba · automático']];
+
+function CajaInstagram({ ig, pieza, plan, marcado, onMarcar, onAhora, onConvertir, onRepublicar, ocupado, prueba = '', onPrueba = null, texto = 'Publicar sola en Instagram el día y la hora de arriba' }) {
   if (pieza.ig_estado === 'publicado') {
     return (
       <div className="caja-ig ok">
-        <Icon name="instagram" size={14} /> Publicada en Instagram{pieza.ig_permalink && <> · <a href={pieza.ig_permalink} target="_blank" rel="noreferrer">verla ↗</a></>}
+        <Icon name="instagram" size={14} /> Publicada en Instagram{pieza.ig_prueba ? ' como reel de prueba' : ''}{pieza.ig_permalink && <> · <a href={pieza.ig_permalink} target="_blank" rel="noreferrer">verla ↗</a></>}
+        {pieza.ig_prueba === 'manual' && <div className="caja-ig-linea">Solo la ven quienes no te siguen: si funciona, pásala a tus seguidores desde la app de Instagram.</div>}
+        {pieza.ig_prueba === 'automatica' && <div className="caja-ig-linea">Solo la ven quienes no te siguen; Instagram la pasará a tus seguidores si funciona bien.</div>}
         {onRepublicar && <button type="button" className="link-btn caja-ig-repub" onClick={onRepublicar} disabled={ocupado}>Volver a publicar otro día</button>}
       </div>
     );
@@ -92,7 +97,15 @@ function CajaInstagram({ ig, pieza, plan, marcado, onMarcar, onAhora, onConverti
       {pieza.ig_estado === 'error' && <div className="caja-ig-linea error">No se pudo publicar: {pieza.ig_error}. Corrige lo que haga falta y guarda: se vuelve a intentar.</div>}
       {marcado && plan.problemas.length > 0 && <ul className="caja-ig-problemas">{plan.problemas.map((x) => <li key={x}>{x}</li>)}</ul>}
       {marcado && onConvertir && plan.problemas.some((x) => /no es JPG/.test(x)) && <button type="button" className="btn btn-sec caja-ig-convertir" onClick={onConvertir} disabled={ocupado}>Convertir las imágenes a JPG</button>}
-      {marcado && !plan.problemas.length && <div className="caja-ig-linea ok">Se publicará como {NOMBRE_TIPO_IG[plan.tipo]}.</div>}
+      {onPrueba && plan.tipo === 'REELS' && (
+        <div className="caja-ig-prueba">
+          <div className="seg seg-mini" role="group" aria-label="Reel normal o de prueba">
+            {OPCIONES_PRUEBA.map(([v, t]) => <button type="button" key={v || 'normal'} className={(prueba || '') === v ? 'on' : ''} onClick={() => onPrueba(v || null)} disabled={ocupado}>{t}</button>)}
+          </div>
+          {prueba && <small className="ayuda">{prueba === 'manual' ? 'Solo lo verán quienes no te siguen. Si funciona, lo pasas a tus seguidores desde la app de Instagram.' : 'Solo lo verán quienes no te siguen. Instagram lo pasa a tus seguidores solo si funciona bien.'}</small>}
+        </div>
+      )}
+      {marcado && !plan.problemas.length && <div className="caja-ig-linea ok">Se publicará como {NOMBRE_TIPO_IG[plan.tipo]}{plan.tipo === 'REELS' && prueba ? ' de prueba' : ''}.</div>}
       {onAhora && <button type="button" className="btn btn-sec caja-ig-ahora" onClick={onAhora} disabled={ocupado}><Icon name="send" size={13} />Publicar ahora en Instagram</button>}
     </div>
   );
@@ -128,7 +141,7 @@ export function EditorContenido({ pieza, carpetas, ig, onClose, onGuardado, onVi
     estado: pieza.estado || 'idea', fecha: pieza.fecha || '', hora: pieza.hora || '', caption: pieza.caption || '', video_url: pieza.video_url || '',
     publicar_ig: Boolean(pieza.publicar_ig), leadmagnet: Boolean(pieza.leadmagnet), leadmagnet_url: pieza.leadmagnet_url || '',
     pilar: pieza.pilar || '', objetivo: pieza.objetivo || '', gancho: pieza.gancho || '', cta: pieza.cta || '', categoria: pieza.categoria || '',
-    deposito: Boolean(pieza.deposito),
+    deposito: Boolean(pieza.deposito), ig_prueba: pieza.ig_prueba || null,
   }));
   const padre = pieza.padre_id ? piezas.find((p) => p.id === pieza.padre_id) : null;
   const derivadas = pieza.id ? piezas.filter((p) => p.padre_id === pieza.id) : [];
@@ -374,7 +387,7 @@ export function EditorContenido({ pieza, carpetas, ig, onClose, onGuardado, onVi
           <CampoCaption rows={7} value={d.caption} onChange={cambia('caption')} placeholder="El texto que acompaña a la publicación…" onIA={() => crearCaption({ ...d, nota: pieza.nota, archivos })} />
           <CampoLeadMagnet activo={d.leadmagnet} url={d.leadmagnet_url} onCambio={(c) => setD((x) => ({ ...x, ...c }))} />
           {/* Programar y publicar en Instagram se hace desde «Programar» (biblioteca o calendario); aquí solo se ve cómo está */}
-          <CajaInstagram ig={ig} pieza={pieza} plan={plan} marcado={d.publicar_ig} onMarcar={marcarIg} ocupado={ocupado} onAhora={conIg ? () => guardar(null, { ahora: true }) : null} onConvertir={convertirAJpg} onRepublicar={!nueva && onRepublicar ? () => { cerrar(); onRepublicar(pieza); } : null} />
+          <CajaInstagram ig={ig} pieza={pieza} plan={plan} marcado={d.publicar_ig} onMarcar={marcarIg} prueba={d.ig_prueba} onPrueba={(v) => setD((x) => ({ ...x, ig_prueba: v }))} ocupado={ocupado} onAhora={conIg ? () => guardar(null, { ahora: true }) : null} onConvertir={convertirAJpg} onRepublicar={!nueva && onRepublicar ? () => { cerrar(); onRepublicar(pieza); } : null} />
           <div className="generar-botones">
             {d.formato !== 'Story' && !esFormatoVideo(d.formato) && <button type="button" className="btn btn-sec" onClick={() => setGenerandoPortada(true)} disabled={ocupado} title={esFormatoVideo(d.formato) ? 'Con tu sistema de diseño; queda como portada del reel' : 'Con tu sistema de diseño; entra como primera imagen'}><Icon name="sparkle" size={14} />Generar portada</button>}
             <button type="button" className="btn btn-sec" onClick={() => setGenerando('leadmagnet')} disabled={ocupado || nueva} title={nueva ? 'Guarda la pieza primero' : 'JARVIS hace el lead magnet de esta pieza'}><Icon name="target" size={14} />Generar lead magnet</button>
@@ -472,6 +485,7 @@ export function ProgramarContenido({ pieza, fecha, ig, onClose, onGuardado }) {
     publicar_ig: Boolean(pieza.publicar_ig),
     leadmagnet: Boolean(pieza.leadmagnet),
     leadmagnet_url: pieza.leadmagnet_url || '',
+    ig_prueba: pieza.ig_prueba || null,
   });
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
@@ -486,7 +500,7 @@ export function ProgramarContenido({ pieza, fecha, ig, onClose, onGuardado }) {
     if (d.leadmagnet && d.leadmagnet_url && !/^https?:\/\//i.test(d.leadmagnet_url)) return setError('El enlace del lead magnet debe empezar por https://');
     setGuardando(true);
     try {
-      await api(`/api/piezas/${pieza.id}`, { method: 'PATCH', body: { formato: d.formato, fecha: d.fecha, hora: d.hora || null, ...(story ? {} : { caption: d.caption }), ...(conIg ? { publicar_ig: d.publicar_ig } : {}), leadmagnet: d.leadmagnet, leadmagnet_url: d.leadmagnet ? d.leadmagnet_url.trim() || null : null } });
+      await api(`/api/piezas/${pieza.id}`, { method: 'PATCH', body: { formato: d.formato, fecha: d.fecha, hora: d.hora || null, ...(story ? {} : { caption: d.caption }), ...(conIg ? { publicar_ig: d.publicar_ig } : {}), ig_prueba: d.ig_prueba, leadmagnet: d.leadmagnet, leadmagnet_url: d.leadmagnet ? d.leadmagnet_url.trim() || null : null } });
       onGuardado(); onClose();
     } catch (e) { setError(e.message); setGuardando(false); }
   };
@@ -516,8 +530,8 @@ export function ProgramarContenido({ pieza, fecha, ig, onClose, onGuardado }) {
         </>
       )}
       <CampoLeadMagnet activo={d.leadmagnet} url={d.leadmagnet_url} onCambio={(c) => setD((x) => ({ ...x, ...c }))} />
-      <CajaInstagram ig={ig} pieza={pieza} plan={plan} marcado={d.publicar_ig} onMarcar={(v) => setD({ ...d, publicar_ig: v })} texto="Publicar automáticamente en Instagram" />
-      {d.fecha && <div className="aviso ok" style={{ marginTop: 10 }}>{d.publicar_ig && conIg && !plan.problemas.length ? `Se publicará como ${NOMBRE_TIPO_IG[plan.tipo]} el ${diaLargo(d.fecha).toLowerCase()} a las ${d.hora}.` : `Quedará en el calendario el ${diaLargo(d.fecha).toLowerCase()}${d.hora ? ` a las ${d.hora}` : ''}. La publicas tú.`}</div>}
+      <CajaInstagram ig={ig} pieza={pieza} plan={plan} marcado={d.publicar_ig} onMarcar={(v) => setD({ ...d, publicar_ig: v })} prueba={d.ig_prueba} onPrueba={(v) => setD((x) => ({ ...x, ig_prueba: v }))} texto="Publicar automáticamente en Instagram" />
+      {d.fecha && <div className="aviso ok" style={{ marginTop: 10 }}>{d.publicar_ig && conIg && !plan.problemas.length ? `Se publicará como ${NOMBRE_TIPO_IG[plan.tipo]}${plan.tipo === 'REELS' && d.ig_prueba ? ' de prueba' : ''} el ${diaLargo(d.fecha).toLowerCase()} a las ${d.hora}.` : `Quedará en el calendario el ${diaLargo(d.fecha).toLowerCase()}${d.hora ? ` a las ${d.hora}` : ''}. La publicas tú.`}</div>}
       {error && <div className="caja-error">{error}</div>}
       <div className="modal-pie">
         <span />

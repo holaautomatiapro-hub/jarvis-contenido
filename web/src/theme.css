@@ -2312,3 +2312,8 @@ button.est-boton:hover { background: color-mix(in srgb, var(--cat) 30%, transpar
   .mc-fila-tarea > :nth-child(4) { display: none; }
   .mc-columna { flex-basis: 78vw; }
 }
+
+/* Reel normal o de prueba, dentro de la caja de Instagram */
+.caja-ig-prueba { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.caja-ig-prueba .seg { flex-wrap: wrap; align-self: flex-start; }
+.caja-ig-prueba .ayuda { margin: 0; }
