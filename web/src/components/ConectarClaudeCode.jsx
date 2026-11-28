@@ -31,7 +31,7 @@ export default function ConectarClaudeCode({ fijo = false }) {
       </button>}
       {abierto && (
         <div className="conectar-cc-cuerpo">
-          <p className="ayuda">Con esto, en cualquier chat de Claude Code de tu ordenador puedes decir <b>«súbelo a JARVIS»</b> (o «súbelo como carrusel para el jueves a las 18:00 y que se publique solo») y lo que acabas de hacer llega a tu biblioteca de Contenido. También puedes preguntarle qué tienes programado, o pedirle que descargue tus stories de Instagram de las últimas 24 h a una carpeta («descarga mis stories en Escritorio/Stories»). Si ya lo tenías instalado, vuelve a ejecutar el comando para tener lo nuevo. Solo funciona en tu ordenador (con Tailscale conectado), no en los chats en la nube.</p>
+          <p className="ayuda">Con esto, en cualquier chat de Claude Code de tu ordenador puedes decir <b>«súbelo a JARVIS»</b> (o «súbelo como carrusel para el jueves a las 18:00 y que se publique solo») y lo que acabas de hacer llega a tu biblioteca de Contenido. También puedes preguntarle qué tienes programado (con sus archivos y si es reel de prueba), desprogramar algo, ver las métricas de lo publicado o pedirle que descargue tus stories de Instagram de las últimas 24 h a una carpeta («descarga mis stories en Escritorio/Stories»). Si ya lo tenías instalado, vuelve a ejecutar el comando para tener lo nuevo. Solo funciona en tu ordenador (con Tailscale conectado), no en los chats en la nube.</p>
           <ol className="conectar-cc-pasos">
             <li>
               <b>Necesitas Node.js.</b> Abre <b>PowerShell</b> y escribe <code>node -v</code>. Si no sale un número, instálalo con:

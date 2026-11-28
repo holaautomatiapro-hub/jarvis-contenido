@@ -50,7 +50,7 @@ describe('conector de JARVIS para Claude Code', () => {
       assert.equal(ini.result.serverInfo.name, 'jarvis');
       c.avisar('notifications/initialized');
       const { result: { tools } } = await c.pedir('tools/list', {});
-      assert.deepEqual(tools.map((t) => t.name), ['subir_a_jarvis', 'ver_calendario_jarvis', 'ver_stories_instagram', 'descargar_stories_instagram']);
+      assert.deepEqual(tools.map((t) => t.name), ['subir_a_jarvis', 'ver_calendario_jarvis', 'ver_stories_instagram', 'descargar_stories_instagram', 'desprogramar_instagram', 'metricas_pieza_jarvis']);
 
       const llamar = async (name, args) => (await c.pedir('tools/call', { name, arguments: args })).result;
       const mal = await llamar('subir_a_jarvis', { archivos: [path.join(dir, 'notas.txt')] });
@@ -121,6 +121,43 @@ describe('conector de JARVIS para Claude Code', () => {
     } finally {
       c?.cerrar();
       server.close(); cdn.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('calendario con archivos y reels de prueba, desprogramar y borrar', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-desprog-'));
+    const server = http.createServer();
+    let c;
+    try {
+      const db = openDb(':memory:');
+      const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+      const video = { url: '/api/contenido/archivo/2026-11/reel.mp4', path: '2026-11/reel.mp4', nombre: 'reel.mp4', mime: 'video/mp4' };
+      const a = jarvis.crearPieza({ titulo: 'Reel A', formato: 'Reel', fecha: '2026-12-01', hora: '14:00', archivos: [video], ig_prueba: 'manual' });
+      const b = jarvis.crearPieza({ titulo: 'Reel A (16 h)', formato: 'Reel', fecha: '2026-12-01', hora: '16:00', archivos: [video], ig_prueba: 'manual' });
+      db.prepare('UPDATE piezas SET publicar_ig = 1 WHERE id IN (?, ?)').run(a.id, b.id);
+      const publicadorIg = { estado: () => ({ disponible: true }), marcar: (id, v) => { db.prepare('UPDATE piezas SET publicar_ig = ? WHERE id = ?').run(v ? 1 : 0, Number(id)); return jarvis.leerPieza(id); } };
+      await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+      server.on('request', createApp({ jarvis, publicadorIg, port: server.address().port, status: async () => [] }));
+      c = conector(`http://127.0.0.1:${server.address().port}`);
+      await c.pedir('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+      const llamar = async (name, args) => (await c.pedir('tools/call', { name, arguments: args })).result;
+      const cal = JSON.parse((await llamar('ver_calendario_jarvis', { desde: '2026-12-01', dias: 1 })).content[0].text);
+      assert.equal(cal.piezas.length, 2);
+      assert.equal(cal.piezas[0].reel_de_prueba, 'manual');
+      assert.equal(cal.piezas[0].instagram, 'programada');
+      assert.equal(cal.piezas[0].archivos[0].ruta, cal.piezas[1].archivos[0].ruta, 'mismo vídeo = misma ruta');
+      const r = await llamar('desprogramar_instagram', { id: a.id });
+      assert.match(r.content[0].text, /Desprogramada «Reel A»/);
+      assert.equal(jarvis.leerPieza(a.id).publicar_ig, 0);
+      const r2 = await llamar('desprogramar_instagram', { id: b.id, borrar: true });
+      assert.match(r2.content[0].text, /Borrada/);
+      assert.equal(jarvis.listarPiezas().some((p) => p.id === b.id), false);
+      const m = await llamar('metricas_pieza_jarvis', { id: a.id });
+      assert.match(m.content[0].text, /aún no está publicada|no está disponible|No existe/);
+    } finally {
+      c?.cerrar();
+      server.close();
       rmSync(dir, { recursive: true, force: true });
     }
   });

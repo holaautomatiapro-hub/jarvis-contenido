@@ -12,7 +12,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { createInterface } from 'node:readline';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const BASE = String(process.env.JARVIS_URL || 'http://localhost:3333').replace(/\/+$/, '');
 // Si tu JARVIS tiene contraseña, este es el token del conector (lo pone JARVIS al descargarlo desde Inicio)
 const TOKEN = String(process.env.JARVIS_TOKEN || '');
@@ -128,10 +128,39 @@ async function verCalendario({ desde, dias = 7 } = {}) {
   const c = await pedir('/api/contenido');
   const piezas = c.piezas.filter((p) => p.fecha && p.fecha >= d0 && p.fecha <= d1)
     .sort((x, y) => `${x.fecha} ${x.hora || ''}`.localeCompare(`${y.fecha} ${y.hora || ''}`))
-    .map((p) => ({ id: p.id, fecha: p.fecha, hora: p.hora || null, titulo: p.titulo, formato: p.formato, estado: p.estado, archivos: p.archivos.length, instagram: p.ig_estado || (p.publicar_ig ? 'programada' : null) }));
+    .map((p) => ({
+      id: p.id, fecha: p.fecha, hora: p.hora || null, titulo: p.titulo, formato: p.formato, estado: p.estado,
+      // ruta: la misma en dos piezas = el mismo archivo (p. ej. un reel programado varias veces)
+      archivos: p.archivos.map((a) => ({ nombre: a.nombre || String(a.path || '').split('/').pop(), ruta: a.path || a.url || null })),
+      instagram: p.ig_estado || (p.publicar_ig ? 'programada' : null),
+      reel_de_prueba: p.ig_prueba || null, enlace_instagram: p.ig_permalink || null,
+    }));
   let toca = null;
   try { toca = await pedir(`/api/estrategia/plan?desde=${d0}&dias=${n}`); } catch { /* sin estrategia */ }
   return JSON.stringify({ desde: d0, hasta: d1, piezas, que_toca_segun_tu_estrategia: toca, carpetas: (c.carpetas || []).map((x) => x.nombre) }, null, 1);
+}
+
+// ---------- Programados y métricas ----------
+async function desprogramar({ id, borrar = false } = {}) {
+  if (!id) throw new Fallo('Dime el id de la pieza (sale en ver_calendario_jarvis)');
+  const c = await pedir('/api/contenido');
+  const p = c.piezas.find((x) => String(x.id) === String(id));
+  if (!p) throw new Fallo(`No hay ninguna pieza con id ${id}`);
+  if (p.ig_estado === 'publicado') throw new Fallo(`«${p.titulo}» ya está publicada en Instagram: eso solo se puede quitar desde la app de Instagram.`);
+  if (borrar) {
+    await pedir(`/api/piezas/${p.id}`, { metodo: 'DELETE' });
+    return `Borrada «${p.titulo}» (${p.fecha || 'sin fecha'}${p.hora ? ` ${p.hora}` : ''}). Ya no se publicará.`;
+  }
+  if (!p.publicar_ig) return `«${p.titulo}» no estaba programada para publicarse sola en Instagram.`;
+  await pedir(`/api/piezas/${p.id}`, { metodo: 'PATCH', json: { publicar_ig: false } });
+  return `Desprogramada «${p.titulo}»: sigue en el calendario el ${p.fecha || 'sin fecha'}${p.hora ? ` a las ${p.hora}` : ''}, pero ya no se publicará sola en Instagram.${p.ig_estado === 'procesando' ? ' (Instagram ya estaba procesando el vídeo: no se llegará a publicar.)' : ''}`;
+}
+
+async function metricasPieza({ id } = {}) {
+  if (!id) throw new Fallo('Dime el id de la pieza (sale en ver_calendario_jarvis)');
+  const r = await pedir(`/api/piezas/${encodeURIComponent(id)}/resultados`);
+  if (!r.metricas) return r.aviso || 'Esta pieza aún no está publicada en Instagram (o JARVIS no la ha enlazado con su publicación).';
+  return JSON.stringify(r, null, 1);
 }
 
 // ---------- Stories de Instagram (las de las últimas 24 h) ----------
@@ -211,8 +240,18 @@ const TOOLS = [
     description: 'Descarga a una carpeta de ESTE ordenador las stories de Instagram que siguen publicadas (Instagram solo da las de las últimas 24 h), como story-AAAA-MM-DD_HHMM-<id>.jpg/.mp4. Las que ya estén en la carpeta no se vuelven a bajar, así que se puede ejecutar cada noche.',
     inputSchema: { type: 'object', properties: { carpeta: { type: 'string', description: 'Carpeta de este ordenador donde guardarlas (se crea si no existe)' }, solo_hoy: { type: 'boolean', description: 'Solo las publicadas hoy (por defecto, todas las que sigan publicadas)' } }, required: ['carpeta'] },
   },
+  {
+    name: 'desprogramar_instagram',
+    description: 'Hace que una pieza programada en JARVIS ya NO se publique sola en Instagram (se queda en el calendario). Con borrar: true la borra del todo; usa borrar solo si la persona lo pide expresamente. No sirve para lo ya publicado.',
+    inputSchema: { type: 'object', properties: { id: { type: 'number', description: 'id de la pieza (de ver_calendario_jarvis)' }, borrar: { type: 'boolean', description: 'Borrar la pieza en vez de solo desprogramarla' } }, required: ['id'] },
+  },
+  {
+    name: 'metricas_pieza_jarvis',
+    description: 'Métricas en Instagram de una pieza publicada desde JARVIS (también los reels de prueba): visualizaciones, alcance, me gusta, comentarios, compartidos, guardados, tiempo medio de visualización y la comparación con tus publicaciones del mismo formato. Llegan tras la sincronización de Instagram.',
+    inputSchema: { type: 'object', properties: { id: { type: 'number', description: 'id de la pieza (de ver_calendario_jarvis)' } }, required: ['id'] },
+  },
 ];
-const HACER = { subir_a_jarvis: subirAJarvis, ver_calendario_jarvis: verCalendario, ver_stories_instagram: verStories, descargar_stories_instagram: descargarStories };
+const HACER = { subir_a_jarvis: subirAJarvis, ver_calendario_jarvis: verCalendario, ver_stories_instagram: verStories, descargar_stories_instagram: descargarStories, desprogramar_instagram: desprogramar, metricas_pieza_jarvis: metricasPieza };
 
 const enviar = (m) => process.stdout.write(`${JSON.stringify(m)}\n`);
 async function atender(m) {
