@@ -10,7 +10,8 @@ import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { createApp } from '../server/index.js';
 import { createAcceso, hashClave, claveLocal } from '../server/acceso.js';
-import { createPasarela, huella, nuevoToken, permitida } from '../server/pasarela.js';
+import { WebSocketServer, WebSocket } from 'ws';
+import { createPasarela, huella, nuevoToken, permitida, deTailnet } from '../server/pasarela.js';
 
 const escuchar = (srv) => new Promise((ok) => (srv.listening ? ok() : srv.once('listening', ok)));
 
@@ -25,21 +26,27 @@ async function montar({ token = nuevoToken(), storiesDrive = null } = {}) {
   const servidor = http.createServer();
   await new Promise((ok) => servidor.listen(0, '127.0.0.1', ok));
   const puerto = servidor.address().port;
-  const app = createApp({ jarvis, archivos, acceso, storiesDrive, port: puerto, status: async () => [] });
-  servidor.on('request', app);
   const env = { API_EXTERNA_HASH: token ? huella(token) : '' };
   let ahora = Date.now();
-  const pasarela = createPasarela({ handler: app, claveLocal: claveLocal(dataDir), hostInterno: `127.0.0.1:${puerto}`, env, db, ahora: () => ahora });
+  let app = null;
+  const pasarela = createPasarela({ handler: (req, res) => app(req, res), claveLocal: claveLocal(dataDir), hostInterno: `127.0.0.1:${puerto}`, env, db, ahora: () => ahora });
   const srv = pasarela.iniciar(0);
   await escuchar(srv);
+  // Como en el VPS: el nombre por el que se entra (aquí, el puerto de la pasarela) está en JARVIS_HOSTS
+  const antes = process.env.JARVIS_HOSTS;
+  process.env.JARVIS_HOSTS = `127.0.0.1:${srv.address().port}`;
+  try { app = createApp({ jarvis, archivos, acceso, storiesDrive, port: puerto, status: async () => [] }); } finally { if (antes === undefined) delete process.env.JARVIS_HOSTS; else process.env.JARVIS_HOSTS = antes; }
+  servidor.on('request', app);
+  const wss = new WebSocketServer({ server: servidor, path: '/ws' });
+  wss.on('connection', (w) => w.send('hola'));
   const base = `http://127.0.0.1:${srv.address().port}`;
   const pedir = (ruta, { metodo = 'GET', json, cuerpo, cabeceras = {}, con = token } = {}) => fetch(base + ruta, {
     method: metodo,
     headers: { ...(con ? { authorization: `Bearer ${con}` } : {}), ...(json ? { 'content-type': 'application/json' } : {}), ...cabeceras },
     body: json ? JSON.stringify(json) : cuerpo,
   });
-  const cerrar = async () => { await pasarela.parar(); await new Promise((ok) => servidor.close(ok)); rmSync(dir, { recursive: true, force: true }); };
-  return { pedir, pasarela, jarvis, env, db, base: `http://127.0.0.1:${puerto}`, cerrar, avanzar: (ms) => { ahora += ms; } };
+  const cerrar = async () => { for (const c of wss.clients) c.terminate(); wss.close(); await pasarela.parar(); await new Promise((ok) => servidor.close(ok)); rmSync(dir, { recursive: true, force: true }); };
+  return { pedir, pasarela, jarvis, env, db, base: `http://127.0.0.1:${puerto}`, externa: base, cerrar, avanzar: (ms) => { ahora += ms; } };
 }
 
 describe('Acceso externo (Grok) por la pasarela', () => {
@@ -159,4 +166,41 @@ describe('Acceso externo (Grok) por la pasarela', () => {
       assert.equal((await t.pedir('/api/piezas/desde-drive/nohay')).status, 400);
     } finally { await t.cerrar(); }
   });
+
+  test('en el 443 con Funnel: tu tailnet ve el panel (con su contraseña y su tiempo real); internet, solo /api con token', async () => {
+    assert.equal(deTailnet({ headers: { 'tailscale-user-login': 'yo@ejemplo.com' } }), true);
+    assert.equal(deTailnet({ headers: {} }), false);
+    assert.equal(deTailnet({ headers: { 'tailscale-user-login': 'yo@ejemplo.com', 'tailscale-funnel-request': '?1' } }), false, 'por Funnel nunca es de la tailnet');
+    const t = await montar();
+    try {
+      const tailnet = { 'tailscale-user-login': 'yo@ejemplo.com' };
+      // Desde la tailnet: el panel de siempre (pide su contraseña), también el JS del conector y la API con sesión
+      const panel = await t.pedir('/', { con: null, cabeceras: tailnet });
+      assert.equal(panel.status, 401);
+      assert.match(await panel.text(), /type="password"/);
+      const login = await t.pedir('/api/login', { metodo: 'POST', con: null, cabeceras: tailnet, json: { clave: 'secreta123' } });
+      assert.equal(login.status, 200);
+      const cookie = login.headers.get('set-cookie').split(';')[0];
+      assert.equal((await t.pedir('/api/tareas', { con: null, cabeceras: { ...tailnet, cookie } })).status, 200);
+      // Desde internet: ni el panel ni rutas fuera de la lista, aunque intente hacerse pasar por la tailnet
+      const fuera = await t.pedir('/', { con: null });
+      assert.equal(fuera.status, 401);
+      assert.doesNotMatch(await fuera.text(), /password/);
+      assert.equal((await t.pedir('/api/tareas', { con: null, cabeceras: { ...tailnet, 'tailscale-funnel-request': '?1', cookie } })).status, 401);
+      assert.equal((await t.pedir('/api/tareas', { cabeceras: { cookie } })).status, 404);
+      assert.equal((await t.pedir('/api/contenido')).status, 200);
+      // Tiempo real del panel: abre desde la tailnet, se corta desde fuera
+      const ws = (cab) => new Promise((ok) => {
+        const w = new WebSocket(`${t.externa.replace('http', 'ws')}/ws`, { headers: cab });
+        w.on('message', (m) => { ok(String(m)); w.close(); });
+        w.on('error', () => ok('cortado'));
+      });
+      assert.equal(await ws(tailnet), 'hola');
+      assert.equal(await ws({}), 'cortado');
+      assert.equal(await ws({ ...tailnet, 'tailscale-funnel-request': '?1' }), 'cortado');
+      // Lo de la tailnet no ensucia el registro del acceso externo
+      assert.ok(!t.pasarela.registro().some((r) => r.ruta === '/api/login'));
+    } finally { await t.cerrar(); }
+  });
 });
+
