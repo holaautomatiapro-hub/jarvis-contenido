@@ -5,6 +5,7 @@ import { preguntar as preguntarClaude } from './claude-runner.js';
 import dotenv from 'dotenv';
 import express from 'express';
 import { createServer } from 'node:http';
+import { Readable } from 'node:stream';
 import { existsSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
@@ -38,7 +39,8 @@ import { createReferencias } from './referencias.js';
 import { createMiniaturas } from './miniaturas.js';
 import { createFotogramas } from './fotograma.js';
 import { createStoriesDrive } from './stories-drive.js';
-import { createAcceso } from './acceso.js';
+import { createAcceso, claveLocal } from './acceso.js';
+import { createPasarela } from './pasarela.js';
 import { createStories, OBJETIVOS_STORIES, promptGuionStory } from './stories.js';
 import { createEstrategia, DIAS, FILAS, OBJETIVOS_SEMANA, PRINCIPIOS, TACTICAS, lunesDe } from './estrategia.js';
 import { createLaboratorio, carpetaPorDefecto } from './laboratorio.js';
@@ -63,7 +65,7 @@ const DIST = path.join(ROOT, 'web', 'dist');
 // Replicar con diseño de carruseles o stories: lo hace Opus, como en Diseño
 const modeloReplicar = (formatos, disenar) => { try { return seDisena(normalizarFormatos(formatos), disenar) ? 'opus' : undefined; } catch { return undefined; } };
 
-export function createApp({ jarvis, archivos, miniaturas = null, estrategia = null, stories = null, acceso = null, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg = null, fotosIa = null, mediosUrl = null, automatizaciones = null, manychat = null, storiesDrive = null, port, onChange = () => {}, status, tts = sintetizar }) {
+export function createApp({ jarvis, archivos, miniaturas = null, estrategia = null, stories = null, acceso = null, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg = null, fotosIa = null, mediosUrl = null, automatizaciones = null, manychat = null, storiesDrive = null, accesoExterno = null, port, onChange = () => {}, status, tts = sintetizar }) {
   const estadoSistema = status || (() => systemStatus({ vaultPath: jarvis.vault.base, instagram: Boolean(instagram?.estado().conectado), ads: Boolean(ads?.estado().conectado && ads?.estado().cuenta), hermes: Boolean(hermes?.estado().gateway.online) }));
   const app = express();
 
@@ -469,6 +471,41 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
     return publicadorIg.publicarAhora(req.params.id);
   }, true));
   app.delete('/api/piezas/:id', h((req) => { const r = jarvis.borrarPieza(req.params.id); borrarArchivosDe([r.pieza]); return { ok: true }; }, true));
+  // Una pieza con un vídeo que está en Google Drive (para los que pesan demasiado para subirlos por la API): JARVIS lo
+  // descarga con su conexión de Drive, en segundo plano, y crea la pieza al terminar. Se consulta con el id del trabajo.
+  const descargasDrive = new Map(); // id → { estado: 'descargando'|'lista'|'error', … }
+  app.post('/api/piezas/desde-drive', h(async (req) => {
+    if (!storiesDrive || !archivos) throw new PublicarError('Google Drive no está disponible en este JARVIS');
+    const { drive_id: driveId, publicar_ig: _ig, archivos: _a, ...campos } = req.body || {};
+    if (!driveId) throw new PublicarError('Falta drive_id (el id del archivo de Drive)');
+    if (!String(campos.titulo || '').trim()) throw new PublicarError('Falta el título de la pieza');
+    const datos = await storiesDrive.datosArchivo(driveId); // falla ya si Drive no está conectado o el archivo no existe
+    const id = randomBytes(6).toString('hex');
+    const trabajo = { id, estado: 'descargando', archivo: { drive_id: datos.id, nombre: datos.nombre, mime: datos.mime, bytes: datos.bytes }, inicio: new Date().toISOString(), pieza: null, error: null };
+    descargasDrive.set(id, trabajo);
+    for (const [k, t] of descargasDrive) if (Date.now() - Date.parse(t.inicio) > 7 * 24 * 3600_000) descargasDrive.delete(k);
+    (async () => {
+      let guardado = null;
+      try {
+        const cuerpo = await storiesDrive.descargarArchivo(datos.id);
+        guardado = await archivos.guardar(Readable.fromWeb(cuerpo), { nombre: datos.nombre, mime: datos.mime });
+        const p = conInstagram(jarvis.crearPieza({ ...campos, archivos: [guardado], origen: 'dashboard' }), req.body);
+        Object.assign(trabajo, { estado: 'lista', pieza: { id: p.id, titulo: p.titulo, fecha: p.fecha, hora: p.hora, estado: p.estado }, fin: new Date().toISOString() });
+        onChange();
+      } catch (e) {
+        if (guardado) archivos.borrar(guardado.path);
+        Object.assign(trabajo, { estado: 'error', error: e.publico || e instanceof ArchivoError || e instanceof JarvisError || e instanceof PublicarError ? e.message : `No se pudo traer el archivo de Drive (${e.message})`, fin: new Date().toISOString() });
+      }
+    })();
+    return trabajo;
+  }));
+  // Qué ha hecho el acceso externo (solo desde el JARVIS de siempre: la pasarela no deja pasar esta ruta)
+  if (accesoExterno) app.get('/api/acceso-externo', h((req) => accesoExterno.estado(req.query.limite)));
+  app.get('/api/piezas/desde-drive/:job', h((req) => {
+    const t = descargasDrive.get(String(req.params.job));
+    if (!t) throw new PublicarError('No hay ninguna descarga de Drive con ese id (puede que JARVIS se reiniciara: vuelve a pedirla)');
+    return t;
+  }));
   app.get('/api/contenido', h(() => ({ piezas: jarvis.listarPiezas(), carpetas: jarvis.carpetas(), pilares: jarvis.pilares(), versiones: publicar?.resumen() || [], metricas: resultados?.porPieza() || {}, archivos: Boolean(archivos), instagram: publicadorIg?.estado() || { disponible: false, motivo: 'La publicación en Instagram no está disponible' } })));
   // Caption con IA (al crear o programar un post): devuelve el texto, no guarda nada
   const contextoCaption = archivos ? createContextoCaption({ archivos, vaultPath: jarvis.vault.base, python: () => laboratorio?.python?.() || null }) : null;
@@ -1076,7 +1113,12 @@ function main() {
   }
   const estrategia = createEstrategia({ db, jarvis });
   stories = createStories({ db, jarvis, asistente, alCambiar: onChange });
-  const server = createServer(createApp({ jarvis, archivos, miniaturas, estrategia, stories, acceso, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg, fotosIa, mediosUrl, automatizaciones, manychat, storiesDrive, port: cfg.port, onChange }));
+  // Acceso para un asistente de fuera (Grok): otro puerto, solo con su token y unas pocas rutas (docs/API-EXTERNA.md)
+  let app = null;
+  const accesoExterno = createPasarela({ handler: (req, res) => app(req, res), claveLocal: claveLocal(path.dirname(cfg.dbPath)), hostInterno: `127.0.0.1:${cfg.port}`, db, log: (m) => console.log(`  [Acceso externo] ${m}`) });
+  app = createApp({ jarvis, archivos, miniaturas, estrategia, stories, acceso, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg, fotosIa, mediosUrl, automatizaciones, manychat, storiesDrive, accesoExterno, port: cfg.port, onChange });
+  const server = createServer(app);
+  accesoExterno.iniciar();
   // Solo el propio dashboard puede escuchar los eventos (otra web abierta en el navegador, no)
   const local = hostsPermitidos(cfg.port);
   wss = new WebSocketServer({ server, path: '/ws', verifyClient: ({ origin, req }) => local.has(req.headers.host) && (!origin || local.has(origin.replace(/^https?:\/\//, ''))) && acceso.autorizado(req) });

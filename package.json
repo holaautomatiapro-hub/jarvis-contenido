@@ -15,6 +15,7 @@
     "doctor": "node --disable-warning=ExperimentalWarning scripts/doctor.js",
     "claves": "node scripts/claves.js",
     "clave": "node --disable-warning=ExperimentalWarning scripts/clave.js",
+    "token-api": "node scripts/token-api.js",
     "exportar": "node --disable-warning=ExperimentalWarning scripts/copia.js exportar",
     "importar-copia": "node --disable-warning=ExperimentalWarning scripts/copia.js importar"
   },
