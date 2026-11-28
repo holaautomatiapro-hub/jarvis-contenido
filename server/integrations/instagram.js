@@ -318,7 +318,23 @@ export function createInstagram({ db, vault, env = process.env, fetchImpl = fetc
     return m;
   }
 
-  return { publicacion, estado, urlConexion, canjearCodigo, conectarConToken, desconectar, marcarCaducada, sincronizar, transcribirPendientes, sinTema, etiquetar, temas, resumen, conexion };
+  // Las stories que siguen publicadas (las de las últimas 24 h), para descargarlas antes de que desaparezcan.
+  // media_url es un enlace temporal de Instagram: se descarga tal cual, sin token.
+  async function stories() {
+    const c = conexion();
+    if (!c?.token || !c?.igUserId) throw Object.assign(new Error('Instagram no está conectado con Facebook (Instagram → Conectar).'), { publico: true });
+    const g = createGraph({ token: c.token, fetchImpl });
+    let data = [];
+    try { ({ data = [] } = await g.get(`${c.igUserId}/stories`, { fields: 'id,media_type,media_url,permalink,timestamp,thumbnail_url' })); }
+    catch (e) { throw Object.assign(new Error(`Instagram no ha dado las stories: ${e.message}`), { publico: true }); }
+    return {
+      cuenta: c.username || null,
+      stories: data.map((s) => ({ id: s.id, tipo: s.media_type === 'VIDEO' ? 'video' : 'imagen', media_url: s.media_url || null, miniatura: s.thumbnail_url || null, enlace: s.permalink || null, fecha: s.timestamp || null }))
+        .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))),
+    };
+  }
+
+  return { stories, publicacion, estado, urlConexion, canjearCodigo, conectarConToken, desconectar, marcarCaducada, sincronizar, transcribirPendientes, sinTema, etiquetar, temas, resumen, conexion };
 }
 
 // Todas las métricas de cuenta e historias que trae Windsor, para el periodo (función pura)

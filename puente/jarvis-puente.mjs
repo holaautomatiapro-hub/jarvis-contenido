@@ -6,12 +6,13 @@
 // Es un servidor MCP por stdio, en un solo archivo y sin dependencias (Node 18 o más nuevo).
 // Se instala con:  claude mcp add --scope user jarvis -e JARVIS_URL=https://tu-jarvis -- node <ruta a este archivo>
 // Habla con JARVIS como tu navegador (por Tailscale): solo sube los archivos que le pidas a Claude.
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, statSync } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { createInterface } from 'node:readline';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const BASE = String(process.env.JARVIS_URL || 'http://localhost:3333').replace(/\/+$/, '');
 // Si tu JARVIS tiene contraseña, este es el token del conector (lo pone JARVIS al descargarlo desde Inicio)
 const TOKEN = String(process.env.JARVIS_TOKEN || '');
@@ -133,6 +134,45 @@ async function verCalendario({ desde, dias = 7 } = {}) {
   return JSON.stringify({ desde: d0, hasta: d1, piezas, que_toca_segun_tu_estrategia: toca, carpetas: (c.carpetas || []).map((x) => x.nombre) }, null, 1);
 }
 
+// ---------- Stories de Instagram (las de las últimas 24 h) ----------
+async function verStories() {
+  const r = await pedir('/api/instagram/stories');
+  return JSON.stringify({ cuenta: r.cuenta, total: r.stories.length, stories: r.stories }, null, 1);
+}
+
+// Descarga a una carpeta de este ordenador las stories que siguen publicadas. Las que ya están no se repiten.
+async function descargarStories({ carpeta, solo_hoy = false } = {}) {
+  if (!carpeta) throw new Fallo('Dime en qué carpeta de este ordenador guardo las stories');
+  const dir = path.resolve(String(carpeta));
+  mkdirSync(dir, { recursive: true });
+  const r = await pedir('/api/instagram/stories');
+  const hoy = new Date().toLocaleDateString('sv-SE');
+  const lista = r.stories.filter((s) => s.media_url && (!solo_hoy || (s.fecha && new Date(s.fecha).toLocaleDateString('sv-SE') === hoy)));
+  const nuevas = [];
+  const ya = [];
+  const fallos = [];
+  for (const s of lista) {
+    const f = new Date(s.fecha || Date.now());
+    const sello = `${f.toLocaleDateString('sv-SE')}_${String(f.getHours()).padStart(2, '0')}${String(f.getMinutes()).padStart(2, '0')}`;
+    const destino = path.join(dir, `story-${sello}-${s.id}.${s.tipo === 'video' ? 'mp4' : 'jpg'}`);
+    if (existsSync(destino) && statSync(destino).size > 0) { ya.push(path.basename(destino)); continue; }
+    try {
+      const res = await fetch(s.media_url, { signal: AbortSignal.timeout(10 * 60_000) });
+      if (!res.ok || !res.body) throw new Error(`Instagram respondió ${res.status}`);
+      const tmp = `${destino}.part`;
+      await pipeline(Readable.fromWeb(res.body), createWriteStream(tmp));
+      renameSync(tmp, destino);
+      nuevas.push(path.basename(destino));
+    } catch (e) { fallos.push(`${s.id}: ${e.message}`); }
+  }
+  return [
+    `Stories de @${r.cuenta || 'tu cuenta'} en ${dir}: ${nuevas.length} descargadas${ya.length ? `, ${ya.length} ya estaban` : ''}${fallos.length ? `, ${fallos.length} con error` : ''}.`,
+    !lista.length ? (r.stories.length ? 'Hoy no hay stories nuevas.' : 'No hay stories publicadas ahora mismo (Instagram solo da las de las últimas 24 h).') : null,
+    ...nuevas.map((n) => `· ${n}`),
+    ...fallos.map((x) => `✗ ${x}`),
+  ].filter(Boolean).join('\n');
+}
+
 // ---------- MCP (JSON-RPC por stdio, una línea por mensaje) ----------
 const TOOLS = [
   {
@@ -161,8 +201,18 @@ const TOOLS = [
     description: 'Lo que la persona tiene en su calendario de JARVIS entre unas fechas (piezas con día, formato, estado y si se publican solas en Instagram), lo que le toca publicar según su estrategia y sus carpetas.',
     inputSchema: { type: 'object', properties: { desde: { type: 'string', description: 'AAAA-MM-DD (por defecto, hoy)' }, dias: { type: 'number', description: 'Cuántos días (por defecto 7)' } } },
   },
+  {
+    name: 'ver_stories_instagram',
+    description: 'Las stories de Instagram de la persona que siguen publicadas (las de las últimas 24 h): id, tipo (imagen o vídeo), fecha, enlace y media_url (enlace temporal para descargarla). Las lee JARVIS con su conexión de Instagram.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'descargar_stories_instagram',
+    description: 'Descarga a una carpeta de ESTE ordenador las stories de Instagram que siguen publicadas (Instagram solo da las de las últimas 24 h), como story-AAAA-MM-DD_HHMM-<id>.jpg/.mp4. Las que ya estén en la carpeta no se vuelven a bajar, así que se puede ejecutar cada noche.',
+    inputSchema: { type: 'object', properties: { carpeta: { type: 'string', description: 'Carpeta de este ordenador donde guardarlas (se crea si no existe)' }, solo_hoy: { type: 'boolean', description: 'Solo las publicadas hoy (por defecto, todas las que sigan publicadas)' } }, required: ['carpeta'] },
+  },
 ];
-const HACER = { subir_a_jarvis: subirAJarvis, ver_calendario_jarvis: verCalendario };
+const HACER = { subir_a_jarvis: subirAJarvis, ver_calendario_jarvis: verCalendario, ver_stories_instagram: verStories, descargar_stories_instagram: descargarStories };
 
 const enviar = (m) => process.stdout.write(`${JSON.stringify(m)}\n`);
 async function atender(m) {

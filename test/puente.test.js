@@ -50,7 +50,7 @@ describe('conector de JARVIS para Claude Code', () => {
       assert.equal(ini.result.serverInfo.name, 'jarvis');
       c.avisar('notifications/initialized');
       const { result: { tools } } = await c.pedir('tools/list', {});
-      assert.deepEqual(tools.map((t) => t.name), ['subir_a_jarvis', 'ver_calendario_jarvis']);
+      assert.deepEqual(tools.map((t) => t.name), ['subir_a_jarvis', 'ver_calendario_jarvis', 'ver_stories_instagram', 'descargar_stories_instagram']);
 
       const llamar = async (name, args) => (await c.pedir('tools/call', { name, arguments: args })).result;
       const mal = await llamar('subir_a_jarvis', { archivos: [path.join(dir, 'notas.txt')] });
@@ -83,5 +83,45 @@ describe('conector de JARVIS para Claude Code', () => {
       lejos.cerrar();
       assert.match(sin.content[0].text, /No llego a JARVIS en http:\/\/127\.0\.0\.1:1[\s\S]*Tailscale/);
     } finally { c?.cerrar(); server.close(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test('descargar las stories de Instagram a una carpeta, sin repetir las que ya están', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-stories-'));
+    const cdn = http.createServer((req, res) => res.end(req.url.includes('video') ? 'VIDEO' : 'IMAGEN'));
+    const server = http.createServer();
+    let c;
+    try {
+      await new Promise((ok) => cdn.listen(0, '127.0.0.1', ok));
+      const base = `http://127.0.0.1:${cdn.address().port}`;
+      const instagram = {
+        estado: () => ({}),
+        stories: async () => ({ cuenta: 'mi.cuenta', stories: [
+          { id: '111', tipo: 'imagen', media_url: `${base}/foto.jpg`, fecha: new Date().toISOString() },
+          { id: '222', tipo: 'video', media_url: `${base}/video.mp4`, fecha: new Date().toISOString() },
+        ] }),
+      };
+      const jarvis = createJarvis({ db: openDb(':memory:'), vault: createVault(path.join(dir, 'V')) });
+      await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+      server.on('request', createApp({ jarvis, instagram, port: server.address().port, status: async () => [] }));
+      c = conector(`http://127.0.0.1:${server.address().port}`);
+      await c.pedir('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+      const llamar = async (name, args) => (await c.pedir('tools/call', { name, arguments: args })).result;
+      const lista = JSON.parse((await llamar('ver_stories_instagram', {})).content[0].text);
+      assert.equal(lista.total, 2);
+      const carpeta = path.join(dir, 'Stories');
+      const r1 = await llamar('descargar_stories_instagram', { carpeta });
+      assert.match(r1.content[0].text, /2 descargadas/);
+      const { readdirSync, readFileSync } = await import('node:fs');
+      const nombres = readdirSync(carpeta).sort();
+      assert.equal(nombres.length, 2);
+      assert.ok(nombres.some((n) => /^story-\d{4}-\d{2}-\d{2}_\d{4}-111\.jpg$/.test(n)));
+      assert.equal(readFileSync(path.join(carpeta, nombres.find((n) => n.endsWith('.mp4'))), 'utf8'), 'VIDEO');
+      const r2 = await llamar('descargar_stories_instagram', { carpeta });
+      assert.match(r2.content[0].text, /0 descargadas, 2 ya estaban/);
+    } finally {
+      c?.cerrar();
+      server.close(); cdn.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
