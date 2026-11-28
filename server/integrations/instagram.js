@@ -235,7 +235,7 @@ export function createInstagram({ db, vault, env = process.env, fetchImpl = fetc
 
       const media = await g.todo(`${c.igUserId}/media`, { fields: CAMPOS_MEDIA, limit: 50 }, max);
       let n = 0;
-      for (const m of media) {
+      const guardarMedia = async (m) => {
         const ins = await insightsMedia(g, m);
         q.upsert.run({
           id: m.id, tipo: m.media_type, formato: formatoDe(m), caption: m.caption || null, permalink: m.permalink || null,
@@ -245,6 +245,17 @@ export function createInstagram({ db, vault, env = process.env, fetchImpl = fetc
           gancho: primeraFrase(m.caption), extra: null,
         });
         n++;
+      };
+      for (const m of media) await guardarMedia(m);
+      // Lo que publicó JARVIS en los últimos 60 días y no sale en la lista de la cuenta (p. ej. los reels de prueba que
+      // aún no se han pasado a tus seguidores): sus métricas se piden directamente por su id
+      const vistos = new Set(media.map((m) => m.id));
+      let propios = [];
+      try { propios = rows(db.prepare('SELECT DISTINCT ig_media_id AS id FROM piezas WHERE ig_media_id IS NOT NULL AND ig_publicado_en >= ?'), new Date(Date.now() - 60 * DIA).toISOString()); } catch { /* sin piezas */ }
+      for (const { id } of propios) {
+        if (vistos.has(id)) continue;
+        try { await guardarMedia(await g.get(id, { fields: CAMPOS_MEDIA })); }
+        catch (e) { if (e instanceof MetaError && e.caducado) throw e; /* borrada en Instagram o sin acceso: se deja */ }
       }
       const trans = transcribir ? await transcribirPendientes() : { hechas: 0 };
       const fin = new Date().toISOString();

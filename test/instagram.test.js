@@ -43,6 +43,9 @@ function metaFalsa({ tokenValido = 'TOKEN_PAGINA' } = {}) {
       return json({ data: [{ name: met, period: 'day', values }] });
     }
     if (ruta === 'ig1/media') return json({ data: MEDIA });
+    // m4: un reel de prueba publicado desde JARVIS que no sale en la lista de la cuenta (solo se ve pidiéndolo por su id)
+    if (ruta === 'm4') return json({ id: 'm4', caption: 'Reel de prueba', media_type: 'VIDEO', media_product_type: 'REELS', permalink: 'https://instagram.com/reel/m4', media_url: 'https://cdn/v4.mp4', timestamp: hace(1), like_count: 12, comments_count: 3 });
+    if (ruta === 'm4/insights') return json({ data: [{ name: 'reach', values: [{ value: 2500 }] }, { name: 'views', values: [{ value: 4100 }] }, { name: 'saved', values: [{ value: 33 }] }, { name: 'shares', values: [{ value: 21 }] }, { name: 'ig_reels_avg_watch_time', values: [{ value: 6200 }] }] });
     const mi = ruta.match(/^(m\d)\/insights$/);
     if (mi) {
       const pedidas = u.searchParams.get('metric').split(',');
@@ -215,5 +218,28 @@ describe('MCP', () => {
     const e = JSON.parse((await c.callTool({ name: 'etiquetar_publicaciones', arguments: { etiquetas: [{ id: 'm3', tema: 'Mentalidad' }] } })).content[0].text);
     assert.equal(e.etiquetadas, 1);
     assert.equal(ig.sinTema().length, 0);
+  });
+});
+
+describe('Reels de prueba (fuera de la lista de la cuenta)', () => {
+  test('sus métricas se piden por el id que guardó JARVIS al publicarlos', async () => {
+    const d = mkdtempSync(path.join(os.tmpdir(), 'jarvis-ig-prueba-'));
+    try {
+      const base = openDb(':memory:');
+      const m = metaFalsa();
+      const j = createJarvis({ db: base, vault: createVault(path.join(d, 'V')) });
+      const p = j.crearPieza({ titulo: 'Reel de prueba', formato: 'Reel', ig_prueba: 'manual' });
+      base.prepare("UPDATE piezas SET ig_media_id = 'm4', ig_publicado_en = ?, ig_estado = 'publicado' WHERE id = ?").run(new Date().toISOString(), p.id);
+      const ins = createInstagram({ db: base, vault: createVault(path.join(d, 'V')), env: {}, fetchImpl: m.fetchImpl });
+      base.prepare("INSERT INTO ajustes (clave, valor) VALUES ('instagram', ?)").run(JSON.stringify({ token: 'TOKEN_PAGINA', igUserId: 'ig1', username: 'automatia' }));
+      await ins.sincronizar();
+      assert.ok(m.llamadas.some((l) => /\/m4\?/.test(l)), 'pide el reel de prueba por su id');
+      const r = base.prepare("SELECT * FROM ig_media WHERE id = 'm4'").get();
+      assert.equal(r.views, 4100);
+      assert.equal(r.guardados, 33);
+      assert.equal(r.compartidos, 21);
+      assert.equal(r.comentarios, 3);
+      assert.equal(r.ver_medio_ms, 6200);
+    } finally { rmSync(d, { recursive: true, force: true }); }
   });
 });
