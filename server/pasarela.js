@@ -1,9 +1,15 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { createServer } from 'node:http';
+import { createServer, request as peticion } from 'node:http';
+import { connect } from 'node:net';
 
 // Pasarela para un asistente de fuera (p. ej. Grok): un puerto aparte (por defecto 3340, solo en 127.0.0.1) que se
 // publica a internet con Tailscale Funnel. Exige su propio token (Authorization: Bearer …) y solo deja pasar unas
 // pocas rutas de la API; lo demás responde 404. El puerto de JARVIS (el del dashboard) sigue sin salir de Tailscale.
+//
+// Con Funnel en el 443 (el mismo nombre que el panel), Tailscale manda aquí TODO lo del 443. Lo que llega desde tu
+// tailnet (Tailscale añade la cabecera Tailscale-User-Login con tu cuenta, y la quita si alguien de fuera la intenta
+// poner) pasa tal cual al JARVIS de siempre, con su contraseña y su tiempo real. Lo que llega por Funnel (de internet:
+// sin esa cabecera, o con Tailscale-Funnel-Request) solo entra con el token y a las rutas de la lista.
 //
 // El token se crea en el VPS con `npm run token-api` (se enseña una vez) y en el .env solo queda su huella
 // (API_EXTERNA_HASH, sha256). `npm run token-api -- --revocar` lo anula al momento.
@@ -27,6 +33,9 @@ const igual = (a, b) => { const x = Buffer.from(String(a)); const y = Buffer.fro
 
 // handler(req, res): la app de JARVIS. claveLocal: la cabecera con la que la app deja pasar a los procesos del propio
 // servidor (la pasarela entra como uno de ellos, ya comprobado el token y la ruta).
+// ¿Viene de un dispositivo de tu tailnet (y no de internet por Funnel)? Ante la duda, de fuera.
+export const deTailnet = (req) => Boolean(String(req.headers['tailscale-user-login'] || '').trim()) && !req.headers['tailscale-funnel-request'];
+
 export function createPasarela({ handler, claveLocal, hostInterno = '127.0.0.1:3333', env = process.env, db = null, ahora = () => Date.now(), log = () => {} }) {
   if (db) {
     db.exec(`CREATE TABLE IF NOT EXISTS api_externa_registro (
@@ -41,7 +50,29 @@ export function createPasarela({ handler, claveLocal, hostInterno = '127.0.0.1:3
   let cerradoHasta = 0;
   const responder = (req, res, estado, error) => { apuntar(req, estado, error); res.writeHead(estado, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ error })); };
 
+  // Lo de la tailnet: al JARVIS de siempre, sin tocar nada (su contraseña sigue pidiéndose allí)
+  const [hostApp, puertoApp] = (() => { const i = hostInterno.lastIndexOf(':'); return [hostInterno.slice(0, i), Number(hostInterno.slice(i + 1))]; })();
+  function reenviar(req, res) {
+    const p = peticion({ host: hostApp, port: puertoApp, method: req.method, path: req.url, headers: req.headers }, (r) => { res.writeHead(r.statusCode, r.statusMessage, r.rawHeaders); r.pipe(res); });
+    p.on('error', () => { if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ error: 'JARVIS no responde' })); });
+    req.pipe(p);
+  }
+  // El tiempo real del panel (WebSocket): solo desde la tailnet
+  function subir(req, socket, cabeza) {
+    if (!deTailnet(req)) { socket.end('HTTP/1.1 404 Not Found\r\nconnection: close\r\n\r\n'); return; }
+    const s = connect(puertoApp, hostApp, () => {
+      const lineas = [];
+      for (let i = 0; i < req.rawHeaders.length; i += 2) lineas.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
+      s.write(`${req.method} ${req.url} HTTP/1.1\r\n${lineas.join('\r\n')}\r\n\r\n`);
+      if (cabeza?.length) s.write(cabeza);
+      s.pipe(socket); socket.pipe(s);
+    });
+    s.on('error', () => socket.destroy());
+    socket.on('error', () => s.destroy());
+  }
+
   function atender(req, res) {
+    if (deTailnet(req)) return reenviar(req, res);
     const ruta = String(req.url || '').split('?')[0];
     const esperado = String(env.API_EXTERNA_HASH || '').trim();
     if (!esperado) return responder(req, res, 503, 'El acceso externo está desactivado (crea un token en el VPS con npm run token-api).');
@@ -69,6 +100,7 @@ export function createPasarela({ handler, claveLocal, hostInterno = '127.0.0.1:3
     if (servidor) return servidor;
     servidor = createServer(atender);
     servidor.requestTimeout = 0; // las subidas de vídeo pueden tardar
+    servidor.on('upgrade', subir);
     servidor.on('error', (e) => log(`Acceso externo: no se pudo abrir el puerto ${puerto} (${e.code || e.message})`));
     servidor.listen(puerto, '127.0.0.1', () => log(`Acceso externo escuchando en 127.0.0.1:${puerto} (publícalo con Tailscale Funnel)`));
     return servidor;

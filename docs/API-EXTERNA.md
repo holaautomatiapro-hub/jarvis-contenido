@@ -3,8 +3,8 @@
 Sirve para que un asistente que no está en tu Tailscale (Grok, por ejemplo) gestione el calendario con tu portátil
 apagado. Está todo en el VPS:
 
-- **Un puerto aparte** (`127.0.0.1:3340`, cámbialo con `API_EXTERNA_PUERTO`) que Tailscale Funnel publica en internet
-  por HTTPS. El JARVIS de siempre (el dashboard, el puerto 3333) **sigue solo dentro de Tailscale**.
+- **Una pasarela** (`127.0.0.1:3340`, cámbiala con `API_EXTERNA_PUERTO`) que Tailscale Funnel publica en el 443. El
+  panel de JARVIS **sigue solo para tu tailnet**: desde internet no se ve.
 - **Su propio token**, distinto de tu contraseña y del conector de Claude Code. En el `.env` solo se guarda su huella
   (`API_EXTERNA_HASH`): el token en sí no se guarda en ningún sitio del servidor. Se revoca al momento.
 - **Solo estas rutas**; cualquier otra responde 404:
@@ -25,32 +25,53 @@ en un registro que ves **desde el JARVIS de siempre** (no desde fuera): `GET /ap
 
 ## Ponerlo en marcha (en el VPS)
 
+Funnel abre un puerto entero, no una ruta. Por eso, en el 443 todo pasa por la pasarela, que separa:
+
+- **Desde tu tailnet** (tus dispositivos con Tailscale; Tailscale añade la cabecera `Tailscale-User-Login` con tu cuenta y
+  la quita si alguien de fuera la intenta poner): el panel de siempre, con su contraseña y su tiempo real.
+- **Desde internet** (por Funnel): solo las rutas de la lista y siempre con el token. El panel no se ve.
+
+Antes, actualiza JARVIS (J → Buscar actualizaciones → Actualizar ahora). Luego, por SSH:
+
 ```bash
 cd ~/JARVIS
-npm run token-api            # crea el token y lo enseña UNA vez (cópialo ya); JARVIS lo aplica sin reiniciar
-sudo tailscale funnel --bg --https=8443 http://127.0.0.1:3340
-tailscale funnel status      # debe salir https://<tu-jarvis>.ts.net:8443 (Funnel on) → http://127.0.0.1:3340
+grep -c tailscale-user-login server/pasarela.js   # tiene que dar 1 o más: si da 0, la actualización no se aplicó
+npm run token-api                                 # el token, se enseña UNA vez (cópialo ya); se aplica sin reiniciar
+tailscale serve status                            # apunta lo que hay ahora, por si quieres volver atrás
+sudo tailscale funnel --https=8443 off            # cierra el 8443 (si estaba abierto)
+sudo tailscale serve --https=443 off              # quita el panel directo del 443
+sudo tailscale funnel --bg --https=443 http://127.0.0.1:3340
+tailscale funnel status                           # https://<tu-jarvis>.ts.net (Funnel on) → http://127.0.0.1:3340
 ```
 
 La primera vez, si Funnel no está permitido en tu tailnet, el comando te da un enlace para activarlo (en
-login.tailscale.com, «Access controls»: el permiso `funnel` para ese equipo). Funnel solo abre los puertos 443, 8443 y
-10000; se usa el 8443 para no tocar el 443, que es tu JARVIS privado.
+login.tailscale.com, «Access controls»: el permiso `funnel` para ese equipo).
 
-- **URL base para el asistente:** `https://<tu-jarvis>.ts.net:8443`
+**Comprobar** (las tres cosas):
+
+1. Desde tu portátil con Tailscale: `https://<tu-jarvis>.ts.net` abre el panel como siempre.
+2. Desde el móvil **con Tailscale apagado y sin Wi-Fi** (datos): la misma dirección responde
+   `{"error":"Token incorrecto o revocado"}` y no enseña el panel.
+3. Desde cualquier sitio, con el token:
+   ```bash
+   read -rsp 'Token: ' T; echo
+   curl -s -H "Authorization: Bearer $T" https://<tu-jarvis>.ts.net/api/contenido | head -c 300; echo
+   ```
+   Debe empezar por `{"piezas":[`.
+
+Si el punto 2 enseña el panel, ciérralo al momento con `sudo tailscale funnel --https=443 off` y vuelve a poner el panel
+privado con `sudo tailscale serve --bg --https=443 http://127.0.0.1:3333`.
+
+- **URL base para el asistente:** `https://<tu-jarvis>.ts.net`
 - **Cabecera:** `Authorization: Bearer <token>`
 
 Pásale el token por un canal privado (la configuración de secretos o de la acción del asistente), nunca en un chat,
-una captura o un documento compartido.
-
-Comprobar que funciona (desde cualquier sitio, sin Tailscale):
-
-```bash
-read -rsp 'Token: ' T; echo
-curl -s -H "Authorization: Bearer $T" https://<tu-jarvis>.ts.net:8443/api/contenido | head -c 400; echo
-```
+una captura o un documento compartido. Un dispositivo «etiquetado» de tu tailnet (con tag, sin cuenta) se trata como de
+fuera.
 
 **Revocar:** `npm run token-api -- --revocar` (responde 503 hasta que crees otro). **Uno nuevo:** `npm run token-api` (el
-anterior deja de valer). **Cerrar el puerto público:** `sudo tailscale funnel --https=8443 off`.
+anterior deja de valer). **Quitar el acceso público y dejar el panel como antes:**
+`sudo tailscale funnel --https=443 off && sudo tailscale serve --bg --https=443 http://127.0.0.1:3333`.
 
 ## Cómo se usa (para el asistente)
 
