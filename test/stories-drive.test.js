@@ -6,9 +6,13 @@ import { createStoriesDrive, nombreStory, idDeNombre, enMadrid } from '../server
 const CARPETA = 'carpetaDePrueba_1234567890';
 
 // Google (token y Drive) e Instagram (los archivos de las stories), de mentira
-function falso({ yaEnDrive = [] } = {}) {
+// yaEnDrive: archivos sueltos en la carpeta principal; enSubcarpetas: { 'AAAA-MM-DD': [nombres] }
+function falso({ yaEnDrive = [], enSubcarpetas = {} } = {}) {
   const subidos = [];
   const llamadas = [];
+  const carpetas = new Map(Object.keys(enSubcarpetas).map((dia, i) => [dia, `sub${i}`])); // nombre → id
+  const dentro = new Map(Object.entries(enSubcarpetas).map(([dia, n], i) => [`sub${i}`, n]));
+  const creadas = [];
   const fetchImpl = async (url, o = {}) => {
     const u = String(url);
     llamadas.push([o.method || 'GET', u]);
@@ -20,20 +24,40 @@ function falso({ yaEnDrive = [] } = {}) {
       return json({ access_token: 'acc2', expires_in: 3600 });
     }
     if (u.startsWith('https://www.googleapis.com/drive/v3/about')) return json({ user: { emailAddress: 'yo@ejemplo.com' } });
-    if (u.startsWith('https://www.googleapis.com/drive/v3/files?')) return json({ files: yaEnDrive.map((name) => ({ name })) });
+    if (u.startsWith('https://www.googleapis.com/drive/v3/files?') && o.method === 'POST') {
+      const meta = JSON.parse(o.body);
+      assert.equal(meta.mimeType, 'application/vnd.google-apps.folder');
+      assert.deepEqual(meta.parents, [CARPETA]);
+      const id = `sub${carpetas.size}`;
+      carpetas.set(meta.name, id); dentro.set(id, []); creadas.push(meta.name);
+      return json({ id });
+    }
+    if (u.startsWith('https://www.googleapis.com/drive/v3/files?')) {
+      const q = new URL(u).searchParams.get('q');
+      const padre = /^'([^']+)' in parents/.exec(q)[1];
+      if (q.includes("mimeType = 'application/vnd.google-apps.folder'")) {
+        const nombre = /name = '([^']+)'/.exec(q)[1];
+        return json({ files: padre === CARPETA && carpetas.has(nombre) ? [{ id: carpetas.get(nombre), name: nombre }] : [] });
+      }
+      return json({ files: (padre === CARPETA ? yaEnDrive : dentro.get(padre) || []).map((name) => ({ name })) });
+    }
     if (u.startsWith('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable')) {
       const meta = JSON.parse(o.body);
-      assert.deepEqual(meta.parents, [CARPETA]);
-      return json({}, 200, { location: `https://subida.ejemplo/${encodeURIComponent(meta.name)}` });
+      const [padre] = meta.parents;
+      const dia = [...carpetas].find(([, id]) => id === padre)?.[0];
+      assert.ok(dia, 'se sube dentro de una subcarpeta del día');
+      return json({}, 200, { location: `https://subida.ejemplo/${encodeURIComponent(`${dia}/${meta.name}`)}` });
     }
     if (u.startsWith('https://subida.ejemplo/')) {
       subidos.push({ nombre: decodeURIComponent(u.slice('https://subida.ejemplo/'.length)), bytes: Buffer.from(o.body).toString(), mime: o.headers['content-type'] });
+      const [dia, nombre] = decodeURIComponent(u.slice('https://subida.ejemplo/'.length)).split('/');
+      dentro.get(carpetas.get(dia)).push(nombre);
       return json({ id: 'f1' });
     }
     if (u.startsWith('https://cdn.ejemplo/')) return new Response(u.endsWith('.mp4') ? 'VIDEO' : 'FOTO');
     return json({ error: { message: `no esperaba ${u}` } }, 500);
   };
-  return { fetchImpl, subidos, llamadas };
+  return { fetchImpl, subidos, llamadas, creadas };
 }
 
 const instagramCon = (stories) => ({ stories: async () => ({ cuenta: 'automatiapro', stories }) });
@@ -42,8 +66,8 @@ const STORIES = [
   { id: '222', tipo: 'video', media_url: 'https://cdn.ejemplo/b.mp4', fecha: '2026-11-28T19:05:00+0000' }, // 20:05 en Madrid
 ];
 
-function montar({ yaEnDrive, stories = STORIES, conectado = true, t = Date.parse('2026-11-28T21:00:00Z') } = {}) {
-  const f = falso({ yaEnDrive });
+function montar({ yaEnDrive, enSubcarpetas, stories = STORIES, conectado = true, t = Date.parse('2026-11-28T21:00:00Z') } = {}) {
+  const f = falso({ yaEnDrive, enSubcarpetas });
   const db = openDb(':memory:');
   let ahora = t;
   const env = { GDRIVE_CLIENT_ID: 'cliente.apps.googleusercontent.com', GDRIVE_CLIENT_SECRET: 'secreto-de-prueba-123456' };
@@ -69,11 +93,28 @@ describe('Stories de Instagram a Google Drive', () => {
     assert.equal(r.error, null);
     assert.equal(r.subidas, 1);
     assert.equal(r.ya_estaban, 1);
-    assert.deepEqual(subidos.map((s) => [s.nombre, s.bytes, s.mime]), [['story-2026-11-28_2005-222.mp4', 'VIDEO', 'video/mp4']]);
+    assert.deepEqual(subidos.map((s) => [s.nombre, s.bytes, s.mime]), [['2026-11-28/story-2026-11-28_2005-222.mp4', 'VIDEO', 'video/mp4']]);
     const [reg] = sd.registro();
     assert.equal(reg.origen, 'manual');
     assert.equal(reg.subidas, 1);
-    assert.deepEqual(reg.detalle.subidas, ['story-2026-11-28_2005-222.mp4']);
+    assert.deepEqual(reg.detalle.subidas, ['2026-11-28/story-2026-11-28_2005-222.mp4']);
+  });
+
+  test('cada story va a la subcarpeta de su día (AAAA-MM-DD, hora de Madrid), creándola solo si falta', async () => {
+    const stories = [
+      { id: '333', tipo: 'imagen', media_url: 'https://cdn.ejemplo/c.jpg', fecha: '2026-11-27T22:30:00Z' }, // 23:30 del 27 en Madrid
+      { id: '444', tipo: 'imagen', media_url: 'https://cdn.ejemplo/d.jpg', fecha: '2026-11-27T23:10:00Z' }, // 00:10 del 28 en Madrid
+      { id: '555', tipo: 'imagen', media_url: 'https://cdn.ejemplo/e.jpg', fecha: '2026-11-28T10:00:00Z' },
+    ];
+    const { sd, subidos, creadas } = montar({ stories, enSubcarpetas: { '2026-11-27': ['story-2026-11-27_2330-333.jpg'] } });
+    const r = await sd.ejecutar();
+    assert.equal(r.error, null);
+    assert.equal(r.ya_estaban, 1, 'la del 27 ya estaba en su subcarpeta');
+    assert.deepEqual(subidos.map((s) => s.nombre), ['2026-11-28/story-2026-11-28_0010-444.jpg', '2026-11-28/story-2026-11-28_1100-555.jpg']);
+    assert.deepEqual(creadas, ['2026-11-28'], 'la del 28 se crea una sola vez; la del 27 ya existía');
+    // Segunda vez: nada nuevo
+    const otra = await sd.ejecutar();
+    assert.equal(otra.subidas, 0);
   });
 
   test('cada noche a las 23:00 de Madrid, una sola vez por día', async () => {
@@ -116,4 +157,13 @@ describe('Stories de Instagram a Google Drive', () => {
     assert.equal(sd.estado().conectado, true);
     assert.equal(sd.estado().cuenta, 'yo@ejemplo.com');
   });
+
+  test('archivos de Drive: id o enlace, datos y descarga', async () => {
+    const { sd } = montar();
+    assert.equal(sd.idArchivo('https://drive.google.com/file/d/ABC_def-1234/view?usp=sharing'), 'ABC_def-1234');
+    assert.equal(sd.idArchivo('https://drive.google.com/open?id=ABC_def-1234'), 'ABC_def-1234');
+    assert.equal(sd.idArchivo('ABC_def-1234'), 'ABC_def-1234');
+    assert.throws(() => sd.idArchivo('../x'), /id de un archivo/);
+  });
 });
+
