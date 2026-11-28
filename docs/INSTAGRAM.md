@@ -118,6 +118,40 @@ Con Instagram conectado con Facebook (opción A o B, con el permiso `instagram_c
 | *URL bloqueada* o *redirect_uri* al conectar | La URI del paso 2 no coincide exactamente. Revisa `http://localhost:3333/api/instagram/callback`. |
 | Faltan visualizaciones en algunas publicaciones | Meta no da todas las métricas para todos los tipos ni para publicaciones muy antiguas. JARVIS guarda las que hay. |
 
+## Copia de las stories en Google Drive
+
+Cada noche a las **23:00 (hora de Madrid)** JARVIS lee tus stories activas (las de las últimas 24 h) con su conexión de
+Instagram y sube cada imagen o vídeo a una carpeta de tu Drive como `story-AAAA-MM-DD_HHMM-<id>.jpg` o `.mp4`. Si una
+story ya está en la carpeta (mismo id), no la vuelve a subir. No clasifica ni publica nada.
+
+Usa tu propia cuenta de Google (OAuth): una cuenta de servicio no sirve con un Drive de Gmail normal, porque no tiene
+espacio propio y Google le rechaza las subidas.
+
+**Una vez:**
+1. En [console.cloud.google.com](https://console.cloud.google.com) crea un proyecto (o usa uno tuyo) y en **APIs y
+   servicios → Biblioteca** activa **Google Drive API**.
+2. **Pantalla de consentimiento / Google Auth Platform:** tipo *Externo*, nombre «JARVIS» y tu correo. En **Público**
+   pulsa **Publicar la app** (pasa a *En producción*): en *Prueba*, Google retira el permiso a los 7 días. Como es solo
+   para ti, no hace falta verificarla; al autorizar verás «Google no ha verificado esta aplicación» → *Configuración
+   avanzada* → *Ir a JARVIS*.
+3. **Credenciales → Crear credenciales → ID de cliente de OAuth → Aplicación web.** En *URI de redireccionamiento
+   autorizados* pon `https://<tu-jarvis>.ts.net/api/drive/callback` (la misma dirección con la que abres JARVIS).
+4. Copia el ID y el secreto del cliente y guárdalos en el VPS: `cd ~/JARVIS && npm run claves` (grupo *Google Drive*)
+   y `sudo systemctl restart jarvis`.
+5. Abre en el navegador `https://<tu-jarvis>.ts.net/api/drive/conectar?carpeta=<id de la carpeta>` (el id es lo que va
+   después de `/folders/` en el enlace de la carpeta), elige la cuenta de Google dueña de la carpeta (o con permiso de
+   edición) y acepta. JARVIS guarda la autorización y la carpeta.
+
+**A mano y registro** (desde el VPS):
+```bash
+cd ~/JARVIS
+curl -s -X POST -H "x-jarvis-local: $(cat data/local.key)" http://localhost:3333/api/drive/stories/subir
+curl -s -H "x-jarvis-local: $(cat data/local.key)" http://localhost:3333/api/drive/stories/registro
+```
+`/api/drive/estado` dice si Drive está conectado, con qué cuenta, la carpeta y la última ejecución. Cada ejecución
+(automática o a mano) queda en el registro con cuántas subió, cuántas ya estaban y el error exacto si lo hubo. Si JARVIS
+estaba apagado a las 23:00, lo hace en cuanto se enciende antes de medianoche.
+
 ## Manychat: automatizaciones, bandeja, contactos y plantillas
 
 Todo está en la sección **Manychat** (arriba, junto a Instagram), en cinco pestañas: Automatizaciones, Bandeja de
