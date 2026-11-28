@@ -169,6 +169,8 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
     const conMensaje = (fn) => async (req) => { try { return await fn(req); } catch (e) { if (!(e instanceof MetaError)) e.publico = true; throw e; } };
 
     app.get('/api/instagram/estado', h(() => instagram.estado()));
+    // Las stories publicadas en las últimas 24 h (con su enlace para descargarlas); lo usa el conector de Claude Code
+    app.get('/api/instagram/stories', h(() => (instagram.stories ? instagram.stories() : { cuenta: null, stories: [] })));
     // Replicar una publicación tuya que funcionó en otros formatos (Claude escribe las versiones y crea las piezas)
     app.post('/api/instagram/publicaciones/:id/replicar', h((req) => {
       if (!asistente) throw Object.assign(new Error('JARVIS (Claude Code) no está disponible'), { publico: true });
