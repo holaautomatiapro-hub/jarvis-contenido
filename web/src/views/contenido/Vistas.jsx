@@ -273,7 +273,7 @@ export function Calendario({ piezas, versiones = [], carpetas = [], dia, setDia,
 }
 
 function FilaDia({ p, redes, onAbrir }) {
-  const ig = p.ig_estado === 'publicado' ? 'publicado en Instagram' : p.ig_estado === 'error' ? 'error al publicar en Instagram' : p.publicar_ig ? 'se publica sola en Instagram' : null;
+  const ig = p.ig_estado === 'publicado' ? 'publicado en Instagram' : p.ig_estado === 'error' ? 'error al publicar en Instagram' : p.publicar_ig ? `se publica sola en Instagram${p.ig_prueba ? ' (reel de prueba)' : ''}` : null;
   const extra = [textoTipo(p.formato), p.hora, ig, p.archivos.length ? `🎞 ${p.archivos.length}` : null, redes && `también en ${redes}`].filter(Boolean).join(' · ');
   return (
     <div className="fila-c" tabIndex={0} onClick={() => onAbrir(p)} onKeyDown={(e) => e.key === 'Enter' && onAbrir(p)}>

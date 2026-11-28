@@ -90,6 +90,8 @@ Con Instagram conectado con Facebook (opción A o B, con el permiso `instagram_c
 | Carrusel | Carrusel (de 2 a 10 fotos o vídeos) |
 | Story | Historia (1 foto o vídeo, sin caption) |
 
+**Reels de prueba:** en un reel, debajo de la casilla de Instagram, elige **Reel normal**, **De prueba · lo paso yo** o **De prueba · automático**. Un reel de prueba solo lo ven quienes no te siguen (no va a tu feed). Con «lo paso yo», si funciona lo compartes con tus seguidores desde la app de Instagram; con «automático», Instagram lo hace solo si va bien. Se programan igual que los demás (día y hora). Si tu cuenta aún no admite reels de prueba por la API, la pieza lo dice: quita la opción y se publica como reel normal.
+
 **Mientras se publica**, arriba en Contenido ves en qué paso va (subiendo el archivo, Instagram procesando, publicando…) y, al terminar, el aviso con el enlace. Si falla, sale en rojo con el motivo y el botón **Abrir**.
 
 **Volver a publicar:** lo publicado no desaparece. En **Biblioteca → Publicados** (o en la ficha de la pieza) pulsa **«Volver a publicar»**: JARVIS hace una copia con los mismos archivos y caption y eliges el día.

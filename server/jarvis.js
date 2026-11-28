@@ -149,6 +149,8 @@ export function createJarvis({ db, vault }) {
     }
     if ('en_pipeline' in c) set.en_pipeline = c.en_pipeline ? 1 : 0;
     if ('deposito' in c) set.deposito = c.deposito ? 1 : 0;
+    // Reel de prueba: 'manual' (lo pasas tú a tus seguidores desde la app) o 'automatica' (Instagram lo pasa si funciona)
+    if ('ig_prueba' in c) set.ig_prueba = ['manual', 'automatica'].includes(c.ig_prueba) ? c.ig_prueba : null;
     // Portada (de un reel): una imagen de la biblioteca, o null para quitarla
     if ('portada' in c) {
       const a = c.portada;
