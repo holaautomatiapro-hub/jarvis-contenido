@@ -37,6 +37,7 @@ import { promptAdaptarAnuncio, promptReplicarCompetencia, promptReplicarPropia, 
 import { createReferencias } from './referencias.js';
 import { createMiniaturas } from './miniaturas.js';
 import { createFotogramas } from './fotograma.js';
+import { createStoriesDrive } from './stories-drive.js';
 import { createAcceso } from './acceso.js';
 import { createStories, OBJETIVOS_STORIES, promptGuionStory } from './stories.js';
 import { createEstrategia, DIAS, FILAS, OBJETIVOS_SEMANA, PRINCIPIOS, TACTICAS, lunesDe } from './estrategia.js';
@@ -62,7 +63,7 @@ const DIST = path.join(ROOT, 'web', 'dist');
 // Replicar con diseño de carruseles o stories: lo hace Opus, como en Diseño
 const modeloReplicar = (formatos, disenar) => { try { return seDisena(normalizarFormatos(formatos), disenar) ? 'opus' : undefined; } catch { return undefined; } };
 
-export function createApp({ jarvis, archivos, miniaturas = null, estrategia = null, stories = null, acceso = null, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg = null, fotosIa = null, mediosUrl = null, automatizaciones = null, manychat = null, port, onChange = () => {}, status, tts = sintetizar }) {
+export function createApp({ jarvis, archivos, miniaturas = null, estrategia = null, stories = null, acceso = null, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg = null, fotosIa = null, mediosUrl = null, automatizaciones = null, manychat = null, storiesDrive = null, port, onChange = () => {}, status, tts = sintetizar }) {
   const estadoSistema = status || (() => systemStatus({ vaultPath: jarvis.vault.base, instagram: Boolean(instagram?.estado().conectado), ads: Boolean(ads?.estado().conectado && ads?.estado().cuenta), hermes: Boolean(hermes?.estado().gateway.online) }));
   const app = express();
 
@@ -925,6 +926,37 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
   // El MCP (Hermes / Claude Code) avisa aquí cuando guarda algo
   app.post('/api/avisar', (_req, res) => { onChange(); res.json({ ok: true }); });
 
+  // Copia de las stories de Instagram en Google Drive (cada noche a las 23:00 de Madrid, o a mano)
+  if (storiesDrive) {
+    const vueltaDrive = (req) => {
+      if (process.env.GDRIVE_REDIRECT_URI) return process.env.GDRIVE_REDIRECT_URI;
+      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+      return /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ? `http://${host}/api/drive/callback` : `https://${host}/api/drive/callback`;
+    };
+    app.get('/api/drive/estado', h(() => storiesDrive.estado()));
+    // Abre esta dirección en el navegador para autorizar tu cuenta de Google (con ?carpeta=<id> se guarda la carpeta)
+    app.get('/api/drive/conectar', (req, res) => {
+      try {
+        if (req.query.carpeta) storiesDrive.ponerCarpeta(String(req.query.carpeta));
+        res.redirect(storiesDrive.urlConexion(vueltaDrive(req)));
+      } catch (e) { res.status(400).type('text').send(e.message); }
+    });
+    app.get('/api/drive/callback', async (req, res) => {
+      const pagina = (t) => res.type('html').send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body style="font-family:system-ui;padding:32px;max-width:560px"><h2>Google Drive</h2><p>${t}</p><p><a href="/">Volver a JARVIS</a></p>`);
+      const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      if (req.query.error || !req.query.code || !storiesDrive.stateValido(String(req.query.state || ''))) return pagina(esc(`No se completó la conexión${req.query.error ? ` (${req.query.error})` : ''}. Vuelve a abrir /api/drive/conectar.`));
+      try {
+        const r = await storiesDrive.canjearCodigo(String(req.query.code), vueltaDrive(req));
+        pagina(esc(`Drive conectado${r.email ? ` con ${r.email}` : ''}. Cada noche a las 23:00 (hora de Madrid) JARVIS subirá tus stories a la carpeta. Ya puedes cerrar esta pestaña.`));
+      } catch (e) { pagina(esc(e.message)); }
+    });
+    app.put('/api/drive/carpeta', h((req) => storiesDrive.ponerCarpeta(req.body?.carpeta), true));
+    app.post('/api/drive/desconectar', h(() => storiesDrive.desconectar(), true));
+    // Lanzarlo a mano y ver el registro de cada noche
+    app.post('/api/drive/stories/subir', h(() => storiesDrive.ejecutar({ origen: 'manual' }), true));
+    app.get('/api/drive/stories/registro', h((req) => ({ registro: storiesDrive.registro(req.query.limite) })));
+  }
+
   app.use('/api', (_req, res) => res.status(404).json({ error: 'No existe' }));
 
   // El conector de JARVIS para Claude Code (en el ordenador de la persona): se descarga desde aquí (Inicio lo explica)
@@ -999,6 +1031,9 @@ function main() {
   setTimeout(() => automatizaciones.actualizarGrafos().catch(() => {}), 15000).unref?.();
   const manychat = createManychat({ db, auto: automatizaciones, ia: (prompt) => preguntarClaude({ prompt, cwd: os.tmpdir() }), alCambiar: onChange, log: (m) => console.log(`  [Manychat] ${m}`) });
   manychat.iniciar();
+  // Cada noche a las 23:00 (Madrid), las stories de Instagram a Google Drive (si Drive está conectado)
+  const storiesDrive = createStoriesDrive({ db, instagram, log: (m) => console.log(`  [Drive] ${m}`) });
+  storiesDrive.iniciar();
   const competencia = createCompetencia({ db, instagram, vault: jarvis.vault, alCambiar: onChange });
   // La vista previa de los anuncios de la competencia se abre con el navegador de Diseño (motor, más abajo)
   const ads = createAds({ db, instagram, alCambiar: onChange, mediosDir: path.join(cfg.vaultPath, '.jarvis', 'anuncios'), renderizar: (url) => motor.mediosDePagina(url), fotograma: fotogramaDeVideo });
@@ -1041,7 +1076,7 @@ function main() {
   }
   const estrategia = createEstrategia({ db, jarvis });
   stories = createStories({ db, jarvis, asistente, alCambiar: onChange });
-  const server = createServer(createApp({ jarvis, archivos, miniaturas, estrategia, stories, acceso, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg, fotosIa, mediosUrl, automatizaciones, manychat, port: cfg.port, onChange }));
+  const server = createServer(createApp({ jarvis, archivos, miniaturas, estrategia, stories, acceso, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg, fotosIa, mediosUrl, automatizaciones, manychat, storiesDrive, port: cfg.port, onChange }));
   // Solo el propio dashboard puede escuchar los eventos (otra web abierta en el navegador, no)
   const local = hostsPermitidos(cfg.port);
   wss = new WebSocketServer({ server, path: '/ws', verifyClient: ({ origin, req }) => local.has(req.headers.host) && (!origin || local.has(origin.replace(/^https?:\/\//, ''))) && acceso.autorizado(req) });
