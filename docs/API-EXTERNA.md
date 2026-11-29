@@ -19,7 +19,10 @@ apagado. Está todo en el VPS:
 | GET | `/api/piezas/<id>/resultados` | sus métricas |
 | POST | `/api/piezas/desde-drive` | crear una pieza con un vídeo de tu Google Drive (para los grandes) |
 | GET | `/api/piezas/desde-drive/<trabajo>` | ver cómo va esa descarga |
+| GET | `/api/contenido/archivos/<mes>/<archivo>` | bajar un archivo de una pieza (la `url` de cada archivo) |
+| GET | `/api/instagram/stories` | las stories activas de Instagram, con `media_url` para bajarlas |
 
+Si algo falla, el registro (`GET /api/acceso-externo`, desde tu panel) dice el método, la ruta, el código y el motivo.
 Un token incorrecto responde 401; con 20 intentos malos en 10 minutos el acceso se cierra 10 minutos. Cada llamada queda
 en un registro que ves **desde el JARVIS de siempre** (no desde fuera): `GET /api/acceso-externo`.
 
@@ -75,7 +78,8 @@ anterior deja de valer). **Quitar el acceso público y dejar el panel como antes
 
 ## Cómo se usa (para el asistente)
 
-Todas las peticiones y respuestas van en JSON (menos la subida de archivos). Fechas `AAAA-MM-DD`, horas `HH:MM`, en hora
+Todas las peticiones y respuestas van en JSON (menos la subida y la bajada de archivos). Un cuerpo enviado sin
+`content-type` o como `text/plain` también se lee como JSON. Fechas `AAAA-MM-DD`, horas `HH:MM`, en hora
 de Madrid.
 
 **Crear y programar un reel con un vídeo:**
@@ -118,3 +122,8 @@ reinicia.
 
 **Métricas:** `GET /api/piezas/<id>/resultados` (alcance, visualizaciones, guardados, compartidos, interacciones y tiempo
 medio de visionado; también de los reels de prueba). Se actualizan con la sincronización de Instagram de JARVIS.
+
+**Stories:** `GET /api/instagram/stories` → `{ "cuenta": …, "stories": [{ "id", "tipo", "media_url", "fecha", … }] }`. Cada
+`media_url` se baja tal cual (sin token: es un enlace temporal de Instagram). La copia en Drive la hace JARVIS solo cada
+noche a las 23:00.
+

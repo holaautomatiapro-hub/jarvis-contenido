@@ -165,5 +165,23 @@ describe('Stories de Instagram a Google Drive', () => {
     assert.equal(sd.idArchivo('ABC_def-1234'), 'ABC_def-1234');
     assert.throws(() => sd.idArchivo('../x'), /id de un archivo/);
   });
+
+  test('a las 23:00 sin Drive conectado deja el motivo en el registro; si JARVIS estuvo apagado, lo recupera', async () => {
+    const sin = montar({ conectado: false, t: Date.parse('2026-11-28T22:05:00Z') }); // 23:05 en Madrid
+    await sin.sd.revisar();
+    assert.equal(sin.sd.registro()[0].origen, 'automatico');
+    assert.match(sin.sd.registro()[0].error, /carpeta de Drive/);
+    await sin.sd.revisar();
+    assert.equal(sin.sd.registro().length, 1, 'una vez por día');
+
+    const t = montar({ t: Date.parse('2026-11-28T09:00:00Z') }); // 10:00 en Madrid
+    t.db.prepare("INSERT INTO ajustes (clave, valor) VALUES ('gdrive_ultimo_dia', ?)").run(JSON.stringify('2026-11-26'));
+    const r = await t.sd.revisar(); // la del 27 no se hizo
+    assert.equal(r.origen, 'recuperado');
+    assert.equal(t.subidos.length, 2);
+    assert.equal(await t.sd.revisar(), null, 'ya recuperado');
+    t.avanzar(13 * 3600_000); // 23:00 del 28
+    assert.equal((await t.sd.revisar()).origen, 'automatico');
+  });
 });
 
