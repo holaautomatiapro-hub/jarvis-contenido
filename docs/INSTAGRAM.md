@@ -124,6 +124,8 @@ Cada noche a las **23:00 (hora de Madrid)** JARVIS lee tus stories activas (las 
 Instagram y sube cada imagen o vídeo a una carpeta de tu Drive, dentro de una subcarpeta con su fecha (`AAAA-MM-DD`, hora
 de Madrid; si no existe, la crea), como `story-AAAA-MM-DD_HHMM-<id>.jpg` o `.mp4`. Si una story ya está (mismo id, en su
 subcarpeta o suelta en la carpeta principal, de antes), no la vuelve a subir. No clasifica ni publica nada.
+Si a las 23:00 falta conectar Drive o la carpeta, el motivo queda en el registro. Si JARVIS estaba apagado a esa hora,
+lo hace en cuanto se enciende (en el registro, como «recuperado»).
 
 Usa tu propia cuenta de Google (OAuth): una cuenta de servicio no sirve con un Drive de Gmail normal, porque no tiene
 espacio propio y Google le rechaza las subidas.

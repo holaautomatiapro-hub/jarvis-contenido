@@ -234,14 +234,23 @@ export function createStoriesDrive({ db, instagram, env = process.env, fetchImpl
   function desconectar() { aj.borrar('gdrive'); acceso = null; return estado(); }
 
   // ---------- Cada noche a las 23:00 de Madrid ----------
-  // Se mira cada minuto; se hace una vez por día a partir de las 23:00 (si JARVIS estaba apagado a esa hora, en
-  // cuanto se encienda antes de medianoche).
+  // Se mira cada minuto; se hace una vez por día a partir de las 23:00. Si JARVIS estaba apagado a esa hora, se hace
+  // en cuanto se encienda (esa misma noche o al día siguiente, como «recuperado»).
   async function revisar() {
     const m = enMadrid(ahora());
-    if (Number(m.hora) < 23 || aj.leer('gdrive_ultimo_dia') === m.dia) return null;
-    if (!autorizacion()?.refresh || !carpeta()) return null;
-    aj.guardar('gdrive_ultimo_dia', m.dia);
-    return ejecutar({ origen: 'automatico' }).catch(() => null);
+    const hecho = aj.leer('gdrive_ultimo_dia', null);
+    if (Number(m.hora) >= 23) {
+      if (hecho === m.dia) return null;
+      aj.guardar('gdrive_ultimo_dia', m.dia);
+      // Aunque falte conectar Drive o la carpeta: así el motivo queda en el registro
+      return ejecutar({ origen: 'automatico' }).catch(() => null);
+    }
+    // Antes de las 23:00: si anoche no se hizo (JARVIS apagado o actualizándose), se hace ahora. Las stories duran 24 h,
+    // así que aún se recogen casi todas, y cada una va a la subcarpeta de su día.
+    const ayer = enMadrid(ahora() - 24 * 3600_000).dia;
+    if (!hecho || hecho >= ayer || !autorizacion()?.refresh || !carpeta()) return null;
+    aj.guardar('gdrive_ultimo_dia', ayer);
+    return ejecutar({ origen: 'recuperado' }).catch(() => null);
   }
   let reloj = null;
   const iniciar = () => { if (!reloj) { reloj = setInterval(() => { revisar(); }, 60_000); reloj.unref?.(); } };

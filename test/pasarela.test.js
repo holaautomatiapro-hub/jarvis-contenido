@@ -59,6 +59,10 @@ describe('Acceso externo (Grok) por la pasarela', () => {
     assert.ok(permitida('GET', '/api/piezas/12/resultados'));
     assert.ok(permitida('POST', '/api/piezas/desde-drive'));
     assert.ok(permitida('GET', '/api/piezas/desde-drive/a1b2c3'));
+    assert.ok(permitida('GET', '/api/contenido/archivos/2026-11/123-abc_reel.mp4'));
+    assert.ok(permitida('GET', '/api/instagram/stories'));
+    assert.equal(permitida('DELETE', '/api/contenido/archivos/2026-11/123-abc_reel.mp4'), false);
+    assert.equal(permitida('GET', '/api/contenido/archivos/2026-11/x/../../y'), false);
     for (const [m, r] of [['GET', '/api/tareas'], ['DELETE', '/api/contenido'], ['GET', '/api/piezas'], ['POST', '/api/piezas/12/duplicar'], ['POST', '/api/piezas/12/instagram/ahora'], ['GET', '/api/drive/estado'], ['GET', '/'], ['PATCH', '/api/piezas/12/../../tareas/1'], ['GET', '/api/contenido/']]) {
       assert.equal(permitida(m, r), false, `${m} ${r}`);
     }
@@ -200,6 +204,27 @@ describe('Acceso externo (Grok) por la pasarela', () => {
       assert.equal(await ws({ ...tailnet, 'tailscale-funnel-request': '?1' }), 'cortado');
       // Lo de la tailnet no ensucia el registro del acceso externo
       assert.ok(!t.pasarela.registro().some((r) => r.ruta === '/api/login'));
+    } finally { await t.cerrar(); }
+  });
+
+  test('programar en IG (también de prueba), desprogramar, bajar el archivo y JSON sin content-type', async () => {
+    const t = await montar();
+    try {
+      const sub = await (await t.pedir('/api/contenido/archivos?nombre=reel.mp4&mime=video/mp4', { metodo: 'POST', cuerpo: Buffer.from('VIDEO') })).json();
+      // Sin content-type (algunos clientes no lo mandan): se lee igual como JSON
+      const p = await (await t.pedir('/api/piezas', { metodo: 'POST', cuerpo: JSON.stringify({ titulo: 'Sin tipo', formato: 'reel', archivos: [sub] }) })).json();
+      assert.equal(p.titulo, 'Sin tipo');
+      const prueba = await (await t.pedir(`/api/piezas/${p.id}`, { metodo: 'PATCH', json: { fecha: '2026-12-01', hora: '18:00', ig_prueba: 'manual' } })).json();
+      assert.equal(prueba.ig_prueba, 'manual');
+      // Este JARVIS de prueba no tiene Instagram: marcarla responde el motivo y queda en el registro
+      const ig = await t.pedir(`/api/piezas/${p.id}`, { metodo: 'PATCH', json: { publicar_ig: true } });
+      assert.equal(ig.status, 400);
+      assert.match(t.pasarela.registro()[0].motivo, /Instagram no está disponible/);
+      assert.equal((await t.pedir(`/api/piezas/${p.id}`, { metodo: 'PATCH', json: { publicar_ig: false } })).status, 200, 'desprogramar');
+      // Bajar el archivo
+      const bajado = await t.pedir(sub.url);
+      assert.equal(bajado.status, 200);
+      assert.equal(await bajado.text(), 'VIDEO');
     } finally { await t.cerrar(); }
   });
 });

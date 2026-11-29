@@ -23,6 +23,8 @@ export const RUTAS = [
   ['GET', /^\/api\/piezas\/\d+\/resultados$/, 'ver los resultados'],
   ['POST', /^\/api\/piezas\/desde-drive$/, 'crear una pieza con un archivo de Drive'],
   ['GET', /^\/api\/piezas\/desde-drive\/[\w-]+$/, 'ver cómo va una descarga de Drive'],
+  ['GET', /^\/api\/contenido\/archivos\/\d{4}-\d{2}\/[^/]+$/, 'bajar un archivo de una pieza'],
+  ['GET', /^\/api\/instagram\/stories$/, 'ver las stories activas de Instagram (con el enlace para bajarlas)'],
 ];
 
 export const huella = (token) => createHash('sha256').update(String(token)).digest('hex');
@@ -89,7 +91,16 @@ export function createPasarela({ handler, claveLocal, hostInterno = '127.0.0.1:3
     req.headers['x-jarvis-local'] = claveLocal;
     req.headers.host = hostInterno; // la app solo acepta su propio host
     delete req.headers.authorization;
-    res.on('finish', () => apuntar(req, res.statusCode));
+    // Un cuerpo sin tipo o como texto en una petición de cambios se lee como JSON (hay clientes que no lo indican)
+    if (['POST', 'PATCH', 'PUT'].includes(req.method) && ruta !== '/api/contenido/archivos' && /^(text\/plain\b|$)/i.test(String(req.headers['content-type'] || ''))) req.headers['content-type'] = 'application/json';
+    // En el registro, el motivo de los errores (lo que respondió JARVIS)
+    let motivo = '';
+    const fin = res.end.bind(res);
+    res.end = (trozo, ...resto) => {
+      if (res.statusCode >= 400 && trozo && !motivo) { try { motivo = JSON.parse(String(trozo)).error || ''; } catch { motivo = String(trozo).slice(0, 200); } }
+      return fin(trozo, ...resto);
+    };
+    res.on('finish', () => apuntar(req, res.statusCode, motivo ? String(motivo).slice(0, 300) : null));
     return handler(req, res);
   }
 
