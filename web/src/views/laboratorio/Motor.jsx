@@ -210,11 +210,23 @@ function TablaVariantes({ p, cambiar }) {
       </div>
       <div className="motor-tabla-wrap">
         <table className="motor-tabla">
-          <thead><tr><th>Versión</th><th>Título (encima del vídeo)</th><th>Gancho (1.ª frase del caption)</th></tr></thead>
+          <thead><tr><th>Versión</th>{p.apertura && <th>Empieza con (del propio vídeo)</th>}<th>Título (encima del vídeo)</th><th>Gancho (1.ª frase del caption)</th></tr></thead>
           <tbody>
             {c.titulos.map((t, k) => (
               <tr key={`${k}-${t}-${c.ganchos[k]}`}>
                 <td><b>T{k + 1}</b></td>
+                {p.apertura && (
+                  <td className="motor-apertura">
+                    {c.aperturas?.[k] ? (
+                      <>
+                        <span>«{c.aperturas[k].texto}»</span>
+                        <small className="t-dim">{mmss(c.aperturas[k].tiempos[0])}–{mmss(c.aperturas[k].tiempos[1])} · {c.aperturas[k].duracion.toFixed(1)} s, y luego el vídeo desde el principio</small>
+                        {c.aperturas[k].encaje && <small className="motor-encaje">{c.aperturas[k].encaje}</small>}
+                        <button className="chip" onClick={() => cambiar({ clips: [{ ...c, aperturas: c.aperturas.map((a, i) => (i === k ? null : a)) }] })}><Icon name="x" />Quitar el inicio</button>
+                      </>
+                    ) : <small className="t-dim">{c.aperturas ? 'Empieza como el original' : 'Vuelve a sacar los títulos para elegir los inicios'}</small>}
+                  </td>
+                )}
                 <td className="motor-titulos"><textarea className="campo" rows={2} defaultValue={t} maxLength={90} onBlur={(e) => guardar('titulos', k, e.target.value)} /></td>
                 <td className="motor-titulos">
                   <textarea className="campo" rows={2} defaultValue={c.ganchos[k]} maxLength={300} onBlur={(e) => guardar('ganchos', k, e.target.value)} />
@@ -313,7 +325,9 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
             n="2"
             titulo={p.entero ? `Las versiones${p.clips[0] ? ` (${p.clips[0].titulos.length})` : ''}` : `Los clips${p.clips.length ? ` (${p.clips.length})` : ''}`}
             ayuda={p.entero
-              ? 'El vídeo sale entero, tal cual, sin cortar ni limpiar. En cada versión solo cambian el título de encima y el gancho del caption (la cita y tu cierre son los mismos).'
+              ? (p.apertura
+                ? 'Cada versión empieza con una frase distinta del propio vídeo (2-6 s), elegida para que el arranque del vídeo suene a su continuación, y luego va el vídeo entero tal cual. Cambian también el título y el gancho del caption.'
+                : 'El vídeo sale entero, tal cual, sin cortar ni limpiar. En cada versión solo cambian el título de encima y el gancho del caption (la cita y tu cierre son los mismos).')
               : 'JARVIS saca todos los que dé el vídeo: cortes (un tramo seguido) y combos (varios tramos del mismo vídeo), que se entiendan solos, con 3 títulos disruptivos cada uno. Quita silencios, muletillas y repeticiones.'}
           >
             <div className="seg seg-ancho motor-modos">
@@ -321,6 +335,11 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
               <button type="button" className={p.entero ? 'on' : ''} onClick={() => !p.entero && (!p.clips.length || window.confirm('Se quitan los clips que hay ahora. ¿Seguro?')) && cambiar({ entero: true })}><Icon name="play" />El vídeo entero, sin cortar</button>
             </div>
             <div className="motor-fila motor-sacar">
+              {p.entero && (
+                <label className="motor-cuantas motor-con-apertura" title="Cada versión empieza con unos segundos sacados del propio vídeo que encajan con su arranque; luego, el vídeo entero">
+                  <input type="checkbox" checked={p.apertura} onChange={(e) => cambiar({ apertura: e.target.checked })} />Inicio distinto en cada versión
+                </label>
+              )}
               {p.entero && (
                 <label className="motor-cuantas">Versiones
                   <input className="campo" type="number" min={2} max={10} value={p.variantes} onChange={(e) => { const n = Number(e.target.value); if (n >= 2 && n <= 10) cambiar({ variantes: n }); }} />

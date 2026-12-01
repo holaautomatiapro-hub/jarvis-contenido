@@ -2460,3 +2460,9 @@ button.est-boton:hover { background: color-mix(in srgb, var(--cat) 30%, transpar
 .motor-entero-info { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
 .motor-entero-info span { display: flex; flex-direction: column; gap: 2px; }
 .motor-entero-info small { font-size: 12px; }
+.motor-con-apertura { color: var(--text); white-space: nowrap; cursor: pointer; }
+.motor-apertura { min-width: 230px; max-width: 320px; }
+.motor-apertura span { display: block; font-style: italic; }
+.motor-apertura small { display: block; margin-top: 3px; font-size: 11.5px; }
+.motor-apertura .chip { margin-top: 6px; }
+.motor-encaje { color: var(--green); }

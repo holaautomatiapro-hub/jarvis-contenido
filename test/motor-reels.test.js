@@ -9,7 +9,7 @@ import { createVault } from '../server/vault.js';
 import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
-import { frases, montarCuerpos, tramos, planCola, argsRender, createMotor, limpiarTramo, validarClips, lineasTitulo, leerCaptions, createTitulador, TITULO } from '../server/motor-reels.js';
+import { frases, montarCuerpos, tramos, planCola, argsRender, createMotor, limpiarTramo, validarClips, lineasTitulo, leerCaptions, createTitulador, TITULO, validarApertura, promptVariantes } from '../server/motor-reels.js';
 
 // Un guion de 6 frases (la última, la llamada a la acción), con el tiempo de cada palabra
 const PALABRAS = [
@@ -70,6 +70,7 @@ describe('Motor de reels', () => {
     assert.ok(a.includes('-stream_loop'), 'el vídeo de arriba se repite si es más corto');
     assert.equal(a[a.indexOf('-crf') + 1], '18');
     assert.throws(() => argsRender({ partes: [], salida: 'o.mp4', encuadre: 'doble' }), /vídeo de arriba/);
+    assert.throws(() => argsRender({ partes: [{ ruta: 'c.mp4', audio: true, trozos: [] }], salida: 'o.mp4' }), /trozo de vídeo vacío/, 'una lista vacía nunca es «el vídeo entero»');
   });
 
   test('cortes: limpia muletillas, repeticiones y silencios por dentro del tramo', () => {
@@ -331,6 +332,61 @@ describe('Motor de reels', () => {
       assert.equal(jarvis.leerPieza(vs[2].pieza.id).caption.split('\n')[0], 'Primero esto, segundo aquello.');
       // Volver a los cortes vacía los títulos (son otra cosa)
       assert.equal(motor.actualizar(p.id, { entero: false }).clips.length, 0);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test('el vídeo entero con un inicio distinto en cada versión, sacado del propio vídeo y que encaja con el arranque', { timeout: 180_000 }, async () => {
+    // El prompt pide que la apertura tenga sentido con cómo empieza el vídeo
+    const pr = promptVariantes({ palabras: PALABRAS, n: 2, apertura: true });
+    assert.match(pr, /justo después el vídeo empieza desde el principio, así:\n  «Hoy te cuento algo\. Primero esto\./);
+    assert.match(pr, /tiene que tener sentido con esa continuación/);
+    assert.match(pr, /"apertura":\[120,134\],"encaje"/);
+    assert.doesNotMatch(promptVariantes({ palabras: PALABRAS, n: 2 }), /apertura/);
+    // Lo que no vale: del arranque, demasiado larga o fuera del vídeo
+    assert.match(validarApertura([0, 3], PALABRAS, { desde: 3 }).error, /principio del vídeo/);
+    assert.match(validarApertura([0, 99], PALABRAS).error, /no está en el vídeo/);
+    assert.match(validarApertura([13, 13], PALABRAS, { desde: 3 }).error, /demasiado corta/);
+    assert.deepEqual(validarApertura([11, 12], PALABRAS, { desde: 3 }).texto, 'Resultado: funciona.');
+
+    const ff = await rutaFfmpeg();
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-apertura-'));
+    try {
+      const db = openDb(':memory:');
+      const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+      const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+      const r = path.join(dir, 'v.mp4');
+      spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=360x640:rate=30:duration=10', '-f', 'lavfi', '-i', 'sine=duration=10', '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', r]);
+      const bruto = await archivos.guardar(createReadStream(r), { nombre: 'v.mp4', mime: 'video/mp4' });
+      const titulador = { dibujar: async ({ y, salida }) => { spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:s=900x200', '-vf', 'format=rgba,pad=1080:1920:90:270:color=black@0', '-frames:v', '1', salida]); return { fs: 100, x: 90, y, w: 900, h: 200, texto: 821 }; }, cerrar: async () => {} };
+      const redactar = async ({ prompt }) => {
+        if (/herramienta Read/.test(prompt)) return '{"tapa": false, "motivo": "ok"}';
+        return JSON.stringify({ idea: 'x', cita: [11, 12], variantes: [
+          { titulo: 'Funciona', gancho: 'Resultado: funciona.', apertura: [11, 12], encaje: 'Da el resultado y el vídeo explica cómo se llega' },
+          { titulo: 'Paso a paso', gancho: 'Primero esto.', apertura: [0, 3], encaje: 'Es el principio' },
+        ] });
+      };
+      const motor = createMotor({ db, jarvis, archivos, redactar, titulador, dirRevision: path.join(dir, 'rev'), env: { ELEVENLABS_API_KEY: 'x' }, transcribirImpl: async (_b, { alPalabras }) => { alPalabras(PALABRAS); return ''; } });
+      const esperar = async (fn) => { for (let i = 0; i < 900 && !fn(); i++) await new Promise((ok) => setTimeout(ok, 100)); assert.ok(fn(), 'se ha quedado a medias'); };
+      const p = motor.crear({ nombre: 'Con apertura', modo: 'cortes' });
+      motor.actualizar(p.id, { bruto, entero: true, variantes: 2, apertura: true });
+      motor.transcribir(p.id);
+      await esperar(() => motor.proyecto(p.id).estado === 'listo');
+      motor.sacarClips(p.id);
+      await esperar(() => !motor.proyecto(p.id).trabajando);
+      const c = motor.proyecto(p.id).clips[0];
+      assert.equal(c.aperturas[0].texto, 'Resultado: funciona.');
+      assert.equal(c.aperturas[0].encaje, 'Da el resultado y el vídeo explica cómo se llega');
+      assert.equal(c.aperturas[1], null, 'la que era del arranque se descarta');
+      assert.match(c.aviso, /T2: la apertura es del principio del vídeo/);
+      motor.crearVersiones(p.id);
+      await esperar(() => !motor.proyecto(p.id).trabajando);
+      const [v1, v2] = motor.proyecto(p.id).versiones;
+      assert.equal(v1.estado, 'lista', v1.error);
+      const dAp = c.aperturas[0].duracion;
+      assert.ok(Math.abs(v1.revision.duracion - (10 + dAp)) < 0.3, `apertura (${dAp} s) + el vídeo entero = ${v1.revision.duracion} s`);
+      assert.ok(Math.abs(v2.revision.duracion - 10) < 0.2, 'sin apertura, empieza como el original');
+      // Quitar una apertura desde la tabla
+      assert.equal(motor.actualizar(p.id, { clips: [{ ...c, aperturas: [null, null] }] }).clips[0].aperturas[0], null);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

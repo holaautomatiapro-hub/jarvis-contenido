@@ -231,10 +231,16 @@ Responde SOLO con este JSON, sin nada más:
 }
 
 // El vídeo entero, sin cortar: solo cambian el título de encima y el gancho del caption en cada versión
-export function promptVariantes({ palabras, quien = '', n = 5, indicaciones = '' }) {
+export function promptVariantes({ palabras, quien = '', n = 5, indicaciones = '', apertura = false }) {
   const marcado = palabras.map((w, i) => `⟨${i}⟩${w[2]}`).join(' ');
   const persona = quien || 'la persona';
-  return `Este vídeo de ${persona} hablando a cámara se va a publicar ENTERO, sin cortar, en ${n} versiones para probar qué título funciona mejor. El vídeo es idéntico en todas: solo cambian el título que va encima y el gancho del caption.
+  const arranque = textoDe(palabras, 0, Math.min(palabras.length - 1, 45));
+  const conApertura = apertura ? `
+- "apertura": el inicio de esa versión. Una frase (o dos muy seguidas) del PROPIO vídeo, de 2 a 6 segundos, como par [primera palabra, última palabra], que se pone delante del vídeo; justo después el vídeo empieza desde el principio, así:
+  «${arranque}…»
+  La apertura tiene que tener sentido con esa continuación: que plantee una pregunta, un problema, una promesa o un resultado que ese arranque empieza a explicar, para que quien la oye quiera quedarse y lo que viene suene a respuesta, no a salto. Frase completa, que se entienda sola, sin pronombres que dependan de algo anterior («eso», «esto», «él») y sin muletillas ni arranques en falso. NO puede ser de las primeras frases del vídeo (se oirían dos veces seguidas). Cada versión con una apertura distinta, del mismo ángulo que su título y su gancho.
+- "encaje": en una frase, por qué esa apertura casa con el arranque del vídeo.` : '';
+  return `Este vídeo de ${persona} hablando a cámara se va a publicar ENTERO, sin cortar, en ${n} versiones para probar qué título funciona mejor. El vídeo es idéntico en todas: solo cambian el título que va encima${apertura ? ', el inicio (unos segundos sacados del propio vídeo, que van delante)' : ''} y el gancho del caption.
 
 Transcripción completa (cada palabra lleva delante su número entre ⟨ ⟩):
 
@@ -242,22 +248,39 @@ ${marcado}
 
 Escribe ${n} versiones. En cada una:
 - "titulo": disruptivo, con un ángulo distinto en cada versión (un dato, una pregunta, un error común, un resultado, un contraste). Nada genérico ni suave. Una o dos líneas cortas (si son dos, sepáralas con \\n), en español de España, sin textos entre paréntesis.
-- "gancho": la primera frase del caption, con un dato concreto QUE SE DIGA EN EL VÍDEO y con el mismo ángulo que su título. Nunca inventes datos.
+- "gancho": la primera frase del caption, con un dato concreto QUE SE DIGA EN EL VÍDEO y con el mismo ángulo que su título. Nunca inventes datos.${conApertura}
 
 Además, "cita": la frase literal de ${persona} que mejor resuma el vídeo, como par [primera palabra, última palabra] (máximo 40 palabras). Es la misma en todas las versiones.
 ${indicaciones ? `\nIndicaciones: ${indicaciones}\n` : ''}
 Responde SOLO con este JSON, sin nada más:
-{"idea":"de qué va el vídeo, en una frase","variantes":[{"titulo":"…","gancho":"…"}],"cita":[40,58]}`;
+{"idea":"de qué va el vídeo, en una frase","variantes":[{"titulo":"…","gancho":"…"${apertura ? ',"apertura":[120,134],"encaje":"…"' : ''}}],"cita":[40,58]}`;
 }
 
-export function validarVariantes(respuesta, palabras, duracion) {
+// La apertura de una versión: palabras [a, b] del vídeo, de 1,2 a 8 s, que no sean del arranque (se oirían dos veces)
+export function validarApertura(par, palabras, { desde = 6 } = {}) {
+  const n = palabras.length;
+  const [a, b] = Array.isArray(par) ? [Math.round(Number(par[0])), Math.round(Number(par[1]))] : [NaN, NaN];
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b >= n || a > b) return { error: 'la apertura no está en el vídeo' };
+  const trozos = limpiarTramo(palabras, a, b);
+  const dura = trozos.reduce((s, [x, y]) => s + (y - x), 0);
+  if (!trozos.length || dura < 1.2) return { error: 'la apertura es demasiado corta' };
+  if (dura > 8) return { error: 'la apertura pasa de 8 segundos' };
+  if (palabras[a][0] < desde) return { error: 'la apertura es del principio del vídeo (se oiría dos veces seguidas)' };
+  return { tramo: [a, b], trozos, duracion: +dura.toFixed(2), tiempos: [palabras[a][0], palabras[b][1]], texto: textoDe(palabras, a, b) };
+}
+
+export function validarVariantes(respuesta, palabras, duracion, { apertura = false } = {}) {
   const texto = String(respuesta || '');
   let d = null;
   try { d = JSON.parse(texto.slice(texto.indexOf('{'), texto.lastIndexOf('}') + 1)); } catch { /* abajo */ }
   if (!Array.isArray(d?.variantes)) throw new MotorError('JARVIS no ha devuelto los títulos en el formato esperado. Vuelve a probar.');
   const n = palabras.length;
   const numeros = new Set((textoDe(palabras, 0, n - 1).match(/\d+(?:[.,]\d+)?/g) || []).map((x) => x.replace(',', '.')));
-  const variantes = d.variantes.map((v) => ({ titulo: sinParentesis(String(v?.titulo || '').replace(/\\n/g, '\n')).slice(0, 90), gancho: sinParentesis(v?.gancho).slice(0, 300) })).filter((v) => v.titulo && v.gancho).slice(0, 10);
+  // No vale como apertura nada de las dos primeras frases ni de los primeros 6 s
+  const frs = frases(palabras);
+  const desde = Math.max(6, frs[1]?.fin || frs[0]?.fin || 0);
+  const variantes = d.variantes.map((v) => ({ titulo: sinParentesis(String(v?.titulo || '').replace(/\\n/g, '\n')).slice(0, 90), gancho: sinParentesis(v?.gancho).slice(0, 300), apertura: apertura ? { ...validarApertura(v?.apertura, palabras, { desde }), encaje: sinParentesis(v?.encaje).slice(0, 240) || null } : null })).filter((v) => v.titulo && v.gancho).slice(0, 10);
+  const sinApertura = variantes.map((v, i) => (v.apertura?.error ? `T${i + 1}: ${v.apertura.error}` : null)).filter(Boolean);
   if (variantes.length < 2) throw new MotorError('JARVIS no ha sacado suficientes títulos. Vuelve a probar.');
   let cita = null;
   const ci = Array.isArray(d?.cita) ? [Math.round(Number(d.cita[0])), Math.round(Number(d.cita[1]))] : null;
@@ -275,8 +298,13 @@ export function validarVariantes(respuesta, palabras, duracion) {
     titulos: variantes.map((v) => v.titulo),
     ganchos: variantes.map((v) => v.gancho),
     gancho: variantes[0].gancho,
+    aperturas: apertura ? variantes.map((v) => (v.apertura && !v.apertura.error ? v.apertura : null)) : null,
     cita,
-    aviso: inventados.length ? `Algún gancho tiene un dato que no está en el vídeo (${inventados.join(', ')}): revísalo.` : !cita ? 'Falta la cita literal: escríbela en el caption.' : null,
+    aviso: [
+      inventados.length ? `Algún gancho tiene un dato que no está en el vídeo (${inventados.join(', ')}): revísalo.` : null,
+      !cita ? 'Falta la cita literal: escríbela en el caption.' : null,
+      sinApertura.length ? `Sin inicio propio (empiezan como el original): ${sinApertura.join(' · ')}.` : null,
+    ].filter(Boolean).join(' ') || null,
   };
 }
 
@@ -399,7 +427,8 @@ export function argsRender({ partes, salida, encuadre = 'llenar', arriba = null,
   const pegar = [];
   partes.forEach((p, e) => {
     entradas.push('-i', p.ruta);
-    const trozos = p.trozos?.length ? p.trozos : null;
+    if (Array.isArray(p.trozos) && !p.trozos.length) throw new MotorError('Hay un trozo de vídeo vacío');
+    const trozos = p.trozos ? p.trozos : null;
     const k = trozos ? trozos.length : 1;
     const salidasV = Array.from({ length: k }, (_, i) => `[p${e}v${i}]`);
     filtros.push(`${normalizar(e, `n${e}`, tam)}${k > 1 ? `,split=${k}${salidasV.join('')}` : salidasV[0]}`);
@@ -470,7 +499,7 @@ export function planCola({ pendientes, ocupados = new Map(), desde, porDia, hora
 
 // ---------- El motor ----------
 
-const COLUMNAS_PROYECTO = ['modo TEXT', 'encuadre TEXT', 'arriba TEXT', 'palabras TEXT', 'clips TEXT', 'numero INTEGER', 'caption_variado INTEGER', 'titulo_y INTEGER', 'indicaciones TEXT', 'entero INTEGER', 'variantes INTEGER'];
+const COLUMNAS_PROYECTO = ['modo TEXT', 'encuadre TEXT', 'arriba TEXT', 'palabras TEXT', 'clips TEXT', 'numero INTEGER', 'caption_variado INTEGER', 'titulo_y INTEGER', 'indicaciones TEXT', 'entero INTEGER', 'variantes INTEGER', 'apertura INTEGER'];
 const COLUMNAS_VERSION = ['clip INTEGER', 'titulo INTEGER', 'nombre TEXT', 'caption TEXT', 'revision TEXT'];
 
 export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = process.env, ff = rutaFfmpeg, ejecutar = spawn, transcribirImpl = sttTranscribir, redactar = null, titulador = null, dirRevision = null, ahora = () => Date.now(), alCambiar = () => {}, log = () => {} }) {
@@ -519,6 +548,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
       hooks: json(p.hooks, []),
       caption_variado: Boolean(p.caption_variado),
       entero: Boolean(p.entero),
+      apertura: Boolean(p.apertura),
       variantes: Math.min(10, Math.max(2, Number(p.variantes) || 5)),
       titulo_y: Number(p.titulo_y) || TITULO.y,
     };
@@ -578,6 +608,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
     if ('indicaciones' in cambios) set.indicaciones = String(cambios.indicaciones || '').slice(0, 600);
     // Cortes: clips cortados del vídeo, o el vídeo entero con distintos títulos y ganchos
     if ('entero' in cambios && Boolean(cambios.entero) !== p.entero) Object.assign(set, { entero: Boolean(cambios.entero), clips: [] });
+    if ('apertura' in cambios) set.apertura = Boolean(cambios.apertura);
     if ('variantes' in cambios) {
       const n = Math.round(Number(cambios.variantes));
       if (!(n >= 2 && n <= 10)) throw new MotorError('Entre 2 y 10 versiones');
@@ -599,7 +630,9 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
         if (titulos.length !== o.titulos.length || titulos.some((t) => !t)) throw new MotorError(`Cada clip necesita sus ${o.titulos.length} títulos`);
         const ganchos = o.ganchos ? (Array.isArray(c.ganchos) ? c.ganchos : o.ganchos).map((g) => sinParentesis(g).slice(0, 300)) : undefined;
         if (ganchos && (ganchos.length !== titulos.length || ganchos.some((g) => !g))) throw new MotorError('Cada versión necesita su gancho');
-        return { ...o, titulos, gancho: ganchos ? ganchos[0] : 'gancho' in c ? sinParentesis(c.gancho).slice(0, 300) : o.gancho, ...(ganchos ? { ganchos } : {}), cita: 'cita' in c ? String(c.cita || '').replace(/^[«"“]+|[»"”]+$/g, '').trim().slice(0, 400) || null : o.cita };
+        // Las aperturas solo se pueden quitar (null): las elige JARVIS por número de palabra
+        const aperturas = o.aperturas ? o.aperturas.map((a, k) => (Array.isArray(c.aperturas) && c.aperturas[k] === null ? null : a)) : undefined;
+        return { ...o, titulos, gancho: ganchos ? ganchos[0] : 'gancho' in c ? sinParentesis(c.gancho).slice(0, 300) : o.gancho, ...(ganchos ? { ganchos } : {}), ...(aperturas ? { aperturas } : {}), cita: 'cita' in c ? String(c.cita || '').replace(/^[«"“]+|[»"”]+$/g, '').trim().slice(0, 400) || null : o.cita };
       });
     }
     guardar(p.id, set);
@@ -671,8 +704,8 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
       try {
         let clips;
         if (p.entero) {
-          const r = await redactar({ prompt: promptVariantes({ palabras: p.palabras, quien: firma().quien, n: p.variantes, indicaciones: p.indicaciones || '' }), limiteMs: 10 * 60_000 });
-          clips = [validarVariantes(r, p.palabras, (await info(archivos.ruta(p.bruto.path))).duracion)];
+          const r = await redactar({ prompt: promptVariantes({ palabras: p.palabras, quien: firma().quien, n: p.variantes, indicaciones: p.indicaciones || '', apertura: p.apertura }), limiteMs: 10 * 60_000 });
+          clips = [validarVariantes(r, p.palabras, (await info(archivos.ruta(p.bruto.path))).duracion, { apertura: p.apertura })];
         } else {
           const r = await redactar({ prompt: promptClips({ palabras: p.palabras, quien: firma().quien, indicaciones: p.indicaciones || '' }), limiteMs: 10 * 60_000 });
           clips = validarClips(r, p.palabras).map((c, i) => ({ id: i + 1, ...c }));
@@ -762,11 +795,19 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
               const c = p.clips.find((x) => x.id === v.clip);
               if (!c) throw new MotorError('Ese clip ya no existe');
               if (c.tipo === 'entero') {
-                // El vídeo tal cual, sin cortar ni limpiar: solo se le pone el título encima
+                // El vídeo tal cual, sin cortar ni limpiar; delante, si la hay, su apertura (unos segundos del propio vídeo)
+                const ap = p.apertura ? c.aperturas?.[v.titulo - 1] : null;
                 partes = [{ ...cuerpo, trozos: null }];
                 esperado = cuerpoInfo.duracion || 0;
+                if (ap) {
+                  const trozosAp = recortar(ap.trozos);
+                  if (!trozosAp.length) throw new MotorError('El inicio elegido queda fuera del vídeo: quítalo o vuelve a sacar los títulos');
+                  partes.unshift({ ...cuerpo, trozos: trozosAp });
+                  esperado += trozosAp.reduce((s, [a, b]) => s + (b - a), 0);
+                }
               } else {
                 const trozos = recortar(c.trozos);
+                if (!trozos.length) throw new MotorError('Ese clip queda fuera del vídeo');
                 partes = [{ ...cuerpo, trozos }];
                 esperado = trozos.reduce((s, [a, b]) => s + (b - a), 0);
               }
