@@ -278,5 +278,60 @@ describe('Motor de reels', () => {
       assert.deepEqual(vs.map((v) => jarvis.leerPieza(v.pieza.id).caption), ['Primero: comenta GUÍA', 'Segundo: comenta GUÍA']);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
+
+  test('el vídeo entero sin cortar: N versiones que solo cambian el título y el gancho', { timeout: 180_000 }, async () => {
+    const ff = await rutaFfmpeg();
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-entero-'));
+    try {
+      const db = openDb(':memory:');
+      const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+      const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+      const r = path.join(dir, 'v.mp4');
+      spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=360x640:rate=30:duration=10', '-f', 'lavfi', '-i', 'sine=duration=10', '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', r]);
+      const bruto = await archivos.guardar(createReadStream(r), { nombre: 'v.mp4', mime: 'video/mp4' });
+      const titulador = { dibujar: async ({ y, salida }) => { spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:s=900x200', '-vf', 'format=rgba,pad=1080:1920:90:270:color=black@0', '-frames:v', '1', salida]); return { fs: 100, x: 90, y, w: 900, h: 200, texto: 821 }; }, cerrar: async () => {} };
+      let pedido = '';
+      const redactar = async ({ prompt }) => {
+        if (/herramienta Read/.test(prompt)) return '{"tapa": false, "motivo": "ok"}';
+        pedido = prompt;
+        return JSON.stringify({ idea: 'Cómo cuento algo', cita: [11, 12], variantes: [
+          { titulo: 'Primero esto (y luego)', gancho: 'Te cuento algo en 3 pasos' },
+          { titulo: '¿Funciona de verdad?', gancho: 'Resultado: funciona.' },
+          { titulo: 'El orden importa', gancho: 'Primero esto, segundo aquello.' },
+        ] });
+      };
+      const motor = createMotor({ db, jarvis, archivos, redactar, titulador, dirRevision: path.join(dir, 'rev'), env: { ELEVENLABS_API_KEY: 'x' }, transcribirImpl: async (_b, { alPalabras }) => { alPalabras(PALABRAS); return ''; } });
+      const esperar = async (fn) => { for (let i = 0; i < 900 && !fn(); i++) await new Promise((ok) => setTimeout(ok, 100)); assert.ok(fn(), 'se ha quedado a medias'); };
+      motor.ponerFirma({ quien: 'Jose', cierre: 'Comenta PALABRA 👇' });
+      const p = motor.crear({ nombre: 'Entero', modo: 'cortes' });
+      motor.actualizar(p.id, { bruto, entero: true, variantes: 3 });
+      motor.transcribir(p.id);
+      await esperar(() => motor.proyecto(p.id).estado === 'listo');
+      motor.sacarClips(p.id);
+      await esperar(() => !motor.proyecto(p.id).trabajando);
+      const x = motor.proyecto(p.id);
+      assert.match(pedido, /se va a publicar ENTERO, sin cortar, en 3 versiones/);
+      assert.equal(x.clips.length, 1);
+      const c = x.clips[0];
+      assert.equal(c.tipo, 'entero');
+      assert.deepEqual(c.titulos, ['Primero esto', '¿Funciona de verdad?', 'El orden importa']);
+      assert.match(c.aviso, /\(3\)/, 'el «3» del gancho no se dice en el vídeo');
+      assert.deepEqual(c.captions, ['Te cuento algo en 3 pasos\n\n«Resultado: funciona.»\n\nComenta PALABRA 👇', 'Resultado: funciona.\n\n«Resultado: funciona.»\n\nComenta PALABRA 👇', 'Primero esto, segundo aquello.\n\n«Resultado: funciona.»\n\nComenta PALABRA 👇']);
+      assert.equal(x.total, 3);
+      // Corregir un gancho (el del dato que no está)
+      motor.actualizar(p.id, { clips: [{ ...c, ganchos: ['Te cuento algo en pocos pasos', c.ganchos[1], c.ganchos[2]] }] });
+      assert.throws(() => motor.actualizar(p.id, { clips: [{ ...c, titulos: ['solo uno'] }] }), /sus 3 títulos/);
+
+      motor.crearVersiones(p.id);
+      await esperar(() => !motor.proyecto(p.id).trabajando);
+      const vs = motor.proyecto(p.id).versiones;
+      assert.deepEqual(vs.map((v) => [v.nombre, v.estado]), [['V01-T1', 'lista'], ['V01-T2', 'lista'], ['V01-T3', 'lista']], vs.map((v) => v.error).join(' | '));
+      for (const v of vs) assert.ok(Math.abs(v.revision.duracion - 10) < 0.2, `el vídeo entero, sin cortar (${v.revision.duracion} s)`);
+      assert.equal(jarvis.leerPieza(vs[0].pieza.id).caption, 'Te cuento algo en pocos pasos\n\n«Resultado: funciona.»\n\nComenta PALABRA 👇');
+      assert.equal(jarvis.leerPieza(vs[2].pieza.id).caption.split('\n')[0], 'Primero esto, segundo aquello.');
+      // Volver a los cortes vacía los títulos (son otra cosa)
+      assert.equal(motor.actualizar(p.id, { entero: false }).clips.length, 0);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
 });
 

@@ -294,6 +294,11 @@ Graba una vez y publica todo el mes: de una grabación salen muchos reels de pru
    de cada clip y avisa si el título tapa los ojos o la boca («Tapa la cara»): cambia la altura del título y vuelve a
    montarlo, o descártalo.
 
+**El vídeo entero, sin cortar** (dentro de «Cortes de un mismo vídeo»): el vídeo sale tal cual, sin cortes ni limpieza, en
+2 a 10 versiones (5 por defecto). En cada una solo cambian el título de encima y el gancho del caption; la cita literal y
+tu cierre son los mismos. JARVIS escribe los títulos y los ganchos (editables en la tabla) y los archivos se llaman
+`V01-T1.mp4`, `V01-T2.mp4`…
+
 **En los dos modos:**
 - **Tipo de edición:** talking head (a pantalla completa), doble pantalla (arriba un vídeo, como tu pantalla o un b-roll,
   y abajo tú) u horizontal (entero sobre un fondo difuminado).
