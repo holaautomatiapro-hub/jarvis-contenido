@@ -39,6 +39,7 @@ import { createReferencias } from './referencias.js';
 import { createMiniaturas } from './miniaturas.js';
 import { createFotogramas } from './fotograma.js';
 import { createStoriesDrive } from './stories-drive.js';
+import { createMotor as createMotorReels } from './motor-reels.js';
 import { createAcceso, claveLocal } from './acceso.js';
 import { createPasarela } from './pasarela.js';
 import { createStories, OBJETIVOS_STORIES, promptGuionStory } from './stories.js';
@@ -65,7 +66,7 @@ const DIST = path.join(ROOT, 'web', 'dist');
 // Replicar con diseño de carruseles o stories: lo hace Opus, como en Diseño
 const modeloReplicar = (formatos, disenar) => { try { return seDisena(normalizarFormatos(formatos), disenar) ? 'opus' : undefined; } catch { return undefined; } };
 
-export function createApp({ jarvis, archivos, miniaturas = null, estrategia = null, stories = null, acceso = null, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg = null, fotosIa = null, mediosUrl = null, automatizaciones = null, manychat = null, storiesDrive = null, accesoExterno = null, port, onChange = () => {}, status, tts = sintetizar }) {
+export function createApp({ jarvis, archivos, miniaturas = null, estrategia = null, stories = null, acceso = null, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg = null, fotosIa = null, mediosUrl = null, automatizaciones = null, manychat = null, storiesDrive = null, accesoExterno = null, motorReels = null, port, onChange = () => {}, status, tts = sintetizar }) {
   const estadoSistema = status || (() => systemStatus({ vaultPath: jarvis.vault.base, instagram: Boolean(instagram?.estado().conectado), ads: Boolean(ads?.estado().conectado && ads?.estado().cuenta), hermes: Boolean(hermes?.estado().gateway.online) }));
   const app = express();
 
@@ -367,6 +368,21 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
 
   // Tareas
   // Laboratorio: clips de testimonios y edición de reels con el plugin «testimonios»
+  // Motor de reels (Laboratorio → Motor): una grabación → muchas versiones → la cola de reels de prueba
+  if (motorReels) {
+    app.get('/api/motor', h(() => motorReels.estado()));
+    app.post('/api/motor/proyectos', h((req) => motorReels.crear(req.body || {}), true));
+    app.patch('/api/motor/proyectos/:id', h((req) => motorReels.actualizar(req.params.id, req.body || {}), true));
+    app.delete('/api/motor/proyectos/:id', h((req) => motorReels.borrar(req.params.id), true));
+    app.post('/api/motor/proyectos/:id/transcribir', h((req) => motorReels.transcribir(req.params.id), true));
+    app.post('/api/motor/proyectos/:id/versiones', h((req) => motorReels.crearVersiones(req.params.id), true));
+    app.post('/api/motor/proyectos/:id/aprobar', h((req) => motorReels.aprobarTodas(req.params.id), true));
+    app.post('/api/motor/versiones/:id/aprobar', h((req) => motorReels.aprobar(req.params.id), true));
+    app.delete('/api/motor/versiones/:id', h((req) => motorReels.descartar(req.params.id), true));
+    app.put('/api/motor/cola', h((req) => motorReels.ponerCola(req.body || {}), true));
+    app.post('/api/motor/cola/programar', h(() => motorReels.programar(), true));
+  }
+
   if (laboratorio) {
     app.get('/api/laboratorio', h(() => ({ ...laboratorio.estado(), ...laboratorio.resultados(), trabajando: Boolean(asistente?.estado({ conversacion: 'laboratorio' }).ocupadoAqui) })));
     app.get('/api/laboratorio/requisitos', h(() => laboratorio.requisitos()));
@@ -1100,6 +1116,7 @@ function main() {
   const recordatorios = createRecordatorios({ db });
   const adjuntos = createAdjuntos({ archivos, vaultPath: cfg.vaultPath, python: () => laboratorio?.python?.() || null, alCambiar: () => emitir({ type: 'transcripcion' }) });
   const conversiones = createConversiones({ jarvis, archivos, disenos, emitir, alCambiar: onChange });
+  const motorReels = createMotorReels({ db, jarvis, archivos, publicadorIg, alCambiar: onChange, log: (m) => console.log(`  [Motor de reels] ${m}`) });
   const actualizar = createActualizar({ dir: ROOT, dataDir: path.dirname(cfg.dbPath),
     ocupado: () => asistente.estado().ocupado || asistente.estado({ conversacion: 'laboratorio' }).ocupado || disenos?.listar().some((d) => d.estado === 'exportando') });
   // Miniaturas de la biblioteca: las que falten se hacen al rato de arrancar, sin prisa
@@ -1116,7 +1133,7 @@ function main() {
   // Acceso para un asistente de fuera (Grok): otro puerto, solo con su token y unas pocas rutas (docs/API-EXTERNA.md)
   let app = null;
   const accesoExterno = createPasarela({ handler: (req, res) => app(req, res), claveLocal: claveLocal(path.dirname(cfg.dbPath)), hostInterno: `127.0.0.1:${cfg.port}`, db, log: (m) => console.log(`  [Acceso externo] ${m}`) });
-  app = createApp({ jarvis, archivos, miniaturas, estrategia, stories, acceso, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg, fotosIa, mediosUrl, automatizaciones, manychat, storiesDrive, accesoExterno, port: cfg.port, onChange });
+  app = createApp({ jarvis, archivos, miniaturas, estrategia, stories, acceso, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg, fotosIa, mediosUrl, automatizaciones, manychat, storiesDrive, accesoExterno, motorReels, port: cfg.port, onChange });
   const server = createServer(app);
   accesoExterno.iniciar();
   // Solo el propio dashboard puede escuchar los eventos (otra web abierta en el navegador, no)
