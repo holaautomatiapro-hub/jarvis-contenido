@@ -118,6 +118,7 @@ const MODOS = [
   { id: 'hooks', label: 'Hooks + cuerpos', icon: 'layers', ayuda: 'Grabaste el cuerpo del guion y varios hooks.' },
   { id: 'cortes', label: 'Cortes de un mismo vídeo', icon: 'play', ayuda: 'Solo tienes un vídeo largo: JARVIS saca los clips y 3 títulos por clip.' },
 ];
+const MONTAJES = { avance: 'Avance', desenlace: 'Desenlace primero', pregunta: 'Pregunta y respuesta diferida' };
 const CARA = { ok: ['No tapa la cara', 'ok'], tapa: ['Tapa la cara', 'mal'], 'sin comprobar': ['Cara sin comprobar', ''] };
 
 function Encuadre({ p, d, cambiar }) {
@@ -207,24 +208,40 @@ function TablaVariantes({ p, cambiar }) {
       <div className="motor-entero-info">
         <span><b>{c.idea}</b><small className="t-dim">El vídeo entero · {mmss(c.duracion)}{c.cita ? <> · Cita: «{c.cita}»</> : null}</small></span>
         {c.aviso && <small className="motor-err">{c.aviso}</small>}
+        {p.apertura && (c.inicio ? (
+          <div className="motor-quitado">
+            <span>Se quita el arranque: <s>«{c.inicio.quitado}»</s> · después del gancho, el vídeo empieza en <b>«{c.inicio.empieza}…»</b> ({mmss(c.inicio.tiempo)})</span>
+            <button className="chip" onClick={() => cambiar({ clips: [{ ...c, inicio: null }] })}>Mantener el arranque original</button>
+          </div>
+        ) : c.aperturas && <small className="t-dim">El vídeo empieza desde el principio, sin quitar nada.</small>)}
       </div>
       <div className="motor-tabla-wrap">
         <table className="motor-tabla">
-          <thead><tr><th>Versión</th>{p.apertura && <th>Empieza con (del propio vídeo)</th>}<th>Título (encima del vídeo)</th><th>Gancho (1.ª frase del caption)</th></tr></thead>
+          <thead><tr><th>Versión</th>{p.apertura && <th>Gancho del propio vídeo</th>}<th>Título (encima del vídeo)</th><th>Gancho (1.ª frase del caption)</th></tr></thead>
           <tbody>
             {c.titulos.map((t, k) => (
               <tr key={`${k}-${t}-${c.ganchos[k]}`}>
                 <td><b>T{k + 1}</b></td>
                 {p.apertura && (
                   <td className="motor-apertura">
-                    {c.aperturas?.[k] ? (
-                      <>
-                        <span>«{c.aperturas[k].texto}»</span>
-                        <small className="t-dim">{mmss(c.aperturas[k].tiempos[0])}–{mmss(c.aperturas[k].tiempos[1])} · {c.aperturas[k].duracion.toFixed(1)} s, y luego el vídeo desde el principio</small>
-                        {c.aperturas[k].encaje && <small className="motor-encaje">{c.aperturas[k].encaje}</small>}
-                        <button className="chip" onClick={() => cambiar({ clips: [{ ...c, aperturas: c.aperturas.map((a, i) => (i === k ? null : a)) }] })}><Icon name="x" />Quitar el inicio</button>
-                      </>
-                    ) : <small className="t-dim">{c.aperturas ? 'Empieza como el original' : 'Vuelve a sacar los títulos para elegir los inicios'}</small>}
+                    {c.aperturas?.[k] ? (() => {
+                      const a = c.aperturas[k];
+                      const quitar = (v) => cambiar({ clips: [{ ...c, aperturas: c.aperturas.map((x, i) => (i === k ? v : x)) }] });
+                      return (
+                        <>
+                          {a.montaje && <em className={`motor-montaje ${a.montaje}`}>{MONTAJES[a.montaje]}</em>}
+                          <span>«{a.texto}»</span>
+                          <small className="t-dim">{mmss(a.tiempos[0])}–{mmss(a.tiempos[1])} · {a.duracion.toFixed(1)} s · {a.quitar ? 'sale de su sitio (no se oye dos veces)' : 'se queda también en su sitio (al volver a oírse, hace de recompensa)'}</small>
+                          {a.concreto && <small><b>Concreto:</b> {a.concreto}</small>}
+                          {a.encaje && <small className="motor-encaje">{a.encaje}</small>}
+                          {a.aviso && <small className="motor-err">{a.aviso}</small>}
+                          <div className="motor-fila">
+                            <button className="chip" onClick={() => quitar({ quitar: !a.quitar })}>{a.quitar ? 'Dejarlo también en su sitio' : 'Quitarlo de su sitio'}</button>
+                            <button className="chip" onClick={() => quitar(null)}><Icon name="x" />Sin gancho</button>
+                          </div>
+                        </>
+                      );
+                    })() : <small className="t-dim">{c.aperturas ? 'Sin gancho: empieza directamente en el vídeo' : 'Vuelve a sacar los títulos para elegir los ganchos'}</small>}
                   </td>
                 )}
                 <td className="motor-titulos"><textarea className="campo" rows={2} defaultValue={t} maxLength={90} onBlur={(e) => guardar('titulos', k, e.target.value)} /></td>
@@ -326,7 +343,7 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
             titulo={p.entero ? `Las versiones${p.clips[0] ? ` (${p.clips[0].titulos.length})` : ''}` : `Los clips${p.clips.length ? ` (${p.clips.length})` : ''}`}
             ayuda={p.entero
               ? (p.apertura
-                ? 'Cada versión empieza con una frase distinta del propio vídeo (2-6 s), elegida para que el arranque del vídeo suene a su continuación, y luego va el vídeo entero tal cual. Cambian también el título y el gancho del caption.'
+                ? 'Cada versión empieza con un gancho distinto sacado del propio vídeo (2-6 s, que se entienda solo, deje algo abierto y sea concreto), montado como avance, desenlace primero o pregunta con la respuesta diferida. Se quita el arranque de presentación y el vídeo sigue en la primera frase que hace avanzar. Cambian también el título y el gancho del caption.'
                 : 'El vídeo sale entero, tal cual, sin cortar ni limpiar. En cada versión solo cambian el título de encima y el gancho del caption (la cita y tu cierre son los mismos).')
               : 'JARVIS saca todos los que dé el vídeo: cortes (un tramo seguido) y combos (varios tramos del mismo vídeo), que se entiendan solos, con 3 títulos disruptivos cada uno. Quita silencios, muletillas y repeticiones.'}
           >
@@ -336,8 +353,8 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
             </div>
             <div className="motor-fila motor-sacar">
               {p.entero && (
-                <label className="motor-cuantas motor-con-apertura" title="Cada versión empieza con unos segundos sacados del propio vídeo que encajan con su arranque; luego, el vídeo entero">
-                  <input type="checkbox" checked={p.apertura} onChange={(e) => cambiar({ apertura: e.target.checked })} />Inicio distinto en cada versión
+                <label className="motor-cuantas motor-con-apertura" title="Cada versión empieza con un gancho sacado del propio vídeo; se quita la presentación">
+                  <input type="checkbox" checked={p.apertura} onChange={(e) => cambiar({ apertura: e.target.checked })} />Gancho del propio vídeo en cada versión
                 </label>
               )}
               {p.entero && (

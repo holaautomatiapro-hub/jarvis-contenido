@@ -230,43 +230,102 @@ Responde SOLO con este JSON, sin nada más:
 {"clips":[{"tipo":"corte","idea":"de qué va, en una frase","tramos":[[12,85]],"titulos":["T1","T2","T3"],"gancho":"…","cita":[40,58]}]}`;
 }
 
-// El vídeo entero, sin cortar: solo cambian el título de encima y el gancho del caption en cada versión
+// El vídeo entero, sin cortar: en cada versión cambian el título de encima y el gancho del caption. Con «inicio
+// distinto», además: delante va un fragmento del propio vídeo que hace de gancho (avance, desenlace primero o pregunta
+// con la respuesta diferida) y se quita el arranque original («Hola, soy…») hasta la primera frase que hace avanzar.
+
+export const MONTAJES = {
+  avance: 'Avance',
+  desenlace: 'Desenlace primero',
+  pregunta: 'Pregunta y respuesta diferida',
+};
+
+// Meta no acepta «tú + condición personal» (salud, físico, dinero, edad, relaciones…) en lo que se publica
+const CONDICION = /(sobrepeso|kilos de m[aá]s|gord|obes|ansiedad|depresi|diabet|calv|acn[eé]|celulitis|arrugas|insomnio|enferm|c[aá]ncer|embaraz|deudas?\b|endeudad|arruinad|divorci|solter|ruptura|infertil|adicci|alcoh[oó]lic|m[aá]s de \d+ a[ñn]os|menopausia|impotencia)/i;
+const TU = /\b(tienes|tiene|eres|est[aá]s|sufres|padeces|te sobra|te sobran|llevas|has engordado|vives con|tu|tus|te)\b/i;
+export const riesgoMeta = (t) => {
+  const s = String(t || '');
+  return TU.test(s) && CONDICION.test(s) ? 'puede ser «tú + condición personal», que Meta no acepta' : null;
+};
+
+// Lo que no puede abrir un gancho porque depende de algo anterior, y las palabras sin peso que se quitan del arranque
+// (Sin «el», «lo» ni «así»: sin tilde se confunden con el artículo y abren buenos ganchos, «El problema…», «Lo que nadie…»)
+const REFERENCIA = new Set(['esto', 'eso', 'esta', 'este', 'ese', 'esa', 'estos', 'esos', 'estas', 'esas', 'y', 'e', 'pero', 'entonces', 'porque', 'tambien', 'ademas', 'ahi', 'alli', 'ella', 'ellos', 'ellas']);
+const SIN_PESO = new Set(['bueno', 'pues', 'vale', 'mira', 'mirad', 'oye', 'venga', 'vamos', 'nada', 'osea', 'eh', 'em', 'ehm', 'mm', 'ah', 'uh']);
+
 export function promptVariantes({ palabras, quien = '', n = 5, indicaciones = '', apertura = false }) {
   const marcado = palabras.map((w, i) => `⟨${i}⟩${w[2]}`).join(' ');
   const persona = quien || 'la persona';
-  const arranque = textoDe(palabras, 0, Math.min(palabras.length - 1, 45));
   const conApertura = apertura ? `
-- "apertura": el inicio de esa versión. Una frase (o dos muy seguidas) del PROPIO vídeo, de 2 a 6 segundos, como par [primera palabra, última palabra], que se pone delante del vídeo; justo después el vídeo empieza desde el principio, así:
-  «${arranque}…»
-  La apertura tiene que tener sentido con esa continuación: que plantee una pregunta, un problema, una promesa o un resultado que ese arranque empieza a explicar, para que quien la oye quiera quedarse y lo que viene suene a respuesta, no a salto. Frase completa, que se entienda sola, sin pronombres que dependan de algo anterior («eso», «esto», «él») y sin muletillas ni arranques en falso. NO puede ser de las primeras frases del vídeo (se oirían dos veces seguidas). Cada versión con una apertura distinta, del mismo ángulo que su título y su gancho.
-- "encaje": en una frase, por qué esa apertura casa con el arranque del vídeo.` : '';
-  return `Este vídeo de ${persona} hablando a cámara se va a publicar ENTERO, sin cortar, en ${n} versiones para probar qué título funciona mejor. El vídeo es idéntico en todas: solo cambian el título que va encima${apertura ? ', el inicio (unos segundos sacados del propio vídeo, que van delante)' : ''} y el gancho del caption.
+- "apertura": el GANCHO de esa versión: un fragmento del PROPIO vídeo que se pone al principio, como par [primera palabra, última palabra]. Tiene que cumplir TODO esto:
+  · Se entiende solo, sin haber visto el vídeo. Nunca empieza por «esto», «eso», «y», «pero», «por eso», «entonces» ni se refiere a algo anterior.
+  · Dura de 2 a 6 segundos. Si necesita más para entenderse, no es un gancho.
+  · Deja algo abierto: una frase incompleta, una contradicción, una pregunta o un resultado sin explicar.
+  · Es concreto: tiene un número, una hora, un nombre o una escena.
+  · Arranca fuerte: empieza en la primera palabra con peso (nada de «eh», «bueno», «pues»).
+  · Sigue siendo verdad fuera de contexto: no cortes matices (si decía «a algunos clientes…», no empieces en «clientes…»).
+  · Meta lo acepta: nada de «tú + condición personal» (salud, físico, dinero, edad, relaciones).
+  Dónde suelen estar: una afirmación que va contra lo que se suele decir, un resultado con cifra, el principio de una anécdota con hora o lugar, una pregunta al público, un par de opuestos y, sobre todo, el desenlace de una historia (das el resultado primero y el vídeo cuenta cómo se llegó a él).
+- "montaje": cómo se monta esa versión:
+  · "avance": un fragmento del medio al principio y el vídeo arranca normal.
+  · "desenlace": el resultado de una historia al principio y la historia después.
+  · "pregunta": al principio una pregunta que se hace en el vídeo; la respuesta se queda en su sitio y el bucle queda abierto hasta que se cierra.
+- "quitar": true para quitar el fragmento de su sitio original (no se oye dos veces); false para dejarlo, y que cuando vuelva a salir haga de recompensa («ah, era esto»). En «pregunta», normalmente true.
+- "concreto": qué lo hace concreto (el número, la hora, el nombre o la escena).
+- "encaje": en una frase, por qué ese gancho casa con lo que viene justo después.
+Cada versión con un gancho distinto y del mismo ángulo que su título y su gancho del caption.` : '';
+  const inicio = apertura ? `
+"empieza_en": en todas las versiones se quita el arranque original («Hola, soy…», saludos, presentaciones, rodeos). Es el número de la primera palabra de la primera frase que hace avanzar lo que se cuenta; el vídeo, después del gancho, empieza ahí. Si el vídeo ya arranca al grano, 0.` : '';
+  return `Este vídeo de ${persona} hablando a cámara se va a publicar en ${n} versiones para probar qué funciona mejor. ${apertura ? 'Cada versión empieza con un gancho sacado del propio vídeo y luego va el vídeo (sin su arranque de presentación); cambian también el título de encima y el gancho del caption.' : 'El vídeo es idéntico en todas, ENTERO y sin cortar: solo cambian el título que va encima y el gancho del caption.'}
 
 Transcripción completa (cada palabra lleva delante su número entre ⟨ ⟩):
 
 ${marcado}
 
 Escribe ${n} versiones. En cada una:
-- "titulo": disruptivo, con un ángulo distinto en cada versión (un dato, una pregunta, un error común, un resultado, un contraste). Nada genérico ni suave. Una o dos líneas cortas (si son dos, sepáralas con \\n), en español de España, sin textos entre paréntesis.
+- "titulo": disruptivo, con un ángulo distinto en cada versión (un dato, una pregunta, un error común, un resultado, un contraste). Nada genérico ni suave. Una o dos líneas cortas (si son dos, sepáralas con \\n), en español de España, sin textos entre paréntesis. Nada de «tú + condición personal» (Meta no lo acepta).
 - "gancho": la primera frase del caption, con un dato concreto QUE SE DIGA EN EL VÍDEO y con el mismo ángulo que su título. Nunca inventes datos.${conApertura}
-
+${inicio}
 Además, "cita": la frase literal de ${persona} que mejor resuma el vídeo, como par [primera palabra, última palabra] (máximo 40 palabras). Es la misma en todas las versiones.
 ${indicaciones ? `\nIndicaciones: ${indicaciones}\n` : ''}
 Responde SOLO con este JSON, sin nada más:
-{"idea":"de qué va el vídeo, en una frase","variantes":[{"titulo":"…","gancho":"…"${apertura ? ',"apertura":[120,134],"encaje":"…"' : ''}}],"cita":[40,58]}`;
+{"idea":"de qué va el vídeo, en una frase",${apertura ? '"empieza_en":23,' : ''}"variantes":[{"titulo":"…","gancho":"…"${apertura ? ',"apertura":[120,134],"montaje":"desenlace","quitar":false,"concreto":"…","encaje":"…"' : ''}}],"cita":[40,58]}`;
 }
 
-// La apertura de una versión: palabras [a, b] del vídeo, de 1,2 a 8 s, que no sean del arranque (se oirían dos veces)
-export function validarApertura(par, palabras, { desde = 6 } = {}) {
+// Dónde empieza el vídeo tras quitar el arranque: en la palabra k (en los primeros 30 s o el primer tercio)
+export function validarInicio(k, palabras, duracion) {
   const n = palabras.length;
-  const [a, b] = Array.isArray(par) ? [Math.round(Number(par[0])), Math.round(Number(par[1]))] : [NaN, NaN];
-  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b >= n || a > b) return { error: 'la apertura no está en el vídeo' };
+  const i = Math.round(Number(k));
+  if (!Number.isInteger(i) || i <= 0 || i >= n) return null;
+  if (palabras[i][0] > Math.min(30, (Number(duracion) || palabras[n - 1][1]) / 3)) return null;
+  const tiempo = +Math.max(palabras[i][0] - 0.06, (palabras[i - 1][1] + palabras[i][0]) / 2).toFixed(3);
+  return { palabra: i, tiempo, quitado: textoDe(palabras, 0, i - 1), empieza: textoDe(palabras, i, Math.min(n - 1, i + 12)) };
+}
+
+// El gancho de una versión: palabras [a, b] del vídeo. Se quitan las palabras sin peso del arranque; se descarta si
+// depende de algo anterior, si no dura 2-6 s o si cae en lo primero que se oye (sonaría dos veces seguidas).
+export function validarApertura(par, palabras, { desde = 6, inicio = 0 } = {}) {
+  const n = palabras.length;
+  let [a, b] = Array.isArray(par) ? [Math.round(Number(par[0])), Math.round(Number(par[1]))] : [NaN, NaN];
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b >= n || a > b) return { error: 'no está en el vídeo' };
+  while (a < b && (SIN_PESO.has(normalPalabra(palabras[a][2])) || esMuletilla(palabras[a][2]))) a++;
+  if (normalPalabra(palabras[a][2]) === 'o' && normalPalabra(palabras[a + 1]?.[2]) === 'sea') a += 2;
+  const primera = normalPalabra(palabras[a]?.[2]);
+  if (REFERENCIA.has(primera) || (primera === 'por' && normalPalabra(palabras[a + 1]?.[2]) === 'eso')) return { error: `empieza por «${palabras[a][2].replace(/[,.;:]+$/, '')}» y no se entiende solo` };
   const trozos = limpiarTramo(palabras, a, b);
   const dura = trozos.reduce((s, [x, y]) => s + (y - x), 0);
-  if (!trozos.length || dura < 1.2) return { error: 'la apertura es demasiado corta' };
-  if (dura > 8) return { error: 'la apertura pasa de 8 segundos' };
-  if (palabras[a][0] < desde) return { error: 'la apertura es del principio del vídeo (se oiría dos veces seguidas)' };
-  return { tramo: [a, b], trozos, duracion: +dura.toFixed(2), tiempos: [palabras[a][0], palabras[b][1]], texto: textoDe(palabras, a, b) };
+  if (!trozos.length || dura < 2) return { error: 'dura menos de 2 segundos' };
+  if (dura > 6.3) return { error: `dura ${dura.toFixed(1)} s (un gancho dura de 2 a 6)` };
+  if (palabras[a][0] < desde) return { error: 'es de lo primero que se oye (sonaría dos veces seguidas)' };
+  if (a < inicio) return { error: 'está en el arranque que se quita' };
+  const texto = textoDe(palabras, a, b);
+  // Empezar a mitad de frase puede cambiar lo que se dice: queda avisado para comprobarlo
+  const previa = palabras[a - 1]?.[2] || '';
+  const avisos = [
+    a > 0 && !/[.?!…:;,»"]$/.test(previa) && palabras[a][0] - (palabras[a - 1]?.[1] || 0) < 0.3 ? 'empieza a mitad de frase: comprueba que sigue siendo verdad' : null,
+    riesgoMeta(texto),
+  ].filter(Boolean);
+  return { tramo: [a, b], trozos, duracion: +dura.toFixed(2), tiempos: [palabras[a][0], palabras[b][1]], texto, aviso: avisos.join(' · ') || null };
 }
 
 export function validarVariantes(respuesta, palabras, duracion, { apertura = false } = {}) {
@@ -276,12 +335,25 @@ export function validarVariantes(respuesta, palabras, duracion, { apertura = fal
   if (!Array.isArray(d?.variantes)) throw new MotorError('JARVIS no ha devuelto los títulos en el formato esperado. Vuelve a probar.');
   const n = palabras.length;
   const numeros = new Set((textoDe(palabras, 0, n - 1).match(/\d+(?:[.,]\d+)?/g) || []).map((x) => x.replace(',', '.')));
-  // No vale como apertura nada de las dos primeras frases ni de los primeros 6 s
-  const frs = frases(palabras);
-  const desde = Math.max(6, frs[1]?.fin || frs[0]?.fin || 0);
-  const variantes = d.variantes.map((v) => ({ titulo: sinParentesis(String(v?.titulo || '').replace(/\\n/g, '\n')).slice(0, 90), gancho: sinParentesis(v?.gancho).slice(0, 300), apertura: apertura ? { ...validarApertura(v?.apertura, palabras, { desde }), encaje: sinParentesis(v?.encaje).slice(0, 240) || null } : null })).filter((v) => v.titulo && v.gancho).slice(0, 10);
-  const sinApertura = variantes.map((v, i) => (v.apertura?.error ? `T${i + 1}: ${v.apertura.error}` : null)).filter(Boolean);
+  const inicio = apertura ? validarInicio(d?.empieza_en, palabras, duracion) : null;
+  // Un gancho no puede ser de lo primero que se oye después de él (ni del arranque que se quita)
+  const frs = frases(palabras).filter((f) => !inicio || f.inicio >= inicio.tiempo);
+  const base = inicio ? inicio.tiempo : 0;
+  const desde = Math.max(base + 5, frs[0]?.fin || base);
+  const variantes = d.variantes.map((v) => {
+    let ap = null;
+    if (apertura) {
+      ap = validarApertura(v?.apertura, palabras, { desde, inicio: inicio?.palabra || 0 });
+      if (!ap.error) {
+        const montaje = MONTAJES[v?.montaje] ? v.montaje : 'avance';
+        ap = { ...ap, montaje, quitar: Boolean(v?.quitar), concreto: sinParentesis(v?.concreto).slice(0, 120) || null, encaje: sinParentesis(v?.encaje).slice(0, 240) || null };
+      }
+    }
+    return { titulo: sinParentesis(String(v?.titulo || '').replace(/\\n/g, '\n')).slice(0, 90), gancho: sinParentesis(v?.gancho).slice(0, 300), apertura: ap };
+  }).filter((v) => v.titulo && v.gancho).slice(0, 10);
   if (variantes.length < 2) throw new MotorError('JARVIS no ha sacado suficientes títulos. Vuelve a probar.');
+  const sinApertura = variantes.map((v, i) => (v.apertura?.error ? `T${i + 1}: ${v.apertura.error}` : null)).filter(Boolean);
+  const meta = variantes.map((v, i) => (riesgoMeta(v.titulo) || riesgoMeta(v.gancho) ? `T${i + 1}` : null)).filter(Boolean);
   let cita = null;
   const ci = Array.isArray(d?.cita) ? [Math.round(Number(d.cita[0])), Math.round(Number(d.cita[1]))] : null;
   if (ci && ci[0] >= 0 && ci[1] < n && ci[0] <= ci[1] && ci[1] - ci[0] <= 60) cita = textoDe(palabras, ci[0], ci[1]).replace(/^[«"“]+|[»"”]+$/g, '');
@@ -299,11 +371,13 @@ export function validarVariantes(respuesta, palabras, duracion, { apertura = fal
     ganchos: variantes.map((v) => v.gancho),
     gancho: variantes[0].gancho,
     aperturas: apertura ? variantes.map((v) => (v.apertura && !v.apertura.error ? v.apertura : null)) : null,
+    inicio,
     cita,
     aviso: [
       inventados.length ? `Algún gancho tiene un dato que no está en el vídeo (${inventados.join(', ')}): revísalo.` : null,
       !cita ? 'Falta la cita literal: escríbela en el caption.' : null,
-      sinApertura.length ? `Sin inicio propio (empiezan como el original): ${sinApertura.join(' · ')}.` : null,
+      meta.length ? `Revisa ${meta.join(', ')}: puede ser «tú + condición personal», que Meta no acepta.` : null,
+      sinApertura.length ? `Sin gancho propio (empiezan directamente en el vídeo): ${sinApertura.join(' · ')}.` : null,
     ].filter(Boolean).join(' ') || null,
   };
 }
@@ -631,8 +705,13 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
         const ganchos = o.ganchos ? (Array.isArray(c.ganchos) ? c.ganchos : o.ganchos).map((g) => sinParentesis(g).slice(0, 300)) : undefined;
         if (ganchos && (ganchos.length !== titulos.length || ganchos.some((g) => !g))) throw new MotorError('Cada versión necesita su gancho');
         // Las aperturas solo se pueden quitar (null): las elige JARVIS por número de palabra
-        const aperturas = o.aperturas ? o.aperturas.map((a, k) => (Array.isArray(c.aperturas) && c.aperturas[k] === null ? null : a)) : undefined;
-        return { ...o, titulos, gancho: ganchos ? ganchos[0] : 'gancho' in c ? sinParentesis(c.gancho).slice(0, 300) : o.gancho, ...(ganchos ? { ganchos } : {}), ...(aperturas ? { aperturas } : {}), cita: 'cita' in c ? String(c.cita || '').replace(/^[«"“]+|[»"”]+$/g, '').trim().slice(0, 400) || null : o.cita };
+        const aperturas = o.aperturas ? o.aperturas.map((a, k) => {
+          const nuevo = Array.isArray(c.aperturas) ? c.aperturas[k] : undefined;
+          if (nuevo === null || !a) return nuevo === null ? null : a;
+          return nuevo && typeof nuevo.quitar === 'boolean' ? { ...a, quitar: nuevo.quitar } : a;
+        }) : undefined;
+        const inicio = 'inicio' in c && c.inicio === null ? null : o.inicio;
+        return { ...o, titulos, gancho: ganchos ? ganchos[0] : 'gancho' in c ? sinParentesis(c.gancho).slice(0, 300) : o.gancho, ...(ganchos ? { ganchos } : {}), ...(aperturas ? { aperturas } : {}), ...(o.tipo === 'entero' ? { inicio } : {}), cita: 'cita' in c ? String(c.cita || '').replace(/^[«"“]+|[»"”]+$/g, '').trim().slice(0, 400) || null : o.cita };
       });
     }
     guardar(p.id, set);
@@ -796,14 +875,30 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
               if (!c) throw new MotorError('Ese clip ya no existe');
               if (c.tipo === 'entero') {
                 // El vídeo tal cual, sin cortar ni limpiar; delante, si la hay, su apertura (unos segundos del propio vídeo)
+                // Con gancho: se quita el arranque original (hasta la primera frase que hace avanzar) y, si toca, el
+                // fragmento de su sitio original
                 const ap = p.apertura ? c.aperturas?.[v.titulo - 1] : null;
-                partes = [{ ...cuerpo, trozos: null }];
-                esperado = cuerpoInfo.duracion || 0;
-                if (ap) {
-                  const trozosAp = recortar(ap.trozos);
-                  if (!trozosAp.length) throw new MotorError('El inicio elegido queda fuera del vídeo: quítalo o vuelve a sacar los títulos');
-                  partes.unshift({ ...cuerpo, trozos: trozosAp });
-                  esperado += trozosAp.reduce((s, [a, b]) => s + (b - a), 0);
+                const fin = cuerpoInfo.duracion || c.duracion;
+                if (!p.apertura) {
+                  partes = [{ ...cuerpo, trozos: null }];
+                  esperado = fin || 0;
+                } else {
+                  const desde = c.inicio?.tiempo || 0;
+                  let resto = [[desde, fin]];
+                  if (ap?.quitar) {
+                    const [ai, af] = [ap.trozos[0][0], ap.trozos[ap.trozos.length - 1][1]];
+                    resto = [[desde, ai], [af, fin]];
+                  }
+                  resto = recortar(resto);
+                  if (!resto.length) throw new MotorError('No queda vídeo después del gancho');
+                  partes = [{ ...cuerpo, trozos: resto }];
+                  esperado = resto.reduce((s, [a, b]) => s + (b - a), 0);
+                  if (ap) {
+                    const trozosAp = recortar(ap.trozos);
+                    if (!trozosAp.length) throw new MotorError('El gancho elegido queda fuera del vídeo: quítalo o vuelve a sacar los títulos');
+                    partes.unshift({ ...cuerpo, trozos: trozosAp });
+                    esperado += trozosAp.reduce((s, [a, b]) => s + (b - a), 0);
+                  }
                 }
               } else {
                 const trozos = recortar(c.trozos);

@@ -9,7 +9,7 @@ import { createVault } from '../server/vault.js';
 import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
-import { frases, montarCuerpos, tramos, planCola, argsRender, createMotor, limpiarTramo, validarClips, lineasTitulo, leerCaptions, createTitulador, TITULO, validarApertura, promptVariantes } from '../server/motor-reels.js';
+import { frases, montarCuerpos, tramos, planCola, argsRender, createMotor, limpiarTramo, validarClips, lineasTitulo, leerCaptions, createTitulador, TITULO, validarApertura, promptVariantes, validarInicio, riesgoMeta } from '../server/motor-reels.js';
 
 // Un guion de 6 frases (la última, la llamada a la acción), con el tiempo de cada palabra
 const PALABRAS = [
@@ -311,7 +311,7 @@ describe('Motor de reels', () => {
       motor.sacarClips(p.id);
       await esperar(() => !motor.proyecto(p.id).trabajando);
       const x = motor.proyecto(p.id);
-      assert.match(pedido, /se va a publicar ENTERO, sin cortar, en 3 versiones/);
+      assert.match(pedido, /se va a publicar en 3 versiones.*ENTERO y sin cortar/s);
       assert.equal(x.clips.length, 1);
       const c = x.clips[0];
       assert.equal(c.tipo, 'entero');
@@ -335,19 +335,43 @@ describe('Motor de reels', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
-  test('el vídeo entero con un inicio distinto en cada versión, sacado del propio vídeo y que encaja con el arranque', { timeout: 180_000 }, async () => {
-    // El prompt pide que la apertura tenga sentido con cómo empieza el vídeo
-    const pr = promptVariantes({ palabras: PALABRAS, n: 2, apertura: true });
-    assert.match(pr, /justo después el vídeo empieza desde el principio, así:\n  «Hoy te cuento algo\. Primero esto\./);
-    assert.match(pr, /tiene que tener sentido con esa continuación/);
-    assert.match(pr, /"apertura":\[120,134\],"encaje"/);
-    assert.doesNotMatch(promptVariantes({ palabras: PALABRAS, n: 2 }), /apertura/);
-    // Lo que no vale: del arranque, demasiado larga o fuera del vídeo
-    assert.match(validarApertura([0, 3], PALABRAS, { desde: 3 }).error, /principio del vídeo/);
-    assert.match(validarApertura([0, 99], PALABRAS).error, /no está en el vídeo/);
-    assert.match(validarApertura([13, 13], PALABRAS, { desde: 3 }).error, /demasiado corta/);
-    assert.deepEqual(validarApertura([11, 12], PALABRAS, { desde: 3 }).texto, 'Resultado: funciona.');
+  // Un vídeo con presentación, un problema, una historia con cifra y su desenlace
+  const HISTORIA = [
+    [0.0, 0.4, 'Hola,'], [0.4, 0.7, 'soy'], [0.7, 1.2, 'Jose.'],
+    [1.6, 1.8, 'El'], [1.8, 2.3, 'problema'], [2.3, 2.5, 'no'], [2.5, 2.7, 'es'], [2.7, 2.9, 'tu'], [2.9, 3.6, 'contenido.'],
+    [4.0, 4.2, 'Es'], [4.2, 4.4, 'la'], [4.4, 5.2, 'bienvenida.'],
+    [5.6, 5.8, 'Un'], [5.8, 6.3, 'cliente'], [6.3, 6.8, 'tardaba'], [6.8, 7.1, 'tres'], [7.1, 7.6, 'días.'],
+    [8.0, 8.4, '¿Sabes'], [8.4, 8.8, 'cuánto'], [8.8, 9.2, 'tarda'], [9.2, 9.8, 'ahora?'],
+    [10.2, 10.6, 'Diez'], [10.6, 11.4, 'minutos.'],
+    [11.8, 12.0, 'Y'], [12.0, 12.3, 'eso'], [12.3, 12.8, 'cambió'], [12.8, 13.4, 'todo.'],
+    [13.8, 14.3, 'Comenta'], [14.3, 15.0, 'SETTER.'],
+  ];
 
+  test('ganchos: se entienden solos, 2-6 s, arrancan fuerte, verdad fuera de contexto y aptos para Meta', () => {
+    const pr = promptVariantes({ palabras: HISTORIA, n: 3, apertura: true });
+    for (const r of [/Se entiende solo/, /Dura de 2 a 6 segundos/, /Deja algo abierto/, /Es concreto/, /Arranca fuerte/, /Sigue siendo verdad fuera de contexto/, /tú \+ condición personal/, /el desenlace de una historia/, /"avance"/, /"desenlace"/, /"pregunta"/, /"quitar"/, /"empieza_en"/, /Hola, soy/]) assert.match(pr, r);
+    const v = (par, o = {}) => validarApertura(par, HISTORIA, { desde: 6.5, inicio: 3, ...o });
+    assert.equal(v([17, 22]).texto, '¿Sabes cuánto tarda ahora? Diez minutos.');
+    assert.match(v([23, 26]).error, /empieza por «Y» y no se entiende solo/);
+    assert.match(v([12, 16]).error, /de lo primero que se oye/);
+    assert.match(v([21, 22]).error, /menos de 2 segundos/);
+    assert.match(v([3, 26], { desde: 0 }).error, /un gancho dura de 2 a 6/);
+    assert.equal(v([3, 8], { desde: 0, inicio: 0 }).texto, 'El problema no es tu contenido.', '«El» artículo sí abre un gancho');
+    assert.match(v([0, 8], { desde: 0 }).error, /arranque que se quita/);
+    // Las palabras sin peso del principio se quitan solas
+    const conBueno = [[0, 1, 'Mira.'], [8, 8.4, 'Bueno,'], [8.5, 8.9, 'pues'], [9, 9.6, 'diez'], [9.6, 10.4, 'clientes'], [10.4, 11.2, 'nuevos.']];
+    assert.equal(validarApertura([1, 5], conBueno, { desde: 5 }).texto, 'diez clientes nuevos.');
+    // A mitad de frase: avisado (puede dejar de ser verdad)
+    const medio = [[0, 1, 'Solo'], [1, 1.2, 'a'], [1.2, 1.6, 'algunos'], [1.65, 2.2, 'clientes'], [2.2, 2.6, 'les'], [2.6, 3.2, 'funciona'], [3.2, 4.4, 'siempre.']];
+    assert.match(validarApertura([3, 6], medio, { desde: 0 }).aviso, /mitad de frase/);
+    assert.match(riesgoMeta('¿Tienes sobrepeso y no adelgazas?'), /Meta no acepta/);
+    assert.equal(riesgoMeta('El problema no es tu contenido'), null);
+    // Dónde empieza el vídeo sin la presentación
+    assert.deepEqual(validarInicio(3, HISTORIA, 16), { palabra: 3, tiempo: 1.54, quitado: 'Hola, soy Jose.', empieza: 'El problema no es tu contenido. Es la bienvenida. Un cliente tardaba tres' });
+    assert.equal(validarInicio(27, HISTORIA, 16), null, 'no puede quitar más de un tercio del vídeo');
+  });
+
+  test('con gancho: se quita la presentación, el gancho va delante y, si toca, sale de su sitio', { timeout: 180_000 }, async () => {
     const ff = await rutaFfmpeg();
     const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-apertura-'));
     try {
@@ -355,39 +379,44 @@ describe('Motor de reels', () => {
       const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
       const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
       const r = path.join(dir, 'v.mp4');
-      spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=360x640:rate=30:duration=10', '-f', 'lavfi', '-i', 'sine=duration=10', '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', r]);
+      spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=360x640:rate=30:duration=16', '-f', 'lavfi', '-i', 'sine=duration=16', '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', r]);
       const bruto = await archivos.guardar(createReadStream(r), { nombre: 'v.mp4', mime: 'video/mp4' });
       const titulador = { dibujar: async ({ y, salida }) => { spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:s=900x200', '-vf', 'format=rgba,pad=1080:1920:90:270:color=black@0', '-frames:v', '1', salida]); return { fs: 100, x: 90, y, w: 900, h: 200, texto: 821 }; }, cerrar: async () => {} };
       const redactar = async ({ prompt }) => {
         if (/herramienta Read/.test(prompt)) return '{"tapa": false, "motivo": "ok"}';
-        return JSON.stringify({ idea: 'x', cita: [11, 12], variantes: [
-          { titulo: 'Funciona', gancho: 'Resultado: funciona.', apertura: [11, 12], encaje: 'Da el resultado y el vídeo explica cómo se llega' },
-          { titulo: 'Paso a paso', gancho: 'Primero esto.', apertura: [0, 3], encaje: 'Es el principio' },
+        return JSON.stringify({ idea: 'x', empieza_en: 3, cita: [3, 8], variantes: [
+          { titulo: 'De tres días a diez minutos', gancho: 'Un cliente tardaba tres días.', apertura: [17, 22], montaje: 'pregunta', quitar: true, concreto: 'diez minutos', encaje: 'Abre la pregunta y el vídeo cuenta cómo se llegó' },
+          { titulo: 'Lo que lo cambió todo', gancho: 'Diez minutos.', apertura: [23, 26], montaje: 'desenlace', quitar: false },
+          { titulo: '¿Tienes sobrepeso?', gancho: 'El problema no es tu contenido.', apertura: [17, 22], montaje: 'avance', quitar: false },
         ] });
       };
-      const motor = createMotor({ db, jarvis, archivos, redactar, titulador, dirRevision: path.join(dir, 'rev'), env: { ELEVENLABS_API_KEY: 'x' }, transcribirImpl: async (_b, { alPalabras }) => { alPalabras(PALABRAS); return ''; } });
+      const motor = createMotor({ db, jarvis, archivos, redactar, titulador, dirRevision: path.join(dir, 'rev'), env: { ELEVENLABS_API_KEY: 'x' }, transcribirImpl: async (_b, { alPalabras }) => { alPalabras(HISTORIA); return ''; } });
       const esperar = async (fn) => { for (let i = 0; i < 900 && !fn(); i++) await new Promise((ok) => setTimeout(ok, 100)); assert.ok(fn(), 'se ha quedado a medias'); };
-      const p = motor.crear({ nombre: 'Con apertura', modo: 'cortes' });
-      motor.actualizar(p.id, { bruto, entero: true, variantes: 2, apertura: true });
+      const p = motor.crear({ nombre: 'Con gancho', modo: 'cortes' });
+      motor.actualizar(p.id, { bruto, entero: true, variantes: 3, apertura: true });
       motor.transcribir(p.id);
       await esperar(() => motor.proyecto(p.id).estado === 'listo');
       motor.sacarClips(p.id);
       await esperar(() => !motor.proyecto(p.id).trabajando);
       const c = motor.proyecto(p.id).clips[0];
-      assert.equal(c.aperturas[0].texto, 'Resultado: funciona.');
-      assert.equal(c.aperturas[0].encaje, 'Da el resultado y el vídeo explica cómo se llega');
-      assert.equal(c.aperturas[1], null, 'la que era del arranque se descarta');
-      assert.match(c.aviso, /T2: la apertura es del principio del vídeo/);
+      assert.equal(c.inicio.quitado, 'Hola, soy Jose.');
+      assert.deepEqual([c.aperturas[0].montaje, c.aperturas[0].quitar, c.aperturas[0].concreto], ['pregunta', true, 'diez minutos']);
+      assert.equal(c.aperturas[1], null, '«Y eso cambió todo» no se entiende solo');
+      assert.match(c.aviso, /T2: empieza por «Y»/);
+      assert.match(c.aviso, /Revisa T3: puede ser «tú \+ condición personal»/);
+
       motor.crearVersiones(p.id);
       await esperar(() => !motor.proyecto(p.id).trabajando);
-      const [v1, v2] = motor.proyecto(p.id).versiones;
+      const [v1, v2, v3] = motor.proyecto(p.id).versiones;
       assert.equal(v1.estado, 'lista', v1.error);
+      const sinPresentacion = 16 - 1.54;
       const dAp = c.aperturas[0].duracion;
-      assert.ok(Math.abs(v1.revision.duracion - (10 + dAp)) < 0.3, `apertura (${dAp} s) + el vídeo entero = ${v1.revision.duracion} s`);
-      assert.ok(Math.abs(v2.revision.duracion - 10) < 0.2, 'sin apertura, empieza como el original');
-      // Quitar una apertura desde la tabla
-      assert.equal(motor.actualizar(p.id, { clips: [{ ...c, aperturas: [null, null] }] }).clips[0].aperturas[0], null);
+      assert.ok(Math.abs(v1.revision.duracion - sinPresentacion) < 0.3, `pregunta sacada de su sitio: dura lo mismo que el vídeo sin la presentación (${v1.revision.duracion} s)`);
+      assert.ok(Math.abs(v2.revision.duracion - sinPresentacion) < 0.3, `sin gancho: el vídeo sin la presentación (${v2.revision.duracion} s)`);
+      assert.ok(Math.abs(v3.revision.duracion - (sinPresentacion + dAp)) < 0.3, `avance que se queda en su sitio: se oye dos veces (${v3.revision.duracion} s)`);
+      // Desde la tabla: dejar el fragmento en su sitio, quitar un gancho o mantener la presentación
+      const e = motor.actualizar(p.id, { clips: [{ ...c, aperturas: [{ quitar: false }, undefined, null], inicio: null }] }).clips[0];
+      assert.deepEqual([e.aperturas[0].quitar, e.aperturas[0].texto, e.aperturas[2], e.inicio], [false, '¿Sabes cuánto tarda ahora? Diez minutos.', null, null]);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
-
