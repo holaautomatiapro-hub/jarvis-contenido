@@ -299,6 +299,12 @@ Graba una vez y publica todo el mes: de una grabación salen muchos reels de pru
 tu cierre son los mismos. JARVIS escribe los títulos y los ganchos (editables en la tabla) y los archivos se llaman
 `V01-T1.mp4`, `V01-T2.mp4`…
 
+Con **«Inicio distinto en cada versión»**, cada versión empieza además con una frase del propio vídeo (2-6 s) y luego va
+el vídeo entero desde el principio. JARVIS elige esa frase para que el arranque del vídeo suene a su continuación (una
+pregunta, un problema, una promesa o un resultado que el arranque empieza a explicar), con el mismo ángulo que el título
+y el gancho, y explica por qué encaja. No puede ser de las primeras frases (se oiría dos veces seguidas) ni pasar de 8 s;
+la que no cumple se descarta y esa versión empieza como el original. Cada inicio se puede quitar desde la tabla.
+
 **En los dos modos:**
 - **Tipo de edición:** talking head (a pantalla completa), doble pantalla (arriba un vídeo, como tu pantalla o un b-roll,
   y abajo tú) u horizontal (entero sobre un fondo difuminado).
