@@ -263,3 +263,19 @@ pegan en la bandeja (botón **Plantilla**) y en los bloques Mensaje del tablero 
 
 Etiquetas internas que pone JARVIS y no se muestran: `jarvis-bloqueado`, `jarvis-pausado` y `jarvis-auto-<n>`
 (en qué automatización entró, para el filtro y el embudo).
+
+## Motor de reels (Laboratorio → Motor)
+
+Graba una vez y publica todo el mes: de una grabación salen muchos reels de prueba.
+
+1. **El bruto:** sube el cuerpo del guion (sin el hook). JARVIS lo transcribe (ElevenLabs) y lo parte en frases. La última
+   es la llamada a la acción; toca otras frases para marcarlas también (van siempre al final).
+2. **Los cuerpos:** el motor monta el cuerpo de 5 maneras: entero (sin pausas), corto (el arranque y la conclusión),
+   hasta la mitad, al grano (sin la introducción) y el resultado primero. Elige cuáles usar.
+3. **Los hooks:** sube los hooks (5 por guion). Cada uno va delante de cada cuerpo: 5 × 5 = 25 versiones.
+4. **El texto del pie:** el caption de todas (luego se puede cambiar en cada una desde Contenido).
+5. **Las versiones:** se montan con ffmpeg a 1080×1920 y aparecen en Contenido (carpeta `Motor/<nombre>`). Apruébalas o
+   descártalas.
+6. **Cola y calendario:** cuántos al día y a qué horas, de prueba (la pasas tú o automático) o normal, y si JARVIS las
+   publica solo. «Programar» reparte las aprobadas desde mañana sin pisar horas ocupadas. Arriba ves cuántas hay en
+   cola, programadas y publicadas, hasta qué día tienes cubierto y cuántas te faltan para 30 días.
