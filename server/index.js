@@ -375,7 +375,9 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
     app.patch('/api/motor/proyectos/:id', h((req) => motorReels.actualizar(req.params.id, req.body || {}), true));
     app.delete('/api/motor/proyectos/:id', h((req) => motorReels.borrar(req.params.id), true));
     app.post('/api/motor/proyectos/:id/transcribir', h((req) => motorReels.transcribir(req.params.id), true));
+    app.post('/api/motor/proyectos/:id/clips', h((req) => motorReels.sacarClips(req.params.id), true));
     app.post('/api/motor/proyectos/:id/versiones', h((req) => motorReels.crearVersiones(req.params.id), true));
+    app.put('/api/motor/firma', h((req) => motorReels.ponerFirma(req.body || {}), true));
     app.post('/api/motor/proyectos/:id/aprobar', h((req) => motorReels.aprobarTodas(req.params.id), true));
     app.post('/api/motor/versiones/:id/aprobar', h((req) => motorReels.aprobar(req.params.id), true));
     app.delete('/api/motor/versiones/:id', h((req) => motorReels.descartar(req.params.id), true));
@@ -1116,7 +1118,7 @@ function main() {
   const recordatorios = createRecordatorios({ db });
   const adjuntos = createAdjuntos({ archivos, vaultPath: cfg.vaultPath, python: () => laboratorio?.python?.() || null, alCambiar: () => emitir({ type: 'transcripcion' }) });
   const conversiones = createConversiones({ jarvis, archivos, disenos, emitir, alCambiar: onChange });
-  const motorReels = createMotorReels({ db, jarvis, archivos, publicadorIg, alCambiar: onChange, log: (m) => console.log(`  [Motor de reels] ${m}`) });
+  const motorReels = createMotorReels({ db, jarvis, archivos, publicadorIg, redactar: (o) => asistente.redactar(o), dirRevision: path.join(cfg.vaultPath, '.motor-revision'), alCambiar: onChange, log: (m) => console.log(`  [Motor de reels] ${m}`) });
   const actualizar = createActualizar({ dir: ROOT, dataDir: path.dirname(cfg.dbPath),
     ocupado: () => asistente.estado().ocupado || asistente.estado({ conversacion: 'laboratorio' }).ocupado || disenos?.listar().some((d) => d.estado === 'exportando') });
   // Miniaturas de la biblioteca: las que falten se hacen al rato de arrancar, sin prisa

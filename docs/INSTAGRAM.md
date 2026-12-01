@@ -266,16 +266,38 @@ Etiquetas internas que pone JARVIS y no se muestran: `jarvis-bloqueado`, `jarvis
 
 ## Motor de reels (Laboratorio → Motor)
 
-Graba una vez y publica todo el mes: de una grabación salen muchos reels de prueba.
+Graba una vez y publica todo el mes: de una grabación salen muchos reels de prueba. Dos modos:
 
-1. **El bruto:** sube el cuerpo del guion (sin el hook). JARVIS lo transcribe (ElevenLabs) y lo parte en frases. La última
-   es la llamada a la acción; toca otras frases para marcarlas también (van siempre al final).
-2. **Los cuerpos:** el motor monta el cuerpo de 5 maneras: entero (sin pausas), corto (el arranque y la conclusión),
-   hasta la mitad, al grano (sin la introducción) y el resultado primero. Elige cuáles usar.
-3. **Los hooks:** sube los hooks (5 por guion). Cada uno va delante de cada cuerpo: 5 × 5 = 25 versiones.
-4. **El texto del pie:** el caption de todas (luego se puede cambiar en cada una desde Contenido).
-5. **Las versiones:** se montan con ffmpeg a 1080×1920 y aparecen en Contenido (carpeta `Motor/<nombre>`). Apruébalas o
-   descártalas.
-6. **Cola y calendario:** cuántos al día y a qué horas, de prueba (la pasas tú o automático) o normal, y si JARVIS las
-   publica solo. «Programar» reparte las aprobadas desde mañana sin pisar horas ocupadas. Arriba ves cuántas hay en
-   cola, programadas y publicadas, hasta qué día tienes cubierto y cuántas te faltan para 30 días.
+**Hooks + cuerpos** (grabaste el cuerpo del guion y varios hooks):
+1. **El bruto:** sube el cuerpo (sin el hook). JARVIS lo transcribe (ElevenLabs) y lo parte en frases. La última es la
+   llamada a la acción; toca otras para marcarlas también (van siempre al final).
+2. **Los cuerpos:** entero (sin pausas), corto (el arranque y la conclusión), hasta la mitad, al grano (sin la
+   introducción) y el resultado primero. Elige cuáles usar.
+3. **Los hooks:** cada uno va delante de cada cuerpo: 5 × 5 = 25 vídeos.
+4. **El texto del pie:** el mismo para todos o, si lo marcas, JARVIS escribe uno distinto para cada versión (con la misma
+   llamada a la acción).
+
+**Cortes de un mismo vídeo** (solo tienes un vídeo largo hablando a cámara):
+1. Se transcribe con el tiempo de cada palabra.
+2. **Sacar los clips con JARVIS:** todos los que dé el vídeo, «corte» (un tramo seguido) o «combo» (varios tramos del
+   mismo vídeo), que se entiendan solos. Cada tramo se limpia por dentro: silencios, muletillas («eh», «em») y palabras
+   repetidas. Nunca mezcla vídeos distintos.
+3. **Tres títulos por clip** (T1, T2, T3), disruptivos, editables en la tabla. El vídeo es idéntico; solo cambia el título:
+   Instrument Serif en negro, un solo bloque blanco (46 px de margen a los lados, 30 arriba y abajo) que empieza a 270 px
+   (se puede cambiar) y con el texto al 76 % del ancho. Nunca baja del 31 % del alto; si no cabe, se encoge.
+4. **Caption** (la misma para las 3 versiones de un clip): el gancho con un dato del vídeo, una cita literal entre « » (se
+   saca de las palabras del vídeo, nunca inventada) y tu cierre, que se escribe una vez en «Cierre del caption». Si el
+   gancho trae un número que no se dice en el vídeo, se avisa.
+5. **Archivos** `V01-C03-T2.mp4` (1080×1920, 30 fps, H.264 alta calidad, AAC, con un fundido de audio muy corto en cada
+   empalme). La tabla de cada vídeo dice clip, tramos, duración, idea y los 3 títulos.
+6. **Revisión** de cada archivo: que se abre, que es 1080×1920 y que dura lo que debe. Además JARVIS mira 3 fotogramas
+   de cada clip y avisa si el título tapa los ojos o la boca («Tapa la cara»): cambia la altura del título y vuelve a
+   montarlo, o descártalo.
+
+**En los dos modos:**
+- **Tipo de edición:** talking head (a pantalla completa), doble pantalla (arriba un vídeo, como tu pantalla o un b-roll,
+  y abajo tú) u horizontal (entero sobre un fondo difuminado).
+- **Las versiones** van a Contenido (carpeta `Motor/<nombre>`) para aprobarlas o descartarlas.
+- **Cola y calendario:** cuántos al día y a qué horas; de prueba (la pasas tú o automático) o normal; y si JARVIS las
+  publica solo. «Programar» reparte las aprobadas desde mañana sin pisar horas ocupadas. Arriba ves la cola, lo programado
+  y lo publicado, hasta qué día estás cubierto y cuántas te faltan para 30 días.
