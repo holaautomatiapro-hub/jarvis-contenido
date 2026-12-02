@@ -37,7 +37,7 @@ test('«Trabajando en…» junta diseños, portadas, Claude y la actualización,
     const { trabajos } = await (await fetch(`http://127.0.0.1:${server.address().port}/api/trabajos`)).json();
     assert.deepEqual(trabajos.map((t) => t.titulo), ['Diseño: Tu Claude es un pelota', 'Portada: Contraté un setter IA', 'Laboratorio', 'Actualizando JARVIS']);
     assert.equal(trabajos[0].detalle, 'Escribiendo las diapositivas');
-    assert.deepEqual(trabajos[0].ir, { tab: 'laboratorio', seccion: 'diseno', diseno: 3 });
+    assert.deepEqual(trabajos[0].ir, { tab: 'contenido' }, 'Laboratorio ya no tiene Diseño: los diseños están en Contenido');
     assert.equal(trabajos[1].progreso, 40);
     assert.deepEqual(trabajos[1].ir, { tab: 'contenido', pieza: 12 }, 'la portada lleva a su pieza');
     assert.equal(trabajos[2].detalle, 'Monta el testimonio de Andrea');

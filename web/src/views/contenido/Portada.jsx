@@ -90,7 +90,7 @@ export default function GenerarPortada({ pieza, onHecha, onClose, onSegundoPlano
       if (d.estado === 'listo' && d.error) throw new Error(d.error);
       setEstado({ id, texto: d.estado === 'renderizando' ? 'Dibujando la portada…' : 'JARVIS está diseñando la portada con tu sistema de diseño…', previa: d.previas[0] || null });
     }
-    throw new Error('Está tardando demasiado. Mira el diseño en Laboratorio → Diseño.');
+    throw new Error('Está tardando demasiado. Mira el diseño en Contenido, en la biblioteca.');
   };
 
   const generar = async () => {
@@ -116,7 +116,7 @@ export default function GenerarPortada({ pieza, onHecha, onClose, onSegundoPlano
   const seguirEnSegundoPlano = () => { onSegundoPlano?.(); onClose(); };
   const cerrar = () => {
     if (enSegundoPlano) return seguirEnSegundoPlano();
-    if (!trabajando || window.confirm('JARVIS sigue haciendo la portada. Como la pieza aún no está guardada, si cierras no se añadirá a ella (la tendrás en Laboratorio → Diseño). ¿Cerrar?')) onClose();
+    if (!trabajando || window.confirm('JARVIS sigue haciendo la portada. Como la pieza aún no está guardada, si cierras no se añadirá a ella (la tendrás en la biblioteca de Contenido). ¿Cerrar?')) onClose();
     return undefined;
   };
   return (
