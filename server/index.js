@@ -704,7 +704,7 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
   // «Trabajando en…»: todo lo que JARVIS está haciendo ahora, para verlo desde cualquier pestaña
   if (asistente) {
     const NOMBRE = { principal: 'Chat', replicar: 'Replicando una publicación', diseno: 'Diseño', laboratorio: 'Laboratorio', guiones: 'Guiones', ads: 'Meta Ads', publicar: 'Adaptando a otras redes', sistema: 'Tarea de fondo' };
-    const IR = { principal: { tab: 'chat' }, replicar: { tab: 'contenido' }, diseno: { tab: 'laboratorio', seccion: 'diseno' }, laboratorio: { tab: 'laboratorio' }, guiones: { tab: 'chat' }, ads: { tab: 'ads' }, publicar: { tab: 'contenido' } };
+    const IR = { principal: { tab: 'chat' }, replicar: { tab: 'contenido' }, diseno: { tab: 'contenido' }, laboratorio: { tab: 'laboratorio' }, guiones: { tab: 'chat' }, ads: { tab: 'ads' }, publicar: { tab: 'contenido' } };
     const resumir = (t) => String(t || '').replace(/^\[[^\]]*\]\s*/, '').split('\n').find((l) => l.trim())?.trim().slice(0, 240) || '';
     // Cada trabajo puede llevar «parar»: lo que hay que hacer para cortarlo (no sale en la respuesta)
     const trabajosAhora = () => {
@@ -716,7 +716,7 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
           id: `diseno-${d.id}`, tipo: portada ? 'portada' : 'diseno', titulo: portada ? `Portada: ${d.titulo}` : `Diseño: ${d.titulo}`,
           detalle: d.estado === 'exportando' ? 'Exportando a la biblioteca' : d.trabajo?.texto || (d.estado === 'renderizando' ? 'Dibujando la vista previa' : 'Diseñando'),
           trabajo: d.estado === 'exportando' ? null : d.trabajo, progreso: d.estado === 'exportando' ? d.progreso ?? 0 : null, desde: d.trabajo?.inicio || null,
-          ir: portada ? (d.pieza_origen ? { tab: 'contenido', pieza: d.pieza_origen } : { tab: 'laboratorio', seccion: 'diseno' }) : { tab: 'laboratorio', seccion: 'diseno', diseno: d.id },
+          ir: d.pieza_origen ? { tab: 'contenido', pieza: d.pieza_origen } : { tab: 'contenido' },
           parar: d.estado === 'exportando' ? () => disenos.pararExportacion(d.id) : d.trabajo?.conversacion ? () => asistente.cancelar({ conversacion: d.trabajo.conversacion }) : null,
         });
       }
