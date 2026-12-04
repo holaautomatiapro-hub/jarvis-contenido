@@ -73,13 +73,12 @@ export async function revisar({
   add(c.ads ? 'ok' : 'aviso', 'Meta Ads', c.ads ? '' : 'Falta la cuenta publicitaria (act_…).', 'Pestaña Meta Ads, o npm run claves  ·  guía: docs/META-ADS.md');
 
   const kit = createKit({ vaultPath: cfg.vaultPath }).estado();
-  if (kit.error) add('aviso', 'Sistema de diseño', kit.error, 'Laboratorio → Diseño → Importar mi sistema (.zip)');
-  else add(kit.propio ? 'ok' : 'aviso', 'Sistema de diseño', kit.propio ? kit.nombre : 'De ejemplo: importa el tuyo para diseñar con tu marca.', 'Laboratorio → Diseño → Importar mi sistema (.zip)  ·  guía: docs/DISENO.md');
+  if (kit.error) add('aviso', 'Sistema de diseño', kit.error, 'guía: docs/DISENO.md');
+  else add(kit.propio ? 'ok' : 'aviso', 'Sistema de diseño', kit.propio ? kit.nombre : 'De ejemplo.', 'guía: docs/DISENO.md');
 
+  // Python solo hace falta para transcribir sin ElevenLabs y recortar fotos de los diseños (opcional)
   const lab = createLaboratorio({ dir: carpetaLaboratorio({ ...procesoEnv, ...e }), env: { ...procesoEnv, ...e } }).estado();
-  if (!lab.plugin.instalado) add('aviso', 'Laboratorio (testimonios y reels)', 'Falta tu plugin de testimonios.', 'Laboratorio → Testimonios → Importar (.zip)  ·  guía: docs/LABORATORIO.md');
-  else if (!lab.python) add('aviso', 'Laboratorio (testimonios y reels)', 'Falta Python con las librerías del plugin.', plataforma === 'win32' ? 'guía: docs/LABORATORIO.md' : 'bash scripts/preparar-laboratorio.sh');
-  else add(lab.marca.verificado ? 'ok' : 'aviso', 'Laboratorio (testimonios y reels)', lab.marca.verificado ? `Plugin ${lab.plugin.nombre} y marca ${lab.marca.usuario || ''}` : 'Falta fijar tu marca.', 'Laboratorio → Testimonios → Configurar mi marca');
+  if (!lab.python) add('aviso', 'Python (opcional)', 'Sin Python: las transcripciones van solo con ElevenLabs.', plataforma === 'win32' ? '' : 'bash scripts/preparar-laboratorio.sh');
 
   const h = estadoHermes({ home: hermesHome({ ...procesoEnv, ...e }, plataforma), vaultPath: cfg.vaultPath });
   if (!h.instalado) add('aviso', 'Hermes (Telegram)', 'Sin instalar (opcional).', 'Guía: docs/HERMES.md');

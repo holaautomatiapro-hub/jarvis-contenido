@@ -2,7 +2,7 @@
 
 Sistema operativo de IA para creadores de contenido, para **Windows**. Dashboard local con voz, memoria en Obsidian, Claude Code como motor y Hermes por Telegram para usarlo desde el móvil.
 
-> Estado: **fase 12**. Todo gira alrededor de la **pieza de contenido**: de la idea al calendario, con su estrategia (pilar, objetivo, gancho y CTA), lo que sale de ella y sus versiones para otras redes. Pestañas: **Inicio** (tu día: tu semana con los huecos, tu ritmo y los días que tienes cubiertos, qué se publica hoy y lo que falta producir, además de tareas y recordatorios), **Tareas**, **Contenido** (calendario único, lista, biblioteca, banco de ideas y pipeline), **Laboratorio** (Replicar desde un enlace, Diseño, Testimonios, Reels, Lead magnets e Imágenes; lo que sale pasa a la biblioteca con su caption y en su carpeta), **Notas**, **Chat**, **Skills** (6 flujos completos y 22 skills útiles), **Instagram**, **Competencia**, **Meta Ads** y **Apps** (Hermes por Telegram), además del MCP `jarvis` que comparten Claude Code y Hermes y el instalador de un solo prompt.
+> Estado: **fase 12**. Todo gira alrededor de la **pieza de contenido**: de la idea al calendario, con su estrategia (pilar, objetivo, gancho y CTA), lo que sale de ella y sus versiones para otras redes. Pestañas: **Inicio** (tu día: tu semana con los huecos, tu ritmo y los días que tienes cubiertos, qué se publica hoy y lo que falta producir, además de tareas y recordatorios), **Tareas**, **Contenido** (calendario único, lista, biblioteca, banco de ideas y pipeline), **Laboratorio** (el Motor de reels: graba una vez y publica todo el mes), **Notas**, **Chat**, **Skills** (6 flujos completos y 22 skills útiles), **Instagram**, **Competencia**, **Meta Ads** y **Apps** (Hermes por Telegram), además del MCP `jarvis` que comparten Claude Code y Hermes y el instalador de un solo prompt.
 
 ## Instalar (Windows)
 
@@ -39,15 +39,11 @@ Ya no hace falta un chat de Claude Code para cada cosa. Abre `claude` dentro de 
 | Antes (un chat para cada cosa) | Ahora, en el mismo chat | Skill |
 | --- | --- | --- |
 | Carruseles y stories | «Hazme un carrusel sobre…» | `flujo-carrusel-stories` |
-| Testimonios | «Tengo la entrevista de Ana: monta el testimonio» | `flujo-testimonio` |
-| Editar vídeos | «Edítame este vídeo» | `flujo-reel` |
-| Sacar clips | «Saca clips de este directo» | `flujo-clips` |
 | Lead magnets | «Hazme un checklist para regalar» | `flujo-lead-magnet` |
 
-- El diseño lo hace el propio chat con tu sistema de diseño. Testimonios, reels, clips, imágenes y lead magnets los monta el **Laboratorio** del dashboard (con tu plugin, Python y ffmpeg): el chat le pasa el encargo, te enseña el guion y los clips cuando el Laboratorio se para a revisar y le pasa tu respuesta. Nunca da el visto bueno por ti.
-- Puedes darle la ruta de un vídeo de tu ordenador: lo sube al Laboratorio (`laboratorio_subir`).
-- JARVIS tiene que estar abierto (el Laboratorio vive en el dashboard). Publicar un lead magnet en Vercel sigue siendo un botón tuyo.
-- Herramientas del MCP: `laboratorio_estado`, `laboratorio_subir`, `laboratorio_encargar`, `laboratorio_chat`, `laboratorio_responder`, `laboratorio_a_biblioteca`, `asignar_leadmagnet` y `exportar_diseno`.
+- El diseño lo hace el propio chat con tu sistema de diseño. Las imágenes y los lead magnets los hace el **Laboratorio** del dashboard: el chat le pasa el encargo, te enseña lo que se para a revisar y le pasa tu respuesta. Nunca da el visto bueno por ti.
+- JARVIS tiene que estar abierto (el Laboratorio vive en el dashboard). Publicar un lead magnet sigue siendo un botón tuyo (Contenido → Lead magnets).
+- Herramientas del MCP: `laboratorio_estado`, `laboratorio_subir`, `laboratorio_encargar`, `laboratorio_chat`, `laboratorio_responder`, `asignar_leadmagnet` y `exportar_diseno`.
 
 ## Resultados: qué te funciona
 
@@ -86,12 +82,10 @@ Ya no hace falta un chat de Claude Code para cada cosa. Abre `claude` dentro de 
 - **Lo que JARVIS ha aprendido de ti** (arriba en Diseño): cuando corriges un carrusel o un texto y es un gusto tuyo (no solo de esa pieza), JARVIS lo apunta y lo tiene en cuenta en todo lo que hace después (Diseño, Replicar, el Chat y los guiones). Lo ves, lo cambias, lo quitas o añades reglas a mano.
 - **Solo se rehace lo que cambia**: si Claude cambia una diapositiva, solo se vuelve a dibujar esa; y al exportar, solo se sacan las que han cambiado desde la última vez (marcadas como «cambiada») y se sustituyen en la pieza de la biblioteca. Con el ✓ de cada diapositiva eliges tú cuáles volver a exportar.
 - Los **vídeos de la biblioteca** (MP4 del móvil o grabaciones de pantalla) se pueden poner dentro de un diseño: JARVIS los convierte solo para dibujarlos.
-- **Testimonios**: sube la entrevista de un cliente (y, si quieres, su foto y la frase de la portada) y JARVIS, con **tu plugin «testimonios»**, saca stories y carrusel en vídeo, clips en reel, 4:5 y YouTube, la portada y 3 captions. Antes de montar te enseña el guion y los clips en el chat y espera tu visto bueno. Con **Todo a la biblioteca** pasan de una vez stories, carrusel, clips en reel y portadas, cada uno con su caption y en la carpeta `Testimonios/<cliente>`; lo que ya está se marca con ✓ y no se duplica.
-- **Reels**: sube tu vídeo hablando a cámara y JARVIS elige los mejores momentos, quita silencios y muletillas y le pone tus subtítulos y tu título, a pantalla completa, en ventana con marco o en 4:5.
+- **Motor de reels** (Laboratorio): de una grabación, muchas versiones para reels de prueba (hooks × cuerpos, o cortes del mismo vídeo con 3 títulos), revisadas y repartidas en el calendario. Guía: [docs/INSTAGRAM.md](docs/INSTAGRAM.md).
 - **Lead magnets**: guías, checklists, tests y generadores en una **página web** con tu sistema de diseño. JARVIS los escribe con tu voz, los revisa a 375 px y tú los **publicas** con un clic: en **tu dominio** (cada uno a su carpeta de tu repositorio de GitHub, y Vercel lo publica solo: `recursos.tudominio.com/<nombre>/`) o directamente en un proyecto de Vercel. El enlace se copia o se pone solo en la pieza que lo anuncia.
 - **Imágenes**: con **Higgsfield** (tu cuenta y tus créditos), imágenes para tus diseños, **fotos contigo** (tu personaje entrenado con tus fotos), **B-roll** y animar una imagen. JARVIS mira el coste antes de generar y lo deja listo para pasar a la biblioteca.
 - **Captions**: botón **B** para negrita que se ve en Instagram, selector de **emojis** y **Crear con IA** (JARVIS lo escribe con tu voz a partir de la transcripción del reel o de lo que dicen las slides del carrusel) al crear o programar un post.
-- El plugin se importa en un .zip y se queda solo en tu servidor. En el VPS, `bash ~/instalar-vps.sh` prepara Python, sus librerías y el modelo de transcripción. Guía: [docs/LABORATORIO.md](docs/LABORATORIO.md).
 
 ## JARVIS en un VPS (24 h)
 

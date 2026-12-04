@@ -105,7 +105,7 @@ export function createFotosIa({ env = process.env, jarvis, archivos, ajustesDb, 
   // Sube tus fotos de referencia (se reutilizan 20 h: las subidas caducan a las 24 h)
   async function referencias() {
     const fotos = fotosCara();
-    if (!fotos.length) throw new FotosIaError('Para salir tú hacen falta tus fotos de referencia: súbelas en Laboratorio → Imágenes → Mi cara (hasta 8: cara de frente, de perfil, de tres cuartos, medio cuerpo y cuerpo entero).');
+    if (!fotos.length) throw new FotosIaError('Para salir tú hacen falta tus fotos de referencia: ponlas en la carpeta imagenes/_mi-cara del Laboratorio (JARVIS-Laboratorio en el VPS; hasta 8: cara de frente, de perfil, de tres cuartos, medio cuerpo y cuerpo entero).');
     const huella = createHash('sha1').update(fotos.map((f) => `${path.basename(f)}:${statSync(f).size}:${statSync(f).mtimeMs}`).join('|')).digest('hex');
     const cache = ajustesDb.leer('kie_referencias', null);
     if (cache?.huella === huella && Date.now() - cache.t < CADUCAN_MS && cache.urls?.length) return cache.urls;

@@ -28,7 +28,7 @@ export function GenerarLeadMagnet({ pieza, onClose, onEncargado }) {
     setEnviando(true); setError('');
     try {
       await api('/api/laboratorio/empezar', { method: 'POST', body: { tipo: 'leadmagnet', datos: { titulo: f.titulo, tipo: f.tipo, palabra: f.palabra, indicaciones: f.indicaciones, pieza: pieza.id } } });
-      onEncargado('JARVIS está haciendo el lead magnet (lo ves arriba, en «Trabajando»). Cuando esté, revísalo y publícalo en Laboratorio → Lead magnets: el enlace se pondrá solo en esta pieza.');
+      onEncargado('JARVIS está haciendo el lead magnet (lo ves arriba, en «Trabajando»). Cuando esté, revísalo y publícalo en Contenido → Lead magnets: el enlace se pondrá solo en esta pieza.');
     } catch (err) { setError(err.message); setEnviando(false); }
   };
   return (

@@ -63,12 +63,12 @@ else
 fi
 rm -f "$LOG_CHROMIUM"
 
-paso "Laboratorio (testimonios y reels)"
-# Python con las librerías del plugin de testimonios y el modelo de transcripción (~2 GB la primera vez)
+paso "Python y transcripción"
+# Python con sus librerías (transcribir sin ElevenLabs, recortar fotos) y el modelo de transcripción (~2 GB la primera vez)
 LOG_LAB="$(mktemp)"
-if bash "$DIR/scripts/preparar-laboratorio.sh" >"$LOG_LAB" 2>&1; then sed 's/^/  /' "$LOG_LAB" | grep -F '✓' || true; ok "Laboratorio listo en $HOME/JARVIS-Laboratorio"
+if bash "$DIR/scripts/preparar-laboratorio.sh" >"$LOG_LAB" 2>&1; then sed 's/^/  /' "$LOG_LAB" | grep -F '✓' || true; ok "Python listo en $HOME/JARVIS-Laboratorio"
 else
-  aviso "No se ha podido preparar el Laboratorio (testimonios y reels). Esto es lo que ha fallado:"
+  aviso "No se ha podido preparar Python y la transcripción. Esto es lo que ha fallado:"
   tail -n 8 "$LOG_LAB" | sed 's/^/      /'
   aviso "Vuelve a probar con:  bash $DIR/scripts/preparar-laboratorio.sh"
 fi

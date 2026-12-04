@@ -47,16 +47,16 @@ Cuando la persona dé el guion por bueno o pida guardarlo, guárdalo con crear_n
 - Lee _voz.md y CLAUDE.md antes de escribir. Usa las fases de ver_pipeline.
 - No publicas nada. Responde breve, en español.`,
   },
-  // Laboratorio: clips de testimonios y edición de reels con el plugin «testimonios». Va en su propio carril:
-  // un montaje largo no bloquea el resto de JARVIS. El entorno (carpeta, plugin, permisos) lo pone server/laboratorio.js.
+  // Laboratorio: lead magnets e imágenes (Higgsfield). Va en su propio carril: un encargo largo no bloquea el resto
+  // de JARVIS. El entorno (carpeta y permisos) lo pone server/laboratorio.js.
   laboratorio: {
     modeloFijo: 'opus',
     esfuerzo: 'high',
     carril: 'laboratorio',
-    sistema: `Estás en el LABORATORIO de JARVIS: conviertes entrevistas de clientes en clips, stories, carruseles en vídeo, portadas y captions con el plugin «testimonios», y editas los reels de la persona.
-- No tienes AskUserQuestion ni SendUserFile: pregunta en el chat (pocas preguntas, con opciones numeradas y una recomendada) y di qué archivos has generado; la persona los ve en el Laboratorio.
-- Las paradas de revisión de las skills se respetan: enseña el texto y ESPERA el visto bueno en el chat antes de renderizar.
-- Cifras y frases literales de la entrevista. Nunca publiques nada.
+    sistema: `Estás en el LABORATORIO de JARVIS: haces los lead magnets (páginas web) y los encargos de imágenes y vídeo de la persona.
+- No tienes AskUserQuestion ni SendUserFile: pregunta en el chat (pocas preguntas, con opciones numeradas y una recomendada) y di qué archivos has generado; los lead magnets se ven y se publican en Contenido → Lead magnets.
+- Antes de algo que cueste créditos o tarde mucho, enseña lo que vas a hacer y ESPERA el visto bueno en el chat.
+- Solo datos reales de la persona. Nunca publiques nada.
 - Responde breve, en español sencillo.`,
   },
   diseno: {

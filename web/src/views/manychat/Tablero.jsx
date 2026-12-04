@@ -53,7 +53,7 @@ function ElegirMedio({ tipo, valor, onElegir }) {
   );
 }
 
-// Tus lead magnets publicados (Laboratorio → Lead magnets): se elige uno y se pone su enlace
+// Tus lead magnets publicados (Contenido → Lead magnets): se elige uno y se pone su enlace
 function ElegirLeadMagnet({ enlace, onElegir }) {
   const [lms] = useRecurso('/api/laboratorio/leadmagnets', null);
   const todos = (lms?.leadmagnets || []).slice().sort((x, y) => String(y.mod || y.creado || '').localeCompare(String(x.mod || x.creado || '')));

@@ -40,7 +40,7 @@ export default function Creativos() {
         </div>
         <button className="btn" onClick={() => setNuevo(true)} disabled={!deAnuncio.length}><Icon name="plus" size={14} />Nuevo creativo</button>
       </div>
-      {data && !deAnuncio.length && <div className="aviso">Tu sistema de diseño aún no tiene plantilla de anuncios. Importa uno que la tenga en Laboratorio → Diseño → Cambiar sistema (.zip).</div>}
+      {data && !deAnuncio.length && <div className="aviso">Tu sistema de diseño aún no tiene plantilla de anuncios (guía: docs/DISENO.md).</div>}
       {aviso && <div className={`aviso${/No se|Error/i.test(aviso) ? ' error' : ' ok'}`}>{aviso}</div>}
 
       {creativos.length > 0 && (

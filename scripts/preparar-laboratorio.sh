@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Prepara el Laboratorio de JARVIS en Linux (VPS): ffmpeg, Python con las librerías del plugin de testimonios
-# (transcribir, recortar fotos, montar) y el modelo de transcripción. Se puede repetir: solo instala lo que falta.
+# Prepara en Linux (VPS) ffmpeg, Python con sus librerías (transcribir sin ElevenLabs, recortar las fotos de los
+# diseños) y el modelo de transcripción. Se puede repetir: solo instala lo que falta.
 #
 #   bash scripts/preparar-laboratorio.sh
 #

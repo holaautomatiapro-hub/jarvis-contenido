@@ -20,7 +20,6 @@ import { createResultados } from '../server/resultados.js';
 import { claveLocal } from '../server/acceso.js';
 import { createStories } from '../server/stories.js';
 import { createEstrategia } from '../server/estrategia.js';
-import { PIEZAS_TESTIMONIO, PLANTILLAS_REEL } from '../server/laboratorio.js';
 import { TIPOS_LM } from '../server/leadmagnets.js';
 import { FORMATOS_IMAGEN, TIPOS_IMAGEN } from '../server/imagenes.js';
 import { createKit } from '../server/diseno/kit.js';
@@ -600,8 +599,8 @@ export function buildServer(jarvis, { origen = 'claude', avisar = () => {}, inst
       ({ id, ...datos }) => servidor('POST', `/api/disenos/${id}/fotogramas`, datos));
   }
 
-  // Laboratorio: testimonios, reels, clips, imágenes y lead magnets. Lo hace el Laboratorio del dashboard (Claude con el
-  // plugin, Python y ffmpeg, en su propio carril); estas herramientas le pasan el trabajo para llevarlo todo desde un chat.
+  // Laboratorio: imágenes y lead magnets. Lo hace el Laboratorio del dashboard (Claude en su propio carril); estas
+  // herramientas le pasan el trabajo para llevarlo todo desde un chat.
   // Automatizaciones de Instagram (Zernio): JARVIS diseña el flujo y lo deja EN PAUSA; la persona lo revisa y lo activa
   if (laboratorio?.servidor) {
     const srv = laboratorio.servidor;
@@ -661,32 +660,25 @@ Para el recurso usa el enlace de un lead magnet publicado (laboratorio_estado) o
   if (laboratorio) {
     const { servidor, subir } = laboratorio;
     const corto = (t, n) => (t && t.length > n ? `${t.slice(0, n)}…` : t);
-    tool('laboratorio_estado', 'Qué hay en el Laboratorio: si está listo (plugin, Python, marca), si está trabajando, las entrevistas y vídeos subidos (crudo/), lo que ha salido de cada testimonio y reel (con enBiblioteca si ya está en Contenido), los lead magnets y los encargos de imágenes.', {},
+    tool('laboratorio_estado', 'Los lead magnets y los encargos de imágenes del Laboratorio, y si está trabajando.', {},
       async () => {
         const l = await servidor('GET', '/api/laboratorio');
         const lm = await servidor('GET', '/api/laboratorio/leadmagnets').catch(() => null);
         const img = await servidor('GET', '/api/laboratorio/imagenes').catch(() => null);
-        const archivos = (lista) => lista.map((a) => ({ ruta: a.ruta, ...(a.enBiblioteca ? { enBiblioteca: true } : {}) }));
         return {
-          listo: { plugin: Boolean(l.plugin?.instalado), python: Boolean(l.python), marca: Boolean(l.marca?.verificado) },
           trabajando: Boolean(l.trabajando),
-          subidos: (l.entrevistas || []).map((a) => a.ruta),
-          testimonios: (l.testimonios || []).map((t) => ({ cliente: t.cliente, captions: t.caption, portadas: archivos(t.portadas || []), grupos: t.grupos.map((g) => ({ id: g.id, nombre: g.nombre, archivos: archivos(g.archivos) })) })),
-          reels: (l.reels || []).map((r) => ({ nombre: r.nombre, captions: r.caption, grupos: r.grupos.map((g) => ({ id: g.id, nombre: g.nombre, archivos: archivos(g.archivos) })) })),
           leadmagnets: (lm?.leadmagnets || []).map(({ slug, titulo, tipo, url, listo, pieza }) => ({ slug, titulo, tipo, url: url || null, listo: Boolean(listo), pieza: pieza || null })),
           imagenes: (img?.trabajos || []).slice(0, 10).map((t) => ({ nombre: t.nombre, titulo: t.titulo, archivos: (t.archivos || []).map((a) => a.ruta) })),
         };
       });
-    tool('laboratorio_subir', 'Copia al Laboratorio un archivo de este ordenador: la entrevista o el vídeo a editar (tipo entrevista o video, va a crudo/), la foto del cliente (tipo foto, con su nombre en cliente) o una imagen de referencia (tipo referencia). Devuelve su ruta para laboratorio_encargar.',
-      { ruta_local: z.string().describe('Ruta completa del archivo en este ordenador'), tipo: z.enum(['entrevista', 'video', 'foto', 'referencia']), cliente: z.string().optional().describe('Nombre del cliente (para su foto)') },
-      ({ ruta_local, tipo, cliente }) => subir(ruta_local, { tipo, cliente }), true);
-    tool('laboratorio_encargar', `Encarga un trabajo al Laboratorio (Opus con el plugin; tarda minutos). datos según el tipo:
-- testimonio: { cliente, entrevista (ruta de laboratorio_subir), foto?, frase? (de la portada), queHicimos?, indicaciones?, piezas? (de ${Object.keys(PIEZAS_TESTIMONIO).join(', ')}; por defecto todo) }
-- reel: { video (ruta), nombre?, modo? ("entero" o clips), clips? (1-10), duracion? (s por clip), plantillas? (${Object.keys(PLANTILLAS_REEL).join(', ')}), titulo?, indicaciones? }. Para sacar clips de un vídeo largo, modo clips con varios clips.
+    tool('laboratorio_subir', 'Copia al Laboratorio una imagen de referencia de este ordenador (para un encargo de imágenes). Devuelve su ruta para laboratorio_encargar.',
+      { ruta_local: z.string().describe('Ruta completa del archivo en este ordenador') },
+      ({ ruta_local }) => subir(ruta_local, { tipo: 'referencia' }), true);
+    tool('laboratorio_encargar', `Encarga un trabajo al Laboratorio (tarda minutos). datos según el tipo:
 - leadmagnet: { titulo, tipo (${Object.keys(TIPOS_LM).join(', ')}), palabra? (la palabra clave del CTA), pieza? (id de la pieza que lo anuncia), contenido? (de qué va), indicaciones? }
 - imagen: { descripcion, tipo? (${Object.keys(TIPOS_IMAGEN).join(', ')}), formato? (${Object.keys(FORMATOS_IMAGEN).join(', ')}), cantidad? }
-Testimonios y reels se paran a enseñar el guion y los clips: léelo con laboratorio_chat, enséñaselo a la persona y pásale su respuesta con laboratorio_responder. Nunca des tú el visto bueno.`,
-      { tipo: z.enum(['testimonio', 'reel', 'leadmagnet', 'imagen']), datos: z.object({}).passthrough() },
+Si se para a preguntar algo, léelo con laboratorio_chat, enséñaselo a la persona y pásale su respuesta con laboratorio_responder. Nunca des tú el visto bueno.`,
+      { tipo: z.enum(['leadmagnet', 'imagen']), datos: z.object({}).passthrough() },
       ({ tipo, datos }) => servidor('POST', '/api/laboratorio/empezar', { tipo, datos }), true);
     tool('laboratorio_chat', 'Lo último de la conversación del Laboratorio (lo que pregunta o enseña mientras trabaja) y si sigue trabajando.',
       { turnos: z.number().int().min(1).max(10).optional() },
@@ -707,15 +699,7 @@ Testimonios y reels se paran a enseñar el guion y los clips: léelo con laborat
     tool('laboratorio_responder', 'Manda al Laboratorio la respuesta de la persona (su visto bueno, cambios o lo que le pregunte). Solo lo que la persona diga.',
       { texto: z.string() },
       ({ texto }) => servidor('POST', '/api/jarvis/preguntar', { conversacion: 'laboratorio', texto }), true);
-    tool('laboratorio_a_biblioteca', 'Pasa a la biblioteca de Contenido lo que ha salido del Laboratorio: una pieza en Listo con su caption (de _caption.md si no das otro), en la carpeta del trabajo y sin duplicar (si ya estaba, la devuelve). Un carrusel en vídeo va junto (varias rutas); stories y clips, de uno en uno.',
-      {
-        rutas: z.array(z.string()).min(1).max(20), titulo: z.string().optional(),
-        formato: z.string().optional().describe('Reel, Carrusel, Story, Post, B-roll…'), caption: z.string().optional(),
-        padre_id: z.number().int().optional().describe('La pieza madre (p. ej. el vídeo largo del que salen los clips)'),
-        pilar: z.string().optional(), objetivo: z.enum(OBJETIVOS).optional(),
-      },
-      (a) => servidor('POST', '/api/laboratorio/biblioteca', a), true);
-    tool('asignar_leadmagnet', 'Une un lead magnet a la pieza que lo anuncia (si ya está publicado, pone su enlace en la pieza). Publicarlo en Vercel lo hace la persona en Laboratorio → Lead magnets.',
+    tool('asignar_leadmagnet', 'Une un lead magnet a la pieza que lo anuncia (si ya está publicado, pone su enlace en la pieza). Publicarlo lo hace la persona en Contenido → Lead magnets.',
       { slug: z.string(), pieza: z.number().int().nullable() },
       ({ slug, pieza }) => servidor('PUT', `/api/laboratorio/leadmagnets/${encodeURIComponent(slug)}/pieza`, { pieza }), true);
     tool('exportar_diseno', 'Exporta un diseño terminado a la biblioteca de Contenido (JPG, o vídeo MP4 con su animación): un carrusel queda en su pieza (la del guion si sale de una) y las stories, una pieza por story enlazadas a ella. Si ya se exportó en ese formato, solo se vuelven a sacar las diapositivas que han cambiado (o las de «solo») y se sustituyen en la biblioteca.',
@@ -759,9 +743,9 @@ async function main() {
   const recordatorios = createRecordatorios({ db });
   const resultados = createResultados({ db, jarvis, vault });
   // Sube un archivo de este ordenador al Laboratorio del dashboard (en trozos, sin cargarlo en memoria)
-  const subir = async (ruta, { tipo, cliente }) => {
+  const subir = async (ruta, { tipo }) => {
     if (!existsSync(ruta) || !statSync(ruta).isFile()) throw new Error(`No encuentro el archivo ${ruta}`);
-    const q = new URLSearchParams({ tipo, nombre: path.basename(ruta), cliente: cliente || '' });
+    const q = new URLSearchParams({ tipo, nombre: path.basename(ruta) });
     let res;
     try {
       res = await fetch(`http://127.0.0.1:${cfg.port}/api/laboratorio/subir?${q}`, { method: 'POST', headers: { ...local, 'content-type': 'application/octet-stream' }, body: Readable.toWeb(createReadStream(ruta)), duplex: 'half', signal: AbortSignal.timeout(60 * 60_000) });
