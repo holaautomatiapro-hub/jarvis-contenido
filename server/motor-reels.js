@@ -1124,5 +1124,8 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
     return { proyectos, cuerpos: CUERPOS, encuadres: ENCUADRES, titulo: TITULO, firma: firma(), cola: resumenCola(), transcripcion: sttConfigurado(env), jarvis: Boolean(redactar), instagram: publicadorIg?.estado?.() || { disponible: false } };
   }
 
-  return { estado, crear, actualizar, borrar, transcribir, sacarClips, crearVersiones, aprobar, aprobarTodas, descartar, cola, ponerCola, programar, resumenCola, proyecto, firma, ponerFirma };
+  // Para La Oficina: lo que está en marcha (t = transcribiendo, c = sacando clips, v = montando)
+  const actividad = () => [...enMarcha].map((k) => ({ que: { t: 'transcribiendo', c: 'sacando clips', v: 'montando vídeos' }[k[0]], proyecto: (() => { try { return leer(k.slice(1)).nombre; } catch { return null; } })() }));
+
+  return { actividad, estado, crear, actualizar, borrar, transcribir, sacarClips, crearVersiones, aprobar, aprobarTodas, descartar, cola, ponerCola, programar, resumenCola, proyecto, firma, ponerFirma };
 }
