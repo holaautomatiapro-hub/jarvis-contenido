@@ -10,12 +10,14 @@ import { EditorContenido, ProgramarContenido, Visor } from './contenido/Editor.j
 import { FichaReferencia, esReferencia } from './contenido/FichaReferencia.jsx';
 import { LeadMagnetsBiblioteca } from './contenido/LeadMagnetsBiblioteca.jsx';
 import ProgramarStories from './contenido/ProgramarStories.jsx';
+import Rotacion from './contenido/Rotacion.jsx';
 
 const VISTAS = [
   { id: 'calendario', label: 'Calendario', icon: 'calendar' },
   { id: 'biblioteca', label: 'Biblioteca', icon: 'book' },
   { id: 'deposito', label: 'Depósito', icon: 'box' },
   { id: 'ideas', label: 'Ideas', icon: 'bulb' },
+  { id: 'rotacion', label: 'Rotación', icon: 'refresh' },
 ];
 const vistaGuardada = () => { try { const v = localStorage.getItem('contenido_vista'); return VISTAS.some((x) => x.id === v) ? v : 'calendario'; } catch { return 'calendario'; } };
 
@@ -117,6 +119,7 @@ export default function Contenido({ onCaptura }) {
       {vista === 'biblioteca' && <Biblioteca piezas={biblioteca} publicados={publicados} carpetas={carpetas} onAbrir={setEditando} onProgramar={(p) => setProgramando({ p })} onRepublicar={republicar} recargar={recargar} />}
       {vista === 'biblioteca' && <LeadMagnetsBiblioteca />}
       {vista === 'deposito' && <Biblioteca deposito piezas={deposito} carpetas={carpetas} onAbrir={setEditando} onProgramar={(p) => setProgramando({ p })} onNuevo={() => setEditando({ fecha: '', estado: 'listo', deposito: true, archivos: [] })} recargar={recargar} />}
+      {vista === 'rotacion' && <Rotacion />}
       {vista === 'ideas' && <BancoIdeas piezas={piezas} onAbrir={setEditando} onMover={mover} onNuevaIdea={() => onCaptura('idea')} onBorrar={borrar} />}
 
       {editando && esReferencia(editando) && !editando.comoPieza && <FichaReferencia key={`ref-${editando.id}`} pieza={editando} onClose={() => { setEditando(null); recargar(); }} onGuardado={recargar} onEditar={() => setEditando({ ...editando, comoPieza: true })} />}

@@ -5,6 +5,7 @@ import { diaLargo } from '../lib/fechas.js';
 import { BotonCopiar } from './contenido/comun.jsx';
 import { redDe } from '../lib/redes.js';
 import { TuSemana } from './inicio/Semana.jsx';
+import Oficina from './inicio/Oficina.jsx';
 import JarvisPresencia from '../components/JarvisPresencia.jsx';
 import { escuchar, reconocimientoDisponible } from '../lib/voz.js';
 
@@ -121,6 +122,7 @@ export default function Inicio({ data, onAsk, acciones = {}, recargar = () => {}
         </div>
         <PublicaHoy items={data.publicaHoy} ir={acciones.ir} alCambiar={recargar} />
       </section>
+      <Oficina />
       <TuSemana semana={data.semana} recargar={recargar} ir={acciones.ir} />
     </>
   );

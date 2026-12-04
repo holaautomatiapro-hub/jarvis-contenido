@@ -331,3 +331,33 @@ gancho. El que no cumple se descarta y esa versión empieza directamente en el v
 - **Cola y calendario:** cuántos al día y a qué horas; de prueba (la pasas tú o automático) o normal; y si JARVIS las
   publica solo. «Programar» reparte las aprobadas desde mañana sin pisar horas ocupadas. Arriba ves la cola, lo programado
   y lo publicado, hasta qué día estás cubierto y cuántas te faltan para 30 días.
+
+## Rotación (Contenido → Rotación)
+
+Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin nadie detrás.
+
+- **El fondo:** lo que entra en la rotación. Cada noche entran solas las stories del día (se guardan también en la
+  biblioteca, en `Stories/<fecha>`), y puedes añadir lo que ya tengas en la biblioteca («Añadir de la biblioteca»).
+  Cada pieza tiene un tipo: grabado por mí, testimonio, captura de éxito, reflexión, personal o CTA. JARVIS lo pone
+  mirando la imagen (o unos fotogramas y lo que se dice, si es un vídeo) y tú lo puedes cambiar. Lo que no tiene tipo
+  no sale.
+- **Cada noche** (a las 23:00, se puede cambiar): trae las stories, espera a que JARVIS las clasifique y prepara el día
+  siguiente: 30 publicaciones de 7:00 a 22:00 (se puede cambiar). Primero lo nuevo, después TODO lo publicado ese día en
+  otro orden y, si faltan, lo que lleva más tiempo sin salir. Los tipos se alternan (nunca dos seguidos si se puede). Lo
+  que no cabe sale al día siguiente.
+- **Caption:** uno nuevo para cada publicación (JARVIS lo escribe con tu voz a partir de lo que se ve), y debajo tu
+  cierre fijo (Ajustes → Cierre del caption).
+- **Audio:** las fotos salen como un vídeo de 7 s. Los tipos marcados con audio (por defecto todos menos «grabado por
+  mí» y «testimonio») llevan un audio de tu banco en lugar del suyo; van rotando. Por la API no se puede usar la música
+  de Instagram: sube audios propios o libres de derechos.
+- JARVIS las publica solo a su hora. Ves el plan de hoy y de mañana con su estado, el cupo de publicaciones de Meta y lo
+  último que ha hecho. Con «En pausa» no prepara días nuevos (lo ya programado sigue saliendo).
+- Si antes lo hacía otro asistente (p. ej. Grok), quítale esa tarea antes de ponerla en marcha para no publicar dos
+  veces.
+
+## La Oficina (Inicio)
+
+Cada parte de JARVIS es un personaje: JARVIS (el chat), Publi (publica en Instagram), Roto (la rotación), Moto (el
+Motor de reels), Crea (guiones y diseños), Ana (competencia y Meta Ads) y Archi (transcribe y archiva). Cuando trabaja
+se sienta en su mesa con la pantalla encendida y un bocadillo de lo que hace; cuando no, se va al café o al sofá. Grok
+entra por la puerta cuando usa tu API. Al pulsar en un personaje vas a su sección.

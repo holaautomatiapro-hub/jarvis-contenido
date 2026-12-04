@@ -40,6 +40,7 @@ import { createMiniaturas } from './miniaturas.js';
 import { createFotogramas } from './fotograma.js';
 import { createStoriesDrive } from './stories-drive.js';
 import { createMotor as createMotorReels } from './motor-reels.js';
+import { createRotacion } from './rotacion.js';
 import { createAcceso, claveLocal } from './acceso.js';
 import { createPasarela } from './pasarela.js';
 import { createStories, OBJETIVOS_STORIES, promptGuionStory } from './stories.js';
@@ -66,7 +67,7 @@ const DIST = path.join(ROOT, 'web', 'dist');
 // Replicar con diseño de carruseles o stories: lo hace Opus, como en Diseño
 const modeloReplicar = (formatos, disenar) => { try { return seDisena(normalizarFormatos(formatos), disenar) ? 'opus' : undefined; } catch { return undefined; } };
 
-export function createApp({ jarvis, archivos, miniaturas = null, estrategia = null, stories = null, acceso = null, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg = null, fotosIa = null, mediosUrl = null, automatizaciones = null, manychat = null, storiesDrive = null, accesoExterno = null, motorReels = null, port, onChange = () => {}, status, tts = sintetizar }) {
+export function createApp({ jarvis, archivos, miniaturas = null, estrategia = null, stories = null, acceso = null, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg = null, fotosIa = null, mediosUrl = null, automatizaciones = null, manychat = null, storiesDrive = null, accesoExterno = null, motorReels = null, rotacion = null, port, onChange = () => {}, status, tts = sintetizar }) {
   const estadoSistema = status || (() => systemStatus({ vaultPath: jarvis.vault.base, instagram: Boolean(instagram?.estado().conectado), ads: Boolean(ads?.estado().conectado && ads?.estado().cuenta), hermes: Boolean(hermes?.estado().gateway.online) }));
   const app = express();
 
@@ -368,6 +369,27 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
 
   // Tareas
   // Motor de reels (Laboratorio → Motor): una grabación → muchas versiones → la cola de reels de prueba
+  // Rotación (Contenido → Rotación): muchas publicaciones al día reciclando el contenido, sola cada noche
+  if (rotacion) {
+    app.get('/api/rotacion', h(() => rotacion.estado()));
+    app.put('/api/rotacion/ajustes', h((req) => rotacion.ponerAjustes(req.body || {}), true));
+    app.post('/api/rotacion/audios', h((req) => rotacion.subirAudio(req, String(req.query.nombre || '')), true));
+    app.get('/api/rotacion/audios/:nombre', (req, res) => {
+      let f;
+      try { f = rotacion.rutaAudio(req.params.nombre); } catch (e) { return res.status(404).json({ error: e.message }); }
+      res.sendFile(f, { headers: { 'Cache-Control': 'private, max-age=3600' } });
+    });
+    app.delete('/api/rotacion/audios/:nombre', h((req) => rotacion.borrarAudio(req.params.nombre), true));
+    app.get('/api/rotacion/fondo', h((req) => ({ fondo: rotacion.fondo({ tipo: req.query.tipo ? String(req.query.tipo) : null }) })));
+    app.get('/api/rotacion/candidatas', h(() => ({ piezas: rotacion.candidatas() })));
+    app.post('/api/rotacion/fondo', h((req) => rotacion.anadirDeBiblioteca(req.body || {}), true));
+    app.post('/api/rotacion/fondo/clasificar', h((req) => rotacion.clasificarEnFondo(Array.isArray(req.body?.ids) ? req.body.ids : []), true));
+    app.patch('/api/rotacion/fondo/:id', h((req) => rotacion.cambiarFondo(req.params.id, req.body || {}), true));
+    app.delete('/api/rotacion/fondo/:id', h((req) => rotacion.quitarFondo(req.params.id), true));
+    app.post('/api/rotacion/ingerir', h(() => rotacion.ingerir(), true));
+    app.post('/api/rotacion/planificar', h((req) => rotacion.planificar(req.body?.fecha ? String(req.body.fecha) : rotacion.sumar(rotacion.dia(), 1), { rehacer: Boolean(req.body?.rehacer) }), true));
+  }
+
   if (motorReels) {
     app.get('/api/motor', h(() => motorReels.estado()));
     app.post('/api/motor/proyectos', h((req) => motorReels.crear(req.body || {}), true));
@@ -725,6 +747,38 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
       return lista;
     };
     app.get('/api/trabajos', h(() => ({ trabajos: trabajosAhora().map(({ parar, ...t }) => ({ ...t, parable: Boolean(parar) })) })));
+    // La Oficina (Inicio): cada parte de JARVIS es un personaje; aquí, qué está haciendo cada uno ahora mismo
+    app.get('/api/oficina', h(() => {
+      const ahora = Date.now();
+      const claude = asistente.enMarcha();
+      const de = (...convs) => claude.find((c) => convs.includes(c.conversacion));
+      const piezas = jarvis.listarPiezas();
+      const procesando = piezas.find((p) => p.ig_estado === 'procesando');
+      const recien = piezas.filter((p) => p.ig_estado === 'publicado' && p.ig_publicado_en && ahora - Date.parse(p.ig_publicado_en) < 3 * 60_000).sort((a, b) => String(b.ig_publicado_en).localeCompare(String(a.ig_publicado_en)))[0];
+      const yaHora = new Date().toTimeString().slice(0, 5);
+      const hoy = new Date().toLocaleDateString('sv-SE');
+      const siguiente = piezas.filter((p) => p.publicar_ig && !p.ig_estado && p.fecha && p.hora && (p.fecha > hoy || (p.fecha === hoy && p.hora > yaHora))).sort((a, b) => `${a.fecha} ${a.hora}`.localeCompare(`${b.fecha} ${b.hora}`))[0];
+      const rot = rotacion?.actividad?.() || null;
+      const motor = motorReels?.actividad?.() || [];
+      const transcribiendo = adjuntos?.transcribiendo?.() || [];
+      const visita = accesoExterno?.registro?.(1)?.[0];
+      const grok = visita && ahora - Date.parse(visita.fecha) < 10 * 60_000 ? visita : null;
+      const p = (id, nombre, puesto, trabajando, detalle, extra = {}) => ({ id, nombre, puesto, estado: trabajando ? 'trabajando' : 'descanso', detalle, ...extra });
+      const creativa = de('diseno', 'replicar', 'guiones', 'laboratorio', 'publicar');
+      const analista = de('ads', 'sistema');
+      return {
+        personajes: [
+          p('jarvis', 'JARVIS', 'El jefe', Boolean(de('principal')), de('principal') ? `Contigo en el chat: ${resumir(de('principal').texto) || 'pensando…'}` : 'Esperando a que le escribas', { ir: { tab: 'chat' } }),
+          p('publicadora', 'Publi', 'Publica en Instagram', Boolean(procesando || recien), procesando ? `Publicando «${procesando.titulo}»` : recien ? `¡Publicado «${recien.titulo}»!` : siguiente ? `La próxima: ${siguiente.fecha === hoy ? 'hoy' : siguiente.fecha.slice(8) + '/' + siguiente.fecha.slice(5, 7)} a las ${siguiente.hora}` : 'Nada programado', { celebra: Boolean(recien && !procesando), ir: { tab: 'contenido' } }),
+          p('rotacion', 'Roto', 'La rotación diaria', Boolean(rot?.trabajando || rot?.clasificando), rot ? (rot.trabajando ? 'Preparando las publicaciones de mañana' : rot.clasificando ? `Clasificando ${rot.clasificando} ${rot.clasificando === 1 ? 'story' : 'stories'}` : rot.activa ? `Hoy ${rot.publicadas}/${rot.total}${rot.proxima ? ` · la próxima a las ${rot.proxima}` : ''}` : 'En pausa') : 'Sin rotación', { ir: { tab: 'contenido' } }),
+          p('motor', 'Moto', 'El Motor de reels', motor.length > 0, motor.length ? `${motor[0].que[0].toUpperCase()}${motor[0].que.slice(1)}${motor[0].proyecto ? ` · ${motor[0].proyecto}` : ''}` : 'Sin vídeos que montar', { ir: { tab: 'laboratorio' } }),
+          p('creativa', 'Crea', 'Guiones y diseños', Boolean(creativa), creativa ? `${NOMBRE[creativa.conversacion] || 'Creando'}: ${resumir(creativa.texto)}` : 'Buscando ideas', { ir: { tab: 'contenido' } }),
+          p('analista', 'Ana', 'Competencia y Meta Ads', Boolean(analista), analista ? `${NOMBRE[analista.conversacion] || 'Analizando'}: ${resumir(analista.texto)}` : 'Revisando números', { ir: { tab: analista?.conversacion === 'ads' ? 'ads' : 'competencia' } }),
+          p('archivista', 'Archi', 'Transcribe y archiva', transcribiendo.length > 0, transcribiendo.length ? `Transcribiendo «${transcribiendo[0].titulo}»` : 'Ordenando la biblioteca', { ir: { tab: 'contenido' } }),
+        ],
+        visita: grok ? { id: 'grok', nombre: 'Grok', detalle: `${grok.metodo} ${grok.ruta}`, desde: grok.fecha } : null,
+      };
+    }));
     app.post('/api/trabajos/parar', h(async (req) => {
       const t = trabajosAhora().find((x) => x.id === String(req.body?.id || ''));
       if (!t) throw Object.assign(new Error('Ya ha terminado'), { publico: true });
@@ -1107,6 +1161,8 @@ function main() {
   const recordatorios = createRecordatorios({ db });
   const adjuntos = createAdjuntos({ archivos, vaultPath: cfg.vaultPath, python: () => laboratorio?.python?.() || null, alCambiar: () => emitir({ type: 'transcripcion' }) });
   const conversiones = createConversiones({ jarvis, archivos, disenos, emitir, alCambiar: onChange });
+  const rotacion = createRotacion({ db, jarvis, archivos, publicadorIg, instagram, dirAudios: path.join(path.dirname(cfg.dbPath), 'rotacion-audios'), dirRevision: path.join(cfg.vaultPath, '.rotacion-revision'), redactar: (o) => asistente.redactar(o), alCambiar: onChange, log: (m) => console.log(`  [Rotación] ${m}`) });
+  rotacion.iniciar();
   const motorReels = createMotorReels({ db, jarvis, archivos, publicadorIg, redactar: (o) => asistente.redactar(o), dirRevision: path.join(cfg.vaultPath, '.motor-revision'), alCambiar: onChange, log: (m) => console.log(`  [Motor de reels] ${m}`) });
   const actualizar = createActualizar({ dir: ROOT, dataDir: path.dirname(cfg.dbPath),
     ocupado: () => asistente.estado().ocupado || asistente.estado({ conversacion: 'laboratorio' }).ocupado || disenos?.listar().some((d) => d.estado === 'exportando') });
@@ -1124,7 +1180,7 @@ function main() {
   // Acceso para un asistente de fuera (Grok): otro puerto, solo con su token y unas pocas rutas (docs/API-EXTERNA.md)
   let app = null;
   const accesoExterno = createPasarela({ handler: (req, res) => app(req, res), claveLocal: claveLocal(path.dirname(cfg.dbPath)), hostInterno: `127.0.0.1:${cfg.port}`, db, log: (m) => console.log(`  [Acceso externo] ${m}`) });
-  app = createApp({ jarvis, archivos, miniaturas, estrategia, stories, acceso, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg, fotosIa, mediosUrl, automatizaciones, manychat, storiesDrive, accesoExterno, motorReels, port: cfg.port, onChange });
+  app = createApp({ jarvis, archivos, miniaturas, estrategia, stories, acceso, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg, fotosIa, mediosUrl, automatizaciones, manychat, storiesDrive, accesoExterno, motorReels, rotacion, port: cfg.port, onChange });
   const server = createServer(app);
   accesoExterno.iniciar();
   // Solo el propio dashboard puede escuchar los eventos (otra web abierta en el navegador, no)
