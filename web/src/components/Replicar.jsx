@@ -40,7 +40,7 @@ export default function Replicar({ titulo, detalle, url, inicial, competencia = 
       {estado?.ok ? (
         <div className="aviso ok replicar-ok">
           JARVIS está escribiendo {total === 1 ? 'la versión' : `las ${total} versiones`} con tu voz{competencia ? `${estado.transcrita ? ' a partir de la transcripción del reel' : ''}${estado.slides ? ` leyendo sus ${estado.slides} slides` : ''}` : ''}.
-          Tarda unos minutos: {total === 1 ? 'aparecerá' : 'aparecerán'} en <b>Contenido → Pipeline</b>, con su guion en 02-Guiones.
+          Tarda unos minutos: {total === 1 ? 'aparecerá' : 'aparecerán'} en <b>Contenido → Biblioteca</b>, con su guion en 02-Guiones.
           {conDiseno && <> {n.Carrusel && n.Story ? 'Los carruseles y las stories salen' : n.Carrusel ? (n.Carrusel === 1 ? 'El carrusel sale' : 'Los carruseles salen') : 'Las stories salen'} diseñad{!n.Carrusel ? 'as' : n.Carrusel === 1 && !n.Story ? 'o' : 'os'} con tu sistema de diseño, en la biblioteca de <b>Contenido</b>.</>}
         </div>
       ) : (

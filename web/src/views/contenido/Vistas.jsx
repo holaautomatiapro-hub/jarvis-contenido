@@ -6,7 +6,7 @@ import { celdasMes, diaCorto, diaLargo, hoyIso, mesDe, nombreMes, sumarMeses } f
 import { EditorFases } from './Fases.jsx';
 import { redDe } from '../../lib/redes.js';
 import { colorCategoria } from '../../lib/categorias.js';
-import { ChipEstado, MarcaLeadMagnet, Miniatura, useFases, ponerFases, enPipeline, enDeposito, esHueco, esIdea, faseEnPipeline, columnaDeposito, Modal, esStory, estadoDe, objetivoDe, textoTipo, tipoDe } from './comun.jsx';
+import { ChipEstado, MarcaLeadMagnet, Miniatura, useFases, esIdea, Modal, esStory, estadoDe, objetivoDe, textoTipo, tipoDe } from './comun.jsx';
 import { api } from '../../lib/api.js';
 
 const MAX_POR_DIA = 4;
@@ -281,103 +281,6 @@ function FilaDia({ p, redes, onAbrir }) {
       <div className="fila-c-txt"><b>{p.titulo}</b><small>{extra}</small></div>
       <MarcaLeadMagnet p={p} />
       <ChipEstado id={p.estado} />
-    </div>
-  );
-}
-
-// ---------- Pipeline (tablero por estados) ----------
-export function Pipeline({ piezas: todas, onAbrir, onMover: moverPieza, onNuevaIdea, onBorrar }) {
-  const ESTADOS = useFases();
-  const [sobre, setSobre] = useState(null);
-  const [editandoFases, setEditandoFases] = useState(false);
-  const [aviso, setAviso] = useState('');
-  const arrastrando = useRef(null);
-  const columna = useRef(null); // la columna que se está arrastrando (para cambiar el orden)
-  const piezas = useMemo(() => todas.filter(enPipeline), [todas]);
-  // Lo que solo está en la Biblioteca (sin contar los huecos del calendario, que se ven en el calendario)
-  const soloBiblioteca = todas.filter((p) => !enPipeline(p) && !esHueco(p)).length;
-  const colDeposito = columnaDeposito(ESTADOS);
-  const faseDe = (p) => faseEnPipeline(p, ESTADOS);
-  // Mover una pieza en el pipeline la deja en el pipeline aunque no tenga fecha; si estaba en el Depósito y la sacas de
-  // su columna, sale del Depósito
-  const onMover = (p, cambios) => moverPieza(p, { ...cambios, en_pipeline: true, ...(enDeposito(p) && cambios.estado && cambios.estado !== colDeposito ? { deposito: false } : {}) });
-  const soltar = (estado) => (e) => {
-    e.preventDefault();
-    setSobre(null);
-    if (columna.current) { reordenar(columna.current, estado); columna.current = null; return; }
-    const id = Number(e.dataTransfer.getData('text/plain') || arrastrando.current);
-    const p = piezas.find((x) => x.id === id);
-    if (p && faseDe(p) !== estado) onMover(p, { estado });
-  };
-  // Arrastrar la cabecera de una columna sobre otra la pone en su sitio (el orden se guarda para todos)
-  const reordenar = async (desde, hasta) => {
-    if (desde === hasta) return;
-    const l = [...ESTADOS];
-    const j = l.findIndex((x) => x.id === hasta);
-    const [f] = l.splice(l.findIndex((x) => x.id === desde), 1);
-    l.splice(j, 0, f); // ocupa el sitio de la columna sobre la que la sueltas
-    const antes = ESTADOS;
-    ponerFases(l);
-    try { ponerFases(await api('/api/pipeline', { method: 'PUT', body: { fases: l.map(({ id, label, color, icon, ayuda }) => ({ id, label, color, icon, ayuda })), mover: {} } })); setAviso(''); }
-    catch (e) { ponerFases(antes); setAviso(`No se pudo cambiar el orden. ${e.message}`); }
-  };
-  return (
-    <div className="panel panel-pad pipeline">
-      <div className="panel-head">
-        <span className="label">Pipeline de contenido</span>
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button className="chip" onClick={() => setEditandoFases(true)}><Icon name="layers" />Editar fases</button>
-          <button className="chip" onClick={onNuevaIdea}><Icon name="plus" />Nueva idea</button>
-        </div>
-      </div>
-      <div className="ayuda pipeline-ayuda">Aquí sale lo que estás produciendo o tiene fecha. Arrastra una columna por su título para cambiarla de sitio. Lo del Depósito sale en «{ESTADOS.find((f) => f.id === colDeposito)?.label || 'Editar'}».{soloBiblioteca > 0 && <> Hay {soloBiblioteca} {soloBiblioteca === 1 ? 'pieza' : 'piezas'} solo en la Biblioteca: salen aquí cuando les pones fecha o eliges su fase en la ficha.</>}</div>
-      {aviso && <div className="aviso error">{aviso}</div>}
-      {editandoFases && <EditorFases piezas={todas} onClose={() => setEditandoFases(false)} />}
-      <div className="kanban" style={{ gridTemplateColumns: `repeat(${ESTADOS.length}, minmax(148px, 1fr))` }}>
-        {ESTADOS.map((c, idx) => {
-          const lista = piezas.filter((p) => faseDe(p) === c.id).sort((a, b) => b.orden - a.orden || b.id - a.id);
-          const esIdea = c.id === 'idea';
-          return (
-            <div
-              key={c.id}
-              className={`columna${sobre === c.id ? ' sobre' : ''}`}
-              onDragOver={(e) => { e.preventDefault(); setSobre(c.id); }}
-              onDragLeave={() => setSobre(null)}
-              onDrop={soltar(c.id)}
-            >
-              <div className="columna-head" draggable title="Arrastra para mover la columna"
-                onDragStart={(e) => { columna.current = c.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', `fase:${c.id}`); }}
-                onDragEnd={() => { columna.current = null; }}>
-                <Icon name={c.icon} size={13} color={c.color} />
-                <span>{c.label}</span>
-                <span className="cuenta">{lista.length}</span>
-              </div>
-              <div className="columna-linea" style={{ background: c.color, boxShadow: `0 0 10px ${c.color}` }} />
-              {lista.map((p) => (
-                // Tarjetas compactas: el título y el tipo (en las ideas, también el día); sin imágenes, para que quepan más
-                <div
-                  key={p.id} className="tarjeta tarjeta-compacta" draggable tabIndex={0}
-                  onDragStart={(e) => { e.dataTransfer.setData('text/plain', String(p.id)); arrastrando.current = p.id; }}
-                  onClick={() => onAbrir(p)} onKeyDown={(e) => e.key === 'Enter' && onAbrir(p)}
-                >
-                  <div className="tarjeta-titulo">{p.titulo}</div>
-                  <div className="tarjeta-meta">
-                    {p.formato && <span className="tag" style={{ background: 'color-mix(in srgb, var(--accent) 14%, transparent)', color: 'var(--accent-texto)' }}>{textoTipo(p.formato)}</span>}
-                    {esIdea && p.fecha && <span className="mini"><Icon name="calendar" size={10} /> {p.fecha.slice(5).split('-').reverse().join('/')}</span>}
-                    {enDeposito(p) && <span className="mini" title="Está en el Depósito: ponle día para programarla"><Icon name="box" size={10} /> Depósito</span>}
-                  </div>
-                  <div className="tarjeta-acciones" onClick={(e) => e.stopPropagation()}>
-                    {esIdea && onBorrar && <button className="tarjeta-borrar" onClick={() => onBorrar([p])} aria-label="Eliminar la idea" title="Eliminar la idea"><Icon name="trash" size={11} /></button>}
-                    <button disabled={idx === 0} onClick={() => onMover(p, { estado: ESTADOS[idx - 1].id })} aria-label="Mover a la columna anterior">←</button>
-                    <button disabled={idx === ESTADOS.length - 1} onClick={() => onMover(p, { estado: ESTADOS[idx + 1].id })} aria-label="Mover a la columna siguiente">→</button>
-                  </div>
-                </div>
-              ))}
-              {!lista.length && <div className="vacio mini-vacio">Arrastra aquí</div>}
-            </div>
-          );
-        })}
-      </div>
     </div>
   );
 }
