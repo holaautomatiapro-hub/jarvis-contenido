@@ -38,7 +38,7 @@ Cómo hacerlo:
 3. Las versiones del mismo formato tienen que ser distintas entre sí (otro ángulo, otro gancho, otro ejemplo). No copies frases.
 4. Mira las fases con ver_pipeline. Guarda cada versión con crear_nota en 02-Guiones (título «<Formato>: <título>») y crea su pieza con crear_pieza: estado "guion" si existe esa fase (si no, la primera fase de trabajo), formato (Reel, Carrusel, Story o Post), nota = la ruta que devuelve crear_nota, el caption y su estrategia: gancho, cta, objetivo (atraer, nutrir o convertir) y pilar (reutiliza uno de ver_pilares si encaja).
 ${seDisena(formatos, disenar) ? `5. Diseña cada carrusel y cada story con MI sistema de diseño, de uno en uno: ver_kit_diseno; lee con leer_archivo_kit la guía y el ejemplo de la plantilla que encaje; crear_diseno (formato carrusel o story, esa plantilla y el pieza_id de su pieza); guardar_diseno con las diapositivas y el caption; corrige los avisos y mira las vistas previas con Read. Después exportar_diseno (jpg): queda en la biblioteca, unido a su pieza. Los reels y posts se quedan en su guion.
-6.` : '5.'} No publiques nada. Responde con la lista de piezas creadas, en una línea cada una${seDisena(formatos, disenar) ? ', y qué diseños quedan para revisar en Laboratorio → Diseño' : ''}.`;
+6.` : '5.'} No publiques nada. Responde con la lista de piezas creadas, en una línea cada una${seDisena(formatos, disenar) ? ', y qué diseños quedan para revisar (están en la biblioteca de Contenido)' : ''}.`;
 }
 
 // Una publicación tuya de Instagram que funcionó (fila de ig_media)

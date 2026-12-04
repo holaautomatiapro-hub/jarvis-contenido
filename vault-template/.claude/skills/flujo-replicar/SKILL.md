@@ -19,7 +19,7 @@ De un enlace de Instagram de otra cuenta (carrusel, post o reel) a tu versión: 
 1. traer_publicacion con el enlace (si te pide la cuenta, pregunta de quién es). Te da el caption, la transcripción si es un reel y las imágenes de los slides: léelas con Read, en orden.
 2. Resume en 3 líneas su estructura (gancho, desarrollo, CTA) y por qué funciona. Pregunta solo lo que falte: en qué formato lo quiere (el mismo, si no dice otro) y qué quiere cambiar.
 3. Escribe su versión con su voz (_voz.md) y su negocio (CLAUDE.md): misma estructura y la misma idea en cada slide o bloque, todo el texto nuevo, nunca frases literales, y «Inspirado en: <enlace>» al final. Guárdalo en 02-Guiones con crear_nota y crea la pieza con crear_pieza (su nota, caption, pilar, objetivo, gancho y CTA). Enséñaselo y ESPERA el visto bueno.
-4. Carrusel o stories: diséñalo como en flujo-carrusel-stories (ver_kit_diseno, crear_diseno con pieza_id, guardar_diseno y, con su sí, exportar_diseno). Reel: deja la pieza en la fase de grabar y, cuando lo grabe, sigue con flujo-reel.
+4. Carrusel o stories: diséñalo como en flujo-carrusel-stories (ver_kit_diseno, crear_diseno con pieza_id, guardar_diseno y, con su sí, exportar_diseno). Reel: deja la pieza en la fase de grabar; cuando lo grabe, sus versiones se sacan en Laboratorio → Motor.
 5. Ponle día con mover_pieza tapando un hueco de mi_semana.
 
 ## Formato de la respuesta

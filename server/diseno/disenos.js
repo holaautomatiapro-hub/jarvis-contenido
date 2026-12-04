@@ -98,7 +98,7 @@ export function createDisenos({ db, jarvis, kit, motor, archivos = null, previas
     if (!FORMATOS[formato]) throw new DisenoError('El formato debe ser carrusel o story');
     const anuncio = uso === 'anuncio';
     const validas = k.plantillas.filter((p) => (anuncio ? p.anuncio : !p.anuncio));
-    if (anuncio && !validas.length) throw new DisenoError('Tu sistema de diseño no tiene plantilla de anuncios. Importa uno que la tenga (Laboratorio → Diseño → Cambiar sistema).');
+    if (anuncio && !validas.length) throw new DisenoError('Tu sistema de diseño no tiene plantilla de anuncios. Mira docs/DISENO.md.');
     const pl = validas.find((p) => p.id === plantilla) || validas.find((p) => p.formatos.includes(formato)) || k.plantillas.find((p) => p.id === plantilla) || k.plantillas.find((p) => p.formatos.includes(formato));
     if (!pl) throw new DisenoError('Tu sistema de diseño no tiene ninguna plantilla para ese formato');
     if (!pl.formatos.includes(formato)) throw new DisenoError(`La plantilla «${pl.nombre}» no tiene formato ${FORMATOS[formato].nombre.toLowerCase()}`);

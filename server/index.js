@@ -367,7 +367,6 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
   app.get('/api/config', (_req, res) => res.json({ vault: jarvis.vault.nombre, vaultPath: jarvis.vault.base }));
 
   // Tareas
-  // Laboratorio: clips de testimonios y edición de reels con el plugin «testimonios»
   // Motor de reels (Laboratorio → Motor): una grabación → muchas versiones → la cola de reels de prueba
   if (motorReels) {
     app.get('/api/motor', h(() => motorReels.estado()));
@@ -386,10 +385,9 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
   }
 
   if (laboratorio) {
-    app.get('/api/laboratorio', h(() => ({ ...laboratorio.estado(), ...laboratorio.resultados(), trabajando: Boolean(asistente?.estado({ conversacion: 'laboratorio' }).ocupadoAqui) })));
-    app.get('/api/laboratorio/requisitos', h(() => laboratorio.requisitos()));
-    app.post('/api/laboratorio/plugin', express.raw({ type: () => true, limit: '200mb' }), h((req) => laboratorio.importarPlugin(req.body), true));
-    app.post('/api/laboratorio/subir', h((req) => laboratorio.subir(req, { tipo: String(req.query.tipo || ''), nombre: String(req.query.nombre || ''), cliente: String(req.query.cliente || '') }), true));
+    // Lo que queda del Laboratorio (aparte del Motor): lead magnets, encargos de imágenes y las fotos de Fotos IA
+    app.get('/api/laboratorio', h(() => ({ ...laboratorio.estado(), trabajando: Boolean(asistente?.estado({ conversacion: 'laboratorio' }).ocupadoAqui) })));
+    app.post('/api/laboratorio/subir', h((req) => laboratorio.subir(req, { tipo: String(req.query.tipo || ''), nombre: String(req.query.nombre || '') }), true));
     app.get('/api/laboratorio/archivo', (req, res) => {
       let a;
       try { a = laboratorio.archivo(String(req.query.ruta || '')); } catch (e) { return res.status(404).json({ error: e.message }); }
@@ -397,16 +395,7 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
       const aislada = /^text\/html/.test(a.mime) ? { 'Content-Security-Policy': 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals' } : {};
       res.type(a.mime).sendFile(a.abs, { dotfiles: 'allow', headers: { 'Cache-Control': 'private, no-cache', ...aislada } });
     });
-    // La miniatura de un clip, un testimonio o una foto del Laboratorio (para las listas)
-    const minisLab = createMiniaturas({ dir: path.join(laboratorio.dir, '.miniaturas'), resolver: (r) => laboratorio.archivo(r).abs });
-    app.get('/api/laboratorio/miniatura', async (req, res) => {
-      const f = await minisLab.ruta(String(req.query.ruta || '')).catch(() => null);
-      if (!f) return res.status(404).end();
-      res.sendFile(f, { dotfiles: 'allow', headers: { 'Cache-Control': 'private, max-age=31536000, immutable' } }, (e) => { if (e && !res.headersSent) res.status(404).end(); });
-    });
-    app.get('/api/laboratorio/texto', h((req) => laboratorio.texto(String(req.query.ruta || ''))));
     app.delete('/api/laboratorio/archivo', h((req) => laboratorio.borrar(String(req.query.ruta || '')), true));
-    app.post('/api/laboratorio/biblioteca', h((req) => laboratorio.aBiblioteca(req.body || {}), true));
     app.post('/api/laboratorio/empezar', h((req) => {
       if (!asistente) throw Object.assign(new Error('JARVIS (Claude Code) no está disponible'), { publico: true });
       if (['imagen', 'cara', 'buscar-cara'].includes(req.body?.tipo)) {
@@ -419,7 +408,7 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
         const { slug, prompt } = laboratorio.leadmagnets.nuevo(req.body?.datos || {});
         return Promise.resolve(asistente.preguntar({ conversacion: 'laboratorio', texto: prompt })).then((r) => ({ ...(r && typeof r === 'object' ? r : {}), slug }));
       }
-      return asistente.preguntar({ conversacion: 'laboratorio', texto: laboratorio.prompt(req.body?.tipo, req.body?.datos || {}) });
+      throw Object.assign(new Error('Trabajo no válido: el Laboratorio hace imágenes y lead magnets'), { publico: true });
     }));
     // Imágenes y vídeo con Higgsfield (conector de la cuenta)
     app.get('/api/laboratorio/imagenes', h((req) => laboratorio.imagenes.estado({ fresco: req.query.fresco === '1' })));
@@ -1065,7 +1054,7 @@ function main() {
   // Cuando JARVIS termina, el resto del dashboard se refresca (puede haber guardado ideas, tareas…)
   let disenos = null;
   let stories = null;
-  const laboratorio = createLaboratorio({ dir: carpetaPorDefecto(), archivos, jarvis, vaultPath: cfg.vaultPath, log: (m) => console.log(`  [Laboratorio] ${m}`) });
+  const laboratorio = createLaboratorio({ dir: carpetaPorDefecto(), jarvis, vaultPath: cfg.vaultPath, log: (m) => console.log(`  [Laboratorio] ${m}`) });
   try { laboratorio.iniciar(); } catch (e) { console.warn(`  [Laboratorio] ${e.message}`); }
   // Lo aprendido de la persona va en las instrucciones de cada mensaje de las conversaciones que crean contenido
   const preferencias = createPreferencias({ db });

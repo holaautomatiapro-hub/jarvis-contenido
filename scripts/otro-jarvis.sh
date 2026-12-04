@@ -53,7 +53,7 @@ como "cd '$DIR' && npm ci --no-audit --no-fund --loglevel=error && npm run build
 como "cd '$DIR' && node --disable-warning=ExperimentalWarning -e \"import('./server/env-archivo.js').then(m=>m.guardarEnv({JARVIS_NOMBRE:'$TITULO',JARVIS_SECUNDARIO:'1'}))\""
 ok "dependencias, interfaz, vault en $CASA/JARVIS-Vault y base de datos"
 como "cd '$DIR' && npx --yes playwright-core install chromium >/dev/null 2>&1" && ok "Chromium (Diseño)" || aviso "No se ha podido preparar Chromium para Diseño (repite este comando más tarde)"
-if como "bash '$DIR/scripts/preparar-laboratorio.sh' >/dev/null 2>&1"; then ok "Laboratorio (testimonios y reels)"
+if como "bash '$DIR/scripts/preparar-laboratorio.sh' >/dev/null 2>&1"; then ok "Python y transcripción"
 else aviso "No se ha podido preparar el Laboratorio. Repite:  sudo -u $CUENTA -H bash $DIR/scripts/preparar-laboratorio.sh"; fi
 
 if [ "$MODO" != "--solo-actualizar" ]; then

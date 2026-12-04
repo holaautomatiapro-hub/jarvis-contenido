@@ -118,7 +118,7 @@ describe('fotos con IA (Kie AI)', () => {
     assert.equal(kie.llamadas.find((l) => l.url.endsWith('/createTask')).body.input.image_input, undefined);
     const t2 = await esperar(fotos, fotos.generar({ descripcion: 'Jose on stage, smiling', conmigo: true }).id);
     assert.equal(t2.estado, 'error');
-    assert.match(t2.error, /Laboratorio → Imágenes → Mi cara/);
+    assert.match(t2.error, /imagenes\/_mi-cara/);
   });
 
   test('límites, errores de Kie y la clave nunca sale', async () => {

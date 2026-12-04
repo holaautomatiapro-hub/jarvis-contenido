@@ -80,7 +80,7 @@ function Fila({ lm, recargar, onChat, setAviso }) {
         <b>{lm.titulo}</b>
         {lm.url ? (
           <span className="lmb-url"><a href={lm.url} target="_blank" rel="noreferrer">{lm.url}</a><BotonCopiar texto={lm.url} className="link-btn" /></span>
-        ) : <span className="ayuda">{lm.listo ? 'Sin publicar (publícalo desde Laboratorio → Lead magnets)' : 'JARVIS lo está haciendo…'}</span>}
+        ) : <span className="ayuda">{lm.listo ? 'Sin publicar' : 'JARVIS lo está haciendo…'}</span>}
       </div>
       <div className="lmb-acciones">
         <button type="button" className="btn btn-sec" onClick={() => onChat(lm)} title="Pedirle cambios a JARVIS en un chat"><Icon name="sparkle" size={14} />Editar con JARVIS</button>
@@ -116,7 +116,7 @@ export function LeadMagnetsBiblioteca() {
       <div className="panel-head">
         <div>
           <span className="label">Lead magnets</span>
-          <div className="ayuda" style={{ marginTop: 3 }}>Todos los tuyos, con su enlace. Los nuevos se crean en Laboratorio → Lead magnets.</div>
+          <div className="ayuda" style={{ marginTop: 3 }}>Todos los tuyos, con su enlace. Los nuevos se crean desde una pieza (Generar → Lead magnet) o pidiéndoselo a JARVIS.</div>
         </div>
         {!anadiendo && <button type="button" className="btn btn-sec" onClick={() => setAnadiendo(true)}><Icon name="plus" size={14} />Añadir uno que ya tengo</button>}
       </div>
