@@ -3,8 +3,8 @@ import Icon from '../components/Icon.jsx';
 import { api, useRecurso } from '../lib/api.js';
 import { hoyIso } from '../lib/fechas.js';
 import { useIr } from '../lib/ir.js';
-import { useFases, enPipeline, esIdea, faseEnPipeline } from './contenido/comun.jsx';
-import { BancoIdeas, Calendario, Pipeline } from './contenido/Vistas.jsx';
+import { esIdea } from './contenido/comun.jsx';
+import { BancoIdeas, Calendario } from './contenido/Vistas.jsx';
 import { Biblioteca } from './contenido/Biblioteca.jsx';
 import { EditorContenido, ProgramarContenido, Visor } from './contenido/Editor.jsx';
 import { FichaReferencia, esReferencia } from './contenido/FichaReferencia.jsx';
@@ -16,13 +16,11 @@ const VISTAS = [
   { id: 'biblioteca', label: 'Biblioteca', icon: 'book' },
   { id: 'deposito', label: 'Depósito', icon: 'box' },
   { id: 'ideas', label: 'Ideas', icon: 'bulb' },
-  { id: 'pipeline', label: 'Pipeline', icon: 'skills' },
 ];
 const vistaGuardada = () => { try { const v = localStorage.getItem('contenido_vista'); return VISTAS.some((x) => x.id === v) ? v : 'calendario'; } catch { return 'calendario'; } };
 
-// Todo el contenido en un sitio: guárdalo en la biblioteca, ponle día en el calendario y muévelo por el pipeline.
+// Todo el contenido en un sitio: guárdalo en la biblioteca y ponle día en el calendario.
 export default function Contenido({ onCaptura }) {
-  const ESTADOS = useFases();
   const [data, recargar, errorCarga, setData] = useRecurso('/api/contenido', null);
   const [vista, setVistaEstado] = useState(vistaGuardada);
   const [dia, setDia] = useState(hoyIso);
@@ -62,7 +60,6 @@ export default function Contenido({ onCaptura }) {
     try { const copia = await api(`/api/piezas/${p.id}/duplicar`, { method: 'POST' }); setProgramando({ p: copia }); recargar(); }
     catch (e) { setAviso(`No se pudo copiar la pieza. ${e.message}`); }
   }, [recargar]);
-  const cuenta = (e) => piezas.filter((p) => enPipeline(p) && faseEnPipeline(p, ESTADOS) === e).length;
 
   // Cambio optimista (estado o fecha): se ve al momento y, si falla, se deshace
   const mover = useCallback(async (p, cambios) => {
@@ -91,7 +88,7 @@ export default function Contenido({ onCaptura }) {
         <div>
           <div className="label">Contenido</div>
           <h1 className="vista-titulo">Todo tu contenido en un sitio</h1>
-          <p className="ayuda">Guárdalo en la biblioteca, ponle día en el calendario y muévelo por el pipeline. JARVIS lo prepara; tú publicas.</p>
+          <p className="ayuda">Guárdalo en la biblioteca y ponle día en el calendario. JARVIS lo publica solo.</p>
         </div>
         <div className="cabecera-acciones">
           <button className="btn btn-sec" onClick={actualizar}><span className={girando ? 'girar' : ''}><Icon name="refresh" size={14} /></span><span className="hide-sm">Actualizar</span></button>
@@ -105,24 +102,6 @@ export default function Contenido({ onCaptura }) {
       {data?.instagram?.caducada && <div className="aviso error ig-aviso"><Icon name="instagram" size={14} /><span>Meta ha cortado la conexión con Instagram: no se publicará nada hasta que la vuelvas a conectar.</span><a className="link-btn" href="#instagram">Volver a conectar</a></div>}
       {fallidas.map((p) => <div key={`e${p.id}`} className="aviso error ig-aviso"><Icon name="instagram" size={14} /><span>No se pudo publicar «{p.titulo}»: {p.ig_error}</span><button className="link-btn" onClick={() => setEditando(p)}>Abrir</button></div>)}
       {recientes.map((p) => <div key={`r${p.id}`} className="aviso ok ig-aviso"><Icon name="instagram" size={14} /><span>Publicado en Instagram: «{p.titulo}»</span>{p.ig_permalink && <a className="link-btn" href={p.ig_permalink} target="_blank" rel="noreferrer">Verlo ↗</a>}</div>)}
-
-      <div className="estados-kpis">
-        {ESTADOS.map((e) => {
-          return (
-            <button
-              key={e.id}
-              className="estado-kpi"
-              style={{ '--c': e.color }}
-              onClick={() => setVista('pipeline')}
-              title="Ver en el pipeline"
-            >
-              <div className="estado-kpi-top"><span className="kpi-icon peque" style={{ background: `color-mix(in srgb, ${e.color} 16%, transparent)` }}><Icon name={e.icon} size={14} color={e.color} /></span>{e.label}</div>
-              <b>{data ? cuenta(e.id) : '—'}</b>
-              <small>{e.ayuda}</small>
-            </button>
-          );
-        })}
-      </div>
 
       <div className="contenido-barra">
         <div className="seg">
@@ -139,7 +118,6 @@ export default function Contenido({ onCaptura }) {
       {vista === 'biblioteca' && <LeadMagnetsBiblioteca />}
       {vista === 'deposito' && <Biblioteca deposito piezas={deposito} carpetas={carpetas} onAbrir={setEditando} onProgramar={(p) => setProgramando({ p })} onNuevo={() => setEditando({ fecha: '', estado: 'listo', deposito: true, archivos: [] })} recargar={recargar} />}
       {vista === 'ideas' && <BancoIdeas piezas={piezas} onAbrir={setEditando} onMover={mover} onNuevaIdea={() => onCaptura('idea')} onBorrar={borrar} />}
-      {vista === 'pipeline' && <Pipeline piezas={piezas} onAbrir={setEditando} onMover={mover} onNuevaIdea={() => onCaptura('idea')} onBorrar={borrar} />}
 
       {editando && esReferencia(editando) && !editando.comoPieza && <FichaReferencia key={`ref-${editando.id}`} pieza={editando} onClose={() => { setEditando(null); recargar(); }} onGuardado={recargar} onEditar={() => setEditando({ ...editando, comoPieza: true })} />}
       {editando && (!esReferencia(editando) || editando.comoPieza) && <EditorContenido key={editando.id || `nuevo-${editando.padre_id || ''}`} pieza={editando} carpetas={carpetas} ig={data?.instagram} piezas={piezas} pilares={data?.pilares || []} onAbrir={setEditando} onDerivada={setEditando} onClose={() => setEditando(null)} onGuardado={recargar} onVisor={abrirVisor} onRepublicar={republicar} />}
