@@ -39,7 +39,7 @@ import { createReferencias } from './referencias.js';
 import { createMiniaturas } from './miniaturas.js';
 import { createFotogramas } from './fotograma.js';
 import { createStoriesDrive } from './stories-drive.js';
-import { createMotor as createMotorReels } from './motor-reels.js';
+import { createMotor as createMotorReels, rutaFuente } from './motor-reels.js';
 import { createRotacion } from './rotacion.js';
 import { createAcceso, claveLocal } from './acceso.js';
 import { createPasarela } from './pasarela.js';
@@ -393,6 +393,7 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
   }
 
   if (motorReels) {
+    app.get('/api/motor/fuentes/:id', (req, res) => { res.set('Cache-Control', 'public, max-age=604800'); res.sendFile(rutaFuente(req.params.id)); });
     app.get('/api/motor', h(() => motorReels.estado()));
     app.post('/api/motor/proyectos', h((req) => motorReels.crear(req.body || {}), true));
     app.patch('/api/motor/proyectos/:id', h((req) => motorReels.actualizar(req.params.id, req.body || {}), true));

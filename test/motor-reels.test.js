@@ -10,6 +10,7 @@ import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
 import { frases, montarCuerpos, tramos, planCola, argsRender, createMotor, limpiarTramo, validarClips, lineasTitulo, leerCaptions, createTitulador, TITULO, validarApertura, promptVariantes, validarInicio, riesgoMeta, trozosSubtitulos, listaSubtitulos } from '../server/motor-reels.js';
+import { ALTO_TITULO, cuadrosSubtitulos, estiloSubs, estiloTitulo, marcadoSubtitulo } from '../web/src/lib/estiloReel.js';
 
 // Un guion de 6 frases (la última, la llamada a la acción), con el tiempo de cada palabra
 const PALABRAS = [
@@ -114,13 +115,34 @@ describe('Motor de reels', () => {
       const corto = await tit.dibujar({ texto: 'Deja de hacer esto', salida: path.join(dir, 't1.png') });
       assert.equal(corto.lineas, 1);
       assert.equal(corto.fs, TITULO.fs, 'el tamaño no crece con los títulos cortos');
-      const largo = await tit.dibujar({ texto: 'Esto es un título larguísimo\ncon dos líneas muy muy muy largas de verdad que no caben', y: 500, salida: path.join(dir, 't2.png') });
-      assert.ok(largo.y + largo.h <= 1920 * TITULO.limite + 1, 'si baja demasiado, se encoge');
+      const largo = await tit.dibujar({ texto: 'Esto es un título larguísimo\ncon dos líneas muy muy muy largas de verdad que no caben ni de broma en el hueco que tiene el título encima del vídeo, ni aunque se parta en cuatro', y: 500, salida: path.join(dir, 't2.png') });
+      assert.ok(largo.y + largo.h <= 500 + ALTO_TITULO + 1, 'si no cabe en su alto, se encoge');
       assert.ok(largo.fs < TITULO.fs);
       // Los subtítulos: una imagen por frase y una vacía
       const { vacia, imagenes } = await tit.subtitulos({ trozos: [{ ini: 0, fin: 1, texto: 'Hoy te cuento' }, { ini: 1, fin: 2, texto: 'algo que funciona' }], dir });
       assert.ok(existsSync(vacia) && imagenes.length === 2 && imagenes.every((f) => existsSync(f)));
+      // Con tu estilo: otra letra, sin caja, abajo y más grande
+      const abajo = await tit.dibujar({ texto: 'Deja de hacer esto', estilo: { fuente: 'anton', caja: false, color: '#ffffff', y: 1300, tamano: 90 }, salida: path.join(dir, 't3.png') });
+      assert.ok(Math.abs(abajo.y - 1300) <= 40 && abajo.fs === 90, `donde lo pones y al tamaño que eliges (${abajo.y}, ${abajo.fs})`);
+      const k = await tit.subtitulos({ cuadros: cuadrosSubtitulos([{ ini: 0, fin: 1, texto: 'Hoy te cuento', pals: [{ t: 'Hoy', ini: 0, fin: 0.3 }, { t: 'te', ini: 0.3, fin: 0.5 }, { t: 'cuento', ini: 0.5, fin: 0.9 }] }], 'karaoke'), estilo: { fuente: 'montserrat', resalte: '#ff0000' }, dir });
+      assert.equal(k.imagenes.length, 3, 'karaoke: una imagen por palabra');
     } finally { await tit.cerrar(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test('estilos del título y los subtítulos: se validan y los subtítulos se animan', () => {
+    const e = estiloTitulo({ fuente: 'nada', color: 'rojo', x: 5000, y: -3, tamano: 70, caja: false });
+    assert.deepEqual(e, { fuente: 'instrument', color: '#000000', fondo: '#ffffff', caja: false, x: 920, y: 40, tamano: 70 });
+    assert.equal(estiloSubs({ animacion: 'karaoke', y: 100 }).y, 200);
+    const tr = [{ ini: 1, fin: 2, texto: 'Hoy te cuento', pals: [{ t: 'Hoy', ini: 1, fin: 1.3 }, { t: 'te', ini: 1.3, fin: 1.5 }, { t: 'cuento', ini: 1.5, fin: 1.9 }] }];
+    assert.equal(cuadrosSubtitulos(tr, 'fija').length, 1);
+    const kar = cuadrosSubtitulos(tr, 'karaoke');
+    assert.deepEqual(kar.map((x) => [x.activa, x.ini, x.fin]), [[0, 1, 1.3], [1, 1.3, 1.5], [2, 1.5, 2]]);
+    assert.deepEqual(cuadrosSubtitulos(tr, 'palabra').map((x) => x.visibles), [1, 2, 3]);
+    const pop = cuadrosSubtitulos(tr, 'pop');
+    assert.ok(pop.length === 5 && pop[0].escala < 1 && pop[4].escala === 1 && pop[4].fin === 2);
+    assert.match(marcadoSubtitulo(kar[1]), /<span class="">Hoy<\/span> <span class="on">te<\/span>/);
+    assert.match(marcadoSubtitulo(cuadrosSubtitulos(tr, 'palabra')[0]), /class="no">te/);
+    assert.ok(trozosSubtitulos([[0, 0.4, 'Hola,'], [0.4, 0.8, 'qué'], [0.8, 1, 'tal,']], [{ trozos: null, duracion: 2 }]).at(-1).pals.at(-1).t === 'tal', 'sin la coma del final');
   });
 
   test('subtítulos: frases cortas al tiempo del vídeo montado, y ffmpeg los pone encima', { timeout: 120_000 }, async () => {
@@ -243,7 +265,7 @@ describe('Motor de reels', () => {
       const arriba = await archivos.guardar(createReadStream(hacer('pantalla.mp4', ['-f', 'lavfi', '-i', 'smptebars=size=1280x720:rate=30:duration=2', '-c:v', 'libx264', '-preset', 'ultrafast'])), { nombre: 'pantalla.mp4', mime: 'video/mp4' });
       // El título, sin navegador: una imagen transparente con un bloque blanco
       const dibujados = [];
-      const titulador = { dibujar: async ({ texto, y, salida }) => { dibujados.push([texto, y]); assert.equal(spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:s=900x200', '-vf', 'format=rgba,pad=1080:1920:90:270:color=black@0', '-frames:v', '1', salida]).status, 0); return { fs: 100, x: 90, y, w: 900, h: 200, texto: 821 }; }, cerrar: async () => {} };
+      const titulador = { dibujar: async ({ texto, estilo, salida }) => { const y = estilo.y; dibujados.push([texto, y]); assert.equal(spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:s=900x200', '-vf', 'format=rgba,pad=1080:1920:90:270:color=black@0', '-frames:v', '1', salida]).status, 0); return { fs: 100, x: 90, y, w: 900, h: 200, texto: 821 }; }, cerrar: async () => {} };
       const pedidos = [];
       const redactar = async ({ prompt }) => {
         pedidos.push(prompt);
@@ -262,7 +284,7 @@ describe('Motor de reels', () => {
       const esperar = async (fn) => { for (let i = 0; i < 1200 && !fn(); i++) await new Promise((ok) => setTimeout(ok, 100)); assert.ok(fn(), 'se ha quedado a medias'); };
       motor.ponerFirma({ quien: 'Jose', cierre: 'Soy Jose.\nComenta PALABRA 👇' });
       const p = motor.crear({ nombre: 'Vídeo largo', modo: 'cortes' });
-      motor.actualizar(p.id, { bruto, encuadre: 'doble', arriba, titulo_y: 300 });
+      motor.actualizar(p.id, { bruto, encuadre: 'doble', arriba, titulo_y: 300, entero: false });
       motor.transcribir(p.id);
       await esperar(() => motor.proyecto(p.id).estado === 'listo');
       assert.equal(motor.proyecto(p.id).palabras, PALABRAS.length, 'guarda el tiempo de cada palabra (solo viaja cuántas)');
@@ -338,9 +360,10 @@ describe('Motor de reels', () => {
       const bruto = await archivos.guardar(createReadStream(r), { nombre: 'v.mp4', mime: 'video/mp4' });
       const subtitulados = [];
       const titulador = {
-        dibujar: async ({ y, salida }) => { spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:s=900x200', '-vf', 'format=rgba,pad=1080:1920:90:270:color=black@0', '-frames:v', '1', salida]); return { fs: 100, x: 90, y, w: 900, h: 200, texto: 821 }; },
-        subtitulos: async ({ trozos, dir: d }) => {
+        dibujar: async ({ estilo, salida }) => { const y = estilo.y; spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:s=900x200', '-vf', 'format=rgba,pad=1080:1920:90:270:color=black@0', '-frames:v', '1', salida]); return { fs: 100, x: 90, y, w: 900, h: 200, texto: 821 }; },
+        subtitulos: async ({ cuadros: trozos, estilo, dir: d }) => {
           subtitulados.push(trozos);
+          assert.equal(estilo.animacion, 'karaoke');
           const png = (f, c) => { spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=${c}:s=1080x1920`, '-vf', 'format=rgba', '-frames:v', '1', f]); return f; };
           return { vacia: png(path.join(d, 'vacia.png'), 'black@0'), imagenes: trozos.map((_, i) => png(path.join(d, `s${i}.png`), 'white@0.5')) };
         },
@@ -360,7 +383,9 @@ describe('Motor de reels', () => {
       const esperar = async (fn) => { for (let i = 0; i < 900 && !fn(); i++) await new Promise((ok) => setTimeout(ok, 100)); assert.ok(fn(), 'se ha quedado a medias'); };
       motor.ponerFirma({ quien: 'Jose', cierre: 'Comenta PALABRA 👇' });
       const p = motor.crear({ nombre: 'Entero', modo: 'cortes' });
-      motor.actualizar(p.id, { bruto, entero: true, variantes: 3, subtitulos: true });
+      motor.actualizar(p.id, { bruto, entero: true, variantes: 3, subtitulos: true, subEstilo: { animacion: 'karaoke', color: '#ffff00' } });
+      assert.equal(motor.proyecto(p.id).sub_estilo.color, '#ffff00');
+      assert.equal(motor.crear({ nombre: 'Otra', modo: 'cortes' }).sub_estilo.animacion, 'karaoke', 'las grabaciones nuevas empiezan con el último estilo');
       motor.transcribir(p.id);
       // En cuanto está transcrito, JARVIS propone los títulos solo
       await esperar(() => motor.proyecto(p.id).clips.length && !motor.proyecto(p.id).trabajando);
@@ -388,7 +413,7 @@ describe('Motor de reels', () => {
       const vs = motor.proyecto(p.id).versiones;
       assert.deepEqual(vs.map((v) => [v.nombre, v.estado]), [['V01-T1', 'lista'], ['V01-T2', 'lista'], ['V01-T3', 'lista']], vs.map((v) => v.error).join(' | '));
       for (const v of vs) assert.ok(Math.abs(v.revision.duracion - 10) < 0.2, `el vídeo entero, sin cortar (${v.revision.duracion} s)`);
-      assert.ok(subtitulados.length === 3 && subtitulados[0].some((x) => x.texto), 'con subtítulos');
+      assert.ok(subtitulados.length === 3 && subtitulados[0].some((x) => x.palabras?.length && x.activa >= 0), 'con subtítulos (karaoke: una imagen por palabra)');
       assert.equal(motor.proyecto(p.id).nuevas, 0);
       // Pedir más títulos: se añaden detrás y los de antes (y sus vídeos) no cambian
       motor.sacarClips(p.id);
@@ -459,7 +484,7 @@ describe('Motor de reels', () => {
       const r = path.join(dir, 'v.mp4');
       spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=360x640:rate=30:duration=16', '-f', 'lavfi', '-i', 'sine=duration=16', '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', r]);
       const bruto = await archivos.guardar(createReadStream(r), { nombre: 'v.mp4', mime: 'video/mp4' });
-      const titulador = { dibujar: async ({ y, salida }) => { spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:s=900x200', '-vf', 'format=rgba,pad=1080:1920:90:270:color=black@0', '-frames:v', '1', salida]); return { fs: 100, x: 90, y, w: 900, h: 200, texto: 821 }; }, cerrar: async () => {} };
+      const titulador = { dibujar: async ({ estilo, salida }) => { const y = estilo.y; spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:s=900x200', '-vf', 'format=rgba,pad=1080:1920:90:270:color=black@0', '-frames:v', '1', salida]); return { fs: 100, x: 90, y, w: 900, h: 200, texto: 821 }; }, cerrar: async () => {} };
       const redactar = async ({ prompt }) => {
         if (/herramienta Read/.test(prompt)) return '{"tapa": false, "motivo": "ok"}';
         return JSON.stringify({ idea: 'x', empieza_en: 3, cita: [3, 8], variantes: [

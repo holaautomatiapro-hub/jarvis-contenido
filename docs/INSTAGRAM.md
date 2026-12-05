@@ -277,33 +277,37 @@ Graba una vez y publica todo el mes: de una grabación salen muchos reels de pru
 4. **El texto del pie:** el mismo para todos o, si lo marcas, JARVIS escribe uno distinto para cada versión (con la misma
    llamada a la acción).
 
-**Cortes de un mismo vídeo** (solo tienes un vídeo largo hablando a cámara):
-1. Se transcribe con el tiempo de cada palabra.
-2. **Sacar los clips con JARVIS:** todos los que dé el vídeo, «corte» (un tramo seguido) o «combo» (varios tramos del
-   mismo vídeo), que se entiendan solos. Cada tramo se limpia por dentro: silencios, muletillas («eh», «em») y palabras
-   repetidas. Nunca mezcla vídeos distintos.
-3. **Tres títulos por clip** (T1, T2, T3), disruptivos, editables en la tabla. El vídeo es idéntico; solo cambia el título:
-   como los textos de Instagram: Instrument Serif en negro, a 64 px (sobre 1080), con una caja blanca redondeada por línea,
-   que empieza a 290 px (se puede cambiar). Lo largo se parte en líneas equilibradas (como mucho el 86 % del ancho). Nunca
-   baja del 31 % del alto; si no cabe, se encoge.
-   **Subtítulos (opcionales):** lo que se dice, en frases cortas (hasta 4 palabras o 22 letras, se corta en las pausas y
-   en los signos), en blanco con borde negro en la parte de abajo, al tiempo exacto del vídeo montado (también con el
-   gancho delante o con tramos quitados). Se dibujan con el navegador y ffmpeg los pone encima.
-4. **Caption** (la misma para las 3 versiones de un clip): el gancho con un dato del vídeo, una cita literal entre « » (se
-   saca de las palabras del vídeo, nunca inventada) y tu cierre, que se escribe una vez en «Cierre del caption». Si el
-   gancho trae un número que no se dice en el vídeo, se avisa.
-5. **Archivos** `V01-C03-T2.mp4` (1080×1920, 30 fps, H.264 alta calidad, AAC, con un fundido de audio muy corto en cada
-   empalme). La tabla de cada vídeo dice clip, tramos, duración, idea y los 3 títulos.
-6. **Revisión** de cada archivo: que se abre, que es 1080×1920 y que dura lo que debe. Además JARVIS mira 3 fotogramas
-   de cada clip y avisa si el título tapa los ojos o la boca («Tapa la cara»): cambia la altura del título y vuelve a
-   montarlo, o descártalo.
+**Un vídeo, muchos títulos** (solo tienes un vídeo hablando a cámara). El vídeo sale entero, tal cual, y cambia el título
+de cada versión. La página tiene cuatro partes:
 
-**El vídeo entero, sin cortar** (dentro de «Cortes de un mismo vídeo»): el vídeo sale tal cual, sin cortes ni limpieza. En
-cuanto se transcribe, JARVIS propone solo 10 títulos distintos (de 2 a 10, «Títulos que propone»), cada uno con su gancho
-del caption. En la tabla los editas, **añades los tuyos a mano** («Añadir título», también antes de que JARVIS proponga
-nada) y **marcas con cuáles quieres vídeo**: «Montar» saca un vídeo por título marcado. «Proponer 10 más» añade títulos
-nuevos detrás sin tocar los de antes ni sus vídeos. La cita literal y tu cierre son los mismos en todos y los archivos se
-llaman `V01-T1.mp4`, `V01-T2.mp4`…
+1. **El vídeo:** lo subes y se transcribe con el tiempo de cada palabra. Eliges el tipo de edición (talking head, doble
+   pantalla u horizontal).
+2. **Los títulos:** en cuanto se transcribe, JARVIS propone 10 títulos distintos (de 2 a 10, «Títulos que propone»). Los
+   editas, **añades los tuyos** («Añadir título»), quitas los que no te gustan (papelera) y **marcas con cuáles quieres
+   vídeo**: «Montar» saca uno por título marcado. «Proponer 10 más» añade títulos detrás sin tocar los de antes.
+   **El estilo:** tipografía (10 libres: Instrument Serif, Inter, Montserrat, Poppins, Archivo Black, Anton, Bebas Neue,
+   Oswald, Playfair Display y DM Serif Display), color de la letra, caja detrás (sí o no, y de qué color) y tamaño. De
+   serie, como los textos de Instagram: Instrument Serif en negro sobre una caja blanca por línea, a 64 px, a 290 px de
+   arriba («Como Instagram» lo deja así). **Arrastra el título** en la vista previa para moverlo (o «Centrar», «Arriba»,
+   «Abajo»). Cada título tiene su propia vista previa sobre un fotograma de tu vídeo. El bloque nunca pasa de 305 px de
+   alto: si no cabe, se encoge.
+3. **Los subtítulos (opcionales):** lo que dices, en frases cortas (hasta 4 palabras o 22 letras, se corta en las pausas
+   y en los signos), al tiempo exacto del vídeo montado. Eliges tipografía, color de letra y de borde, MAYÚSCULAS, tamaño,
+   altura (arrástralos arriba o abajo o usa «Arriba», «Centro», «Abajo», «Muy abajo») y el **movimiento**: fijos, con
+   rebote al entrar, karaoke (la palabra que dices se ilumina en tu color) o palabra a palabra. «Ver 10 segundos»
+   reproduce el principio de tu vídeo con los subtítulos y el título encima.
+4. **El caption** de cada versión: su gancho (la primera frase, editable), una cita literal del vídeo entre « » (nunca
+   inventada) y tu cierre, que escribes una vez.
+
+Las vistas previas son las mismas páginas con las que el servidor dibuja los textos del vídeo (con el navegador; ffmpeg
+los pone encima), así que el vídeo sale como lo ves. El estilo se guarda en cada grabación y las nuevas empiezan con el
+último que usaste. Archivos `V01-T1.mp4`, `V01-T2.mp4`… (1080×1920, 30 fps, H.264 alta calidad, AAC).
+
+**Revisión** de cada archivo: que se abre, que es 1080×1920, que dura lo que debe y que el título cabe donde lo pusiste.
+Además JARVIS mira 3 fotogramas y avisa si el título tapa los ojos o la boca («Tapa la cara»): muévelo y vuelve a
+montarlo, o descártalo.
+
+(Las grabaciones antiguas de «clips cortados del vídeo» se pueden pasar al vídeo entero con un botón.)
 
 Con **«Gancho del propio vídeo en cada versión»**, cada versión empieza con un fragmento del propio vídeo que hace de
 gancho, y se quita el arranque original («Hola, soy…»): después del gancho, el vídeo sigue en la primera frase que hace

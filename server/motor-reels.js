@@ -7,6 +7,7 @@ import { rutaFfmpeg, lanzarNavegador } from './diseno/motor.js';
 import { transcribir as sttTranscribir, sttConfigurado } from './stt.js';
 import { ajustes, rows } from './db.js';
 import { enMadrid } from './stories-drive.js';
+import { ALTO_TITULO, ANIMACIONES, FUENTES, SUBTITULOS, TITULO, cuadrosSubtitulos, estiloSubs, estiloTitulo, fuenteDe, htmlSubtitulo, htmlTitulo, limpiarTitulo, srcDatos, trozosSubtitulos } from '../web/src/lib/estiloReel.js';
 
 // Motor de reels (Laboratorio → Motor): grabas UNA vez y salen muchas versiones distintas para publicarlas como reels
 // de prueba, poco a poco, todo el mes. Dos modos:
@@ -406,8 +407,9 @@ export function leerCaptions(respuesta, n) {
 
 // ---------- El título: una imagen 1080×1920 transparente con el bloque blanco ----------
 
-const FUENTE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'fuentes', 'InstrumentSerif-Regular.ttf');
-export const TITULO = { y: 290, fs: 64, ancho: 0.86, limite: 0.31 }; // el bloque no baja del 31 % del alto (595 px): por encima de los ojos
+const DIR_FUENTES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'fuentes');
+export const rutaFuente = (id) => path.join(DIR_FUENTES, fuenteDe(id).archivo);
+export { TITULO, SUBTITULOS, trozosSubtitulos };
 
 const ATADAS = new Set(['el', 'la', 'los', 'las', 'lo', 'un', 'una', 'de', 'del', 'al', 'a', 'en', 'y', 'o', 'que', 'por', 'con', 'para', 'sin', 'tu', 'tus', 'mi', 'mis', 'su', 'sus', 'se', 'te', 'me', 'no', 'es']);
 // Una o dos líneas: las que vengan con \n o, si es largo, partido por el espacio más equilibrado
@@ -427,76 +429,7 @@ export function lineasTitulo(t, { max = 22 } = {}) {
   return mejor ? mejor.l : [s];
 }
 
-const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-// Como los textos de Instagram: cada línea con su propia caja blanca (redondeada), letra negra y a tamaño fijo (66 px
-// sobre 1080). Si es largo, se parte en líneas equilibradas; si aun así baja hasta la cara, se hace más pequeño.
-export function htmlTitulo({ texto, y = TITULO.y, fuente = '' }) {
-  const { fs, ancho, limite } = TITULO;
-  const limpio = sinParentesis(String(texto || '').replace(/\\n/g, '\n')).split(/\s*\n\s*/).map((s) => s.trim()).filter(Boolean).join('\n');
-  return `<!doctype html><html><head><meta charset="utf-8"><style>
-@font-face { font-family: 'Titulo'; src: url(data:font/ttf;base64,${fuente}) format('truetype'); }
-html, body { margin: 0; width: 1080px; height: 1920px; background: transparent; overflow: hidden; }
-.b { position: absolute; top: ${y}px; left: 50%; transform: translateX(-50%); width: ${Math.round(1080 * ancho)}px; text-align: center; color: #000; font-family: 'Titulo', serif; font-size: ${fs}px; line-height: 1.1; white-space: pre-line; text-wrap: balance; }
-.b span { padding: 0.07em 0.28em 0.08em; border-radius: 0.14em; -webkit-box-decoration-break: clone; box-decoration-break: clone; -webkit-text-stroke: 0.034em #000; }
-.fondo span { background: #fff; color: transparent; -webkit-text-stroke-color: transparent; }
-</style></head><body><div class="b fondo"><span>${esc(limpio)}</span></div><div class="b texto"><span>${esc(limpio)}</span></div>
-<script>
-document.fonts.ready.then(() => {
-  // Dos capas iguales: las cajas debajo y el texto encima (así una caja no tapa las letras de la línea de arriba)
-  const bs = [...document.querySelectorAll('.b')];
-  const s = bs[1].querySelector('span');
-  const caja = () => {
-    const rs = [...s.getClientRects()];
-    const x0 = Math.min(...rs.map((r) => r.left)), x1 = Math.max(...rs.map((r) => r.right));
-    const y0 = Math.min(...rs.map((r) => r.top)), y1 = Math.max(...rs.map((r) => r.bottom));
-    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, lineas: rs.length, texto: Math.max(...rs.map((r) => r.width)) };
-  };
-  let fs = ${fs};
-  const tope = 1920 * ${limite};
-  for (let i = 0; i < 40 && caja().y + caja().h > tope; i++) { fs *= 0.95; for (const b of bs) b.style.fontSize = fs + 'px'; }
-  const r = caja();
-  window.__titulo = { fs: Math.round(fs), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h), lineas: r.lineas, texto: Math.round(r.texto) };
-});
-</script></body></html>`;
-}
-
 // ---------- Los subtítulos (opcionales): frases cortas de lo que se dice, abajo, en blanco con borde negro ----------
-
-const FUENTE_SUB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'fuentes', 'Inter-ExtraBold.woff2');
-export const SUBTITULOS = { y: 1240, fs: 66, maxPalabras: 4, maxLetras: 22 };
-
-// Las palabras del vídeo pasadas al tiempo del vídeo montado (partes = trozos del original en orden) y agrupadas en
-// frases cortas: como mucho 4 palabras o 22 letras, y se corta en las pausas y en los signos de puntuación.
-export function trozosSubtitulos(palabras, partes, { maxPalabras = SUBTITULOS.maxPalabras, maxLetras = SUBTITULOS.maxLetras } = {}) {
-  const enVideo = [];
-  let base = 0;
-  for (const p of partes) {
-    for (const [a, b] of (p.trozos || [[0, Number(p.duracion) || Infinity]])) {
-      for (const [ini, fin, t] of palabras) {
-        const medio = (ini + fin) / 2;
-        if (medio < a || medio > b) continue;
-        enVideo.push({ ini: base + Math.max(0, ini - a), fin: base + Math.min(b, fin) - a, t: String(t).trim(), hasta: base + (b - a) });
-      }
-      base += Number.isFinite(b) ? b - a : 0;
-    }
-  }
-  const grupos = [];
-  let g = null;
-  for (const w of enVideo) {
-    const corta = !g || g.palabras.length >= maxPalabras || (g.texto.length + 1 + w.t.length) > maxLetras || w.ini - g.fin > 0.5 || /[.?!…:;,]$/.test(g.ultima) || w.hasta !== g.hasta;
-    if (corta) { g = { palabras: [], texto: '', ini: w.ini, fin: w.fin, ultima: '', hasta: w.hasta }; grupos.push(g); }
-    g.palabras.push(w.t);
-    g.texto = g.palabras.join(' ');
-    g.fin = w.fin;
-    g.ultima = w.t;
-  }
-  // Cada frase se ve hasta que empieza la siguiente (si no hay una pausa larga) y nunca después de su trozo
-  return grupos.map((x, i) => {
-    const sig = grupos[i + 1];
-    const fin = Math.min(x.hasta, sig && sig.ini - x.fin < 0.6 ? sig.ini : x.fin + 0.25);
-    return { ini: +x.ini.toFixed(3), fin: +Math.max(fin, x.ini + 0.2).toFixed(3), texto: x.texto.replace(/[,;:]+$/, '') };
-  }).filter((x) => x.texto);
-}
 
 // La lista para ffmpeg (concat): cada frase con su imagen el tiempo que dura y una imagen vacía en los huecos
 export function listaSubtitulos(trozos, { vacia, imagenes, total }) {
@@ -514,49 +447,47 @@ export function listaSubtitulos(trozos, { vacia, imagenes, total }) {
   return `${l.join('\n')}\n`;
 }
 
-export function htmlSubtitulo({ texto, fuente = '' }) {
-  const { y, fs } = SUBTITULOS;
-  return `<!doctype html><html><head><meta charset="utf-8"><style>
-@font-face { font-family: 'Sub'; src: url(data:font/woff2;base64,${fuente}) format('woff2'); }
-html, body { margin: 0; width: 1080px; height: 1920px; background: transparent; overflow: hidden; }
-.s { position: absolute; top: ${y}px; left: 50%; transform: translate(-50%, -50%); width: 940px; text-align: center; color: #fff; font-family: 'Sub', sans-serif; font-weight: 800; font-size: ${fs}px; line-height: 1.12; -webkit-text-stroke: 12px #000; paint-order: stroke fill; text-shadow: 0 4px 14px rgba(0,0,0,.45); text-wrap: balance; }
-</style></head><body>${texto ? `<div class="s">${esc(texto)}</div>` : ''}<script>document.fonts.ready.then(() => { window.__listo = true; });</script></body></html>`;
-}
-
-// Dibuja los títulos con el navegador que JARVIS ya usa para los diseños (el ffmpeg de JARVIS no trae texto)
+// Dibuja los títulos y los subtítulos con el navegador que JARVIS ya usa para los diseños (el ffmpeg de JARVIS no trae
+// texto). Las páginas son las mismas que enseña la vista previa del dashboard (web/src/lib/estiloReel.js).
 export function createTitulador({ lanzar = lanzarNavegador, log = () => {} } = {}) {
   let nav = null;
-  let fuente = null;
-  async function dibujar({ texto, y = TITULO.y, salida }) {
-    fuente ||= readFileSync(FUENTE).toString('base64');
-    nav ||= await lanzar({ log });
-    const pagina = await nav.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: 1 });
+  const fuentes = new Map();
+  const src = (id) => {
+    const f = fuenteDe(id);
+    if (!fuentes.has(f.id)) fuentes.set(f.id, srcDatos(f, readFileSync(rutaFuente(f.id)).toString('base64')));
+    return fuentes.get(f.id);
+  };
+  const pagina = async () => { nav ||= await lanzar({ log }); return nav.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: 1 }); };
+  // estilo: el del proyecto (fuente, colores, caja, posición y tamaño); y: atajo para cambiar solo la altura
+  async function dibujar({ texto, estilo = {}, y, salida }) {
+    const e = estiloTitulo({ ...estilo, ...(y ? { y } : {}) });
+    const pg = await pagina();
     try {
-      await pagina.setContent(htmlTitulo({ texto, y, fuente }));
-      await pagina.waitForFunction(() => window.__titulo, null, { timeout: 20_000 });
-      const m = await pagina.evaluate(() => window.__titulo);
-      await pagina.screenshot({ path: salida, omitBackground: true });
+      await pg.setContent(htmlTitulo({ texto: sinParentesis(limpiarTitulo(texto)), estilo: e, src: src(e.fuente) }));
+      await pg.waitForFunction(() => window.__titulo, null, { timeout: 20_000 });
+      const m = await pg.evaluate(() => window.__titulo);
+      await pg.screenshot({ path: salida, omitBackground: true });
       return m;
-    } finally { await pagina.close().catch(() => {}); }
+    } finally { await pg.close().catch(() => {}); }
   }
-  // Una imagen por frase (y una vacía para los huecos), con la misma página para ir rápido
-  let fuenteSub = null;
-  async function subtitulos({ trozos, dir }) {
-    fuenteSub ||= readFileSync(FUENTE_SUB).toString('base64');
-    nav ||= await lanzar({ log });
-    const pagina = await nav.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: 1 });
+  // Una imagen por cuadro (y una vacía para los huecos), con la misma página para ir rápido. Si no hay cuadros, una por
+  // frase de los trozos.
+  async function subtitulos({ cuadros, trozos, estilo = {}, dir }) {
+    const e = estiloSubs(estilo);
+    const lista = cuadros || cuadrosSubtitulos(trozos || [], 'fija');
+    const pg = await pagina();
     try {
-      const foto = async (texto, salida) => {
-        await pagina.setContent(htmlSubtitulo({ texto, fuente: fuenteSub }));
-        await pagina.waitForFunction(() => window.__listo, null, { timeout: 20_000 });
-        await pagina.screenshot({ path: salida, omitBackground: true });
+      const foto = async (cuadro, salida) => {
+        await pg.setContent(htmlSubtitulo({ cuadro, estilo: e, src: src(e.fuente) }));
+        await pg.waitForFunction(() => window.__listo, null, { timeout: 20_000 });
+        await pg.screenshot({ path: salida, omitBackground: true });
         return salida;
       };
-      const vacia = await foto('', path.join(dir, 'sub-vacia.png'));
+      const vacia = await foto(null, path.join(dir, 'sub-vacia.png'));
       const imagenes = [];
-      for (const [i, x] of trozos.entries()) imagenes.push(await foto(x.texto, path.join(dir, `sub-${String(i).padStart(4, '0')}.png`)));
-      return { vacia, imagenes };
-    } finally { await pagina.close().catch(() => {}); }
+      for (const [i, x] of lista.entries()) imagenes.push(await foto(x, path.join(dir, `sub-${String(i).padStart(4, '0')}.png`)));
+      return { vacia, imagenes, cuadros: lista };
+    } finally { await pg.close().catch(() => {}); }
   }
   const cerrar = async () => { const n = nav; nav = null; await n?.close().catch(() => {}); };
   return { dibujar, subtitulos, cerrar };
@@ -671,7 +602,7 @@ export function planCola({ pendientes, ocupados = new Map(), desde, porDia, hora
 
 // ---------- El motor ----------
 
-const COLUMNAS_PROYECTO = ['modo TEXT', 'encuadre TEXT', 'arriba TEXT', 'palabras TEXT', 'clips TEXT', 'numero INTEGER', 'caption_variado INTEGER', 'titulo_y INTEGER', 'indicaciones TEXT', 'entero INTEGER', 'variantes INTEGER', 'apertura INTEGER', 'subtitulos INTEGER'];
+const COLUMNAS_PROYECTO = ['modo TEXT', 'encuadre TEXT', 'arriba TEXT', 'palabras TEXT', 'clips TEXT', 'numero INTEGER', 'caption_variado INTEGER', 'titulo_y INTEGER', 'indicaciones TEXT', 'entero INTEGER', 'variantes INTEGER', 'apertura INTEGER', 'subtitulos INTEGER', 'titulo_estilo TEXT', 'sub_estilo TEXT'];
 const COLUMNAS_VERSION = ['clip INTEGER', 'titulo INTEGER', 'nombre TEXT', 'caption TEXT', 'revision TEXT'];
 
 export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = process.env, ff = rutaFfmpeg, ejecutar = spawn, transcribirImpl = sttTranscribir, redactar = null, titulador = null, dirRevision = null, ahora = () => Date.now(), alCambiar = () => {}, log = () => {} }) {
@@ -723,7 +654,9 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
       apertura: Boolean(p.apertura),
       subtitulos: Boolean(p.subtitulos),
       variantes: Math.min(10, Math.max(2, Number(p.variantes) || 10)),
-      titulo_y: Number(p.titulo_y) || TITULO.y,
+      // El estilo del título y de los subtítulos: el del proyecto o, si aún no tiene, el último que usaste
+      titulo_estilo: estiloTitulo(json(p.titulo_estilo, null) || { ...aj.leer('motor_estilo_titulo', {}), ...(p.titulo_y ? { y: p.titulo_y } : {}) }),
+      sub_estilo: estiloSubs(json(p.sub_estilo, null) || aj.leer('motor_estilo_subs', {})),
     };
   };
   const guardar = (id, campos) => {
@@ -751,7 +684,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
   // ---------- Proyectos ----------
   function crear({ nombre, modo } = {}) {
     const n = String(nombre || '').trim().slice(0, 60) || `Grabación ${new Date(ahora()).toLocaleDateString('es-ES')}`;
-    const { lastInsertRowid } = db.prepare('INSERT INTO motor_proyectos (nombre, cuerpos, modo) VALUES (?, ?, ?)').run(n, JSON.stringify(CUERPOS.map((c) => c.id)), modo === 'cortes' ? 'cortes' : 'hooks');
+    const { lastInsertRowid } = db.prepare('INSERT INTO motor_proyectos (nombre, cuerpos, modo, entero) VALUES (?, ?, ?, ?)').run(n, JSON.stringify(CUERPOS.map((c) => c.id)), modo === 'cortes' ? 'cortes' : 'hooks', modo === 'cortes' ? 1 : 0);
     alCambiar();
     return proyecto(lastInsertRowid);
   }
@@ -759,7 +692,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
     const p = leer(id);
     const set = {};
     if ('nombre' in cambios) set.nombre = String(cambios.nombre || '').trim().slice(0, 60) || p.nombre;
-    if ('modo' in cambios) set.modo = cambios.modo === 'cortes' ? 'cortes' : 'hooks';
+    if ('modo' in cambios) { set.modo = cambios.modo === 'cortes' ? 'cortes' : 'hooks'; if (set.modo === 'cortes' && !p.entero) Object.assign(set, { entero: true, clips: [] }); }
     if ('encuadre' in cambios) {
       if (!ENCUADRES.some((e) => e.id === cambios.encuadre)) throw new MotorError('Tipo de edición no válido');
       set.encuadre = cambios.encuadre;
@@ -790,9 +723,19 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
     }
     if ('titulo_y' in cambios) {
       const y = Math.round(Number(cambios.titulo_y));
-      if (!(y >= 80 && y <= 600)) throw new MotorError('La altura del título va de 80 a 600 px');
-      set.titulo_y = y;
+      if (!(y >= 40 && y <= 1700)) throw new MotorError('La altura del título va de 40 a 1700 px');
+      set.titulo_estilo = estiloTitulo({ ...p.titulo_estilo, y });
     }
+    // Los estilos se guardan en el proyecto y quedan como los de serie para las grabaciones nuevas
+    if (cambios.tituloEstilo && typeof cambios.tituloEstilo === 'object') {
+      set.titulo_estilo = estiloTitulo({ ...p.titulo_estilo, ...cambios.tituloEstilo });
+      aj.guardar('motor_estilo_titulo', set.titulo_estilo);
+    }
+    if (cambios.subEstilo && typeof cambios.subEstilo === 'object') {
+      set.sub_estilo = estiloSubs({ ...p.sub_estilo, ...cambios.subEstilo });
+      aj.guardar('motor_estilo_subs', set.sub_estilo);
+    }
+    if (set.titulo_estilo) set.titulo_y = set.titulo_estilo.y;
     // Los clips: solo se pueden cambiar los títulos, el gancho y la cita, o quitar clips (los tramos los pone el motor)
     if ('clips' in cambios) {
       if (!Array.isArray(cambios.clips)) throw new MotorError('"clips" debe ser una lista');
@@ -816,7 +759,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
     }
     // El vídeo entero: añadir un título escrito a mano (aunque JARVIS no haya propuesto ninguno) y marcar cuáles se montan
     if (p.entero && ('anadirTitulo' in cambios || 'elegidos' in cambios || 'quitarTitulo' in cambios)) {
-      if (p.modo !== 'cortes') throw new MotorError('Los títulos son del modo «Cortes de un mismo vídeo»');
+      if (p.modo !== 'cortes') throw new MotorError('Los títulos son del modo «Un vídeo, muchos títulos»');
       let c = (set.clips || p.clips)[0] || null;
       if ('anadirTitulo' in cambios) {
         const t = sinParentesis(String(cambios.anadirTitulo || '').replace(/\\n/g, '\n')).slice(0, 90).trim();
@@ -1061,7 +1004,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
               }
               if (!c.titulos[v.titulo - 1]) throw new MotorError('Ese título ya no existe');
               titulo = path.join(tmp, 'titulo.png');
-              metrica = await tit.dibujar({ texto: c.titulos[v.titulo - 1], y: p.titulo_y, salida: titulo });
+              metrica = await tit.dibujar({ texto: c.titulos[v.titulo - 1], estilo: p.titulo_estilo, salida: titulo });
               caption = captionClip(c, v.titulo);
               tituloPieza = `${v.nombre} · ${c.titulos[v.titulo - 1].replace(/\s*\n\s*/g, ' ')}`;
             } else {
@@ -1085,20 +1028,21 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
               const trozos = trozosSubtitulos(p.palabras, partes.map((x) => ({ trozos: x.trozos, duracion: x.duracion })));
               if (trozos.length) {
                 if (!tit.subtitulos) throw new MotorError('No se pueden dibujar los subtítulos');
-                const { vacia, imagenes } = await tit.subtitulos({ trozos, dir: tmp });
+                const cuadros = cuadrosSubtitulos(trozos, p.sub_estilo.animacion);
+                const { vacia, imagenes } = await tit.subtitulos({ cuadros, estilo: p.sub_estilo, dir: tmp });
                 subtitulos = path.join(tmp, 'subtitulos.txt');
-                writeFileSync(subtitulos, listaSubtitulos(trozos, { vacia, imagenes, total: esperado }));
+                writeFileSync(subtitulos, listaSubtitulos(cuadros, { vacia, imagenes, total: esperado }));
               }
             }
             await correr(await ff(), argsRender({ partes, salida, encuadre: p.encuadre, arriba, titulo, subtitulos }), ejecutar);
             // Revisión: que se abre, que es 1080×1920, que dura lo que debe y que el título no baja a la cara
             const r = existsSync(salida) && statSync(salida).size ? await info(salida) : null;
-            const revision = { abre: Boolean(r?.duracion), tamano: r ? `${r.ancho}x${r.alto}` : null, duracion: r?.duracion ? +r.duracion.toFixed(2) : null, esperado: +esperado.toFixed(2), tituloHasta: metrica ? metrica.y + metrica.h : null };
+            const revision = { abre: Boolean(r?.duracion), tamano: r ? `${r.ancho}x${r.alto}` : null, duracion: r?.duracion ? +r.duracion.toFixed(2) : null, esperado: +esperado.toFixed(2), tituloHasta: metrica ? metrica.y + metrica.h : null, tituloDesde: metrica ? metrica.y : null };
             const fallos = [];
             if (!revision.abre) fallos.push('el archivo no se abre');
             if (revision.abre && revision.tamano !== '1080x1920') fallos.push(`sale a ${revision.tamano}`);
             if (revision.abre && Math.abs(revision.duracion - revision.esperado) > 0.4) fallos.push(`dura ${revision.duracion} s y debería durar ${revision.esperado} s`);
-            if (metrica && revision.tituloHasta > 1920 * TITULO.limite + 1) fallos.push('el título baja hasta la cara');
+            if (metrica && revision.tituloHasta > Math.min(1900, p.titulo_estilo.y + ALTO_TITULO) + 2) fallos.push('el título no cabe donde lo has puesto');
             if (fallos.length) throw new MotorError(`Revisión: ${fallos.join(', ')}`);
             const base = v.nombre || `${p.nombre}-${v.hook >= 0 ? `h${v.hook + 1}` : 'sinhook'}-${v.cuerpo}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
             const a = await archivos.guardar(createReadStream(salida), { nombre: `${base}.mp4`, mime: 'video/mp4' });
@@ -1143,7 +1087,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
             if (existsSync(foto)) fotos.push(foto);
           }
           if (fotos.length) {
-            const r = await redactar({ prompt: `Abre con la herramienta Read estas ${fotos.length} imágenes (fotogramas de un reel vertical):\n${fotos.join('\n')}\n\nArriba hay un bloque blanco con un título en negro. ¿En alguna de las imágenes ese bloque tapa los ojos o la boca de la persona? (Tapar la frente o el pelo está bien.)\nResponde SOLO con un JSON: {"tapa": true o false, "motivo": "en una frase"}`, limiteMs: 3 * 60_000 });
+            const r = await redactar({ prompt: `Abre con la herramienta Read estas ${fotos.length} imágenes (fotogramas de un reel vertical):\n${fotos.join('\n')}\n\nHay un título encima del vídeo (texto, a veces sobre una caja de color). ¿En alguna de las imágenes ese título tapa los ojos o la boca de la persona? (Tapar la frente o el pelo está bien.)\nResponde SOLO con un JSON: {"tapa": true o false, "motivo": "en una frase"}`, limiteMs: 3 * 60_000 });
             const t = String(r || '');
             const d = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
             cara = { estado: d.tapa ? 'tapa' : 'ok', motivo: String(d.motivo || '').slice(0, 200) || null };
@@ -1272,9 +1216,13 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
     const hechas = new Set(rows(db.prepare('SELECT * FROM motor_versiones WHERE proyecto_id = ?'), p.id).map(claveDe));
     const todas = p.bruto && (p.modo === 'cortes' ? p.clips.length : p.frases.length) ? combinaciones(p) : [];
     const { palabras, ...resto } = p; // las palabras no viajan a la página (pesan mucho); solo cuántas hay
+    // Para la vista previa de los subtítulos: las palabras de los primeros 10 s de lo que se va a ver
+    const c0 = p.clips[0];
+    const desde = p.entero && p.apertura && c0?.inicio?.tiempo ? c0.inicio.tiempo : 0;
     return {
       ...resto,
       palabras: palabras.length,
+      muestra: { desde, palabras: palabras.filter(([a]) => a >= desde && a < desde + 10) },
       clips: p.clips.map((c) => ({ ...c, caption: captionClip(c), captions: c.ganchos ? c.titulos.map((_, k) => captionClip(c, k + 1)) : null })),
       cuerposMontados: cuerpos,
       total: p.modo === 'cortes' ? p.clips.reduce((n, c) => n + (c.tipo === 'entero' ? (c.elegidos || []).length : c.titulos.length), 0) : Math.max(1, p.hooks.length) * usables,
@@ -1285,7 +1233,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
   }
   function estado() {
     const proyectos = rows(db.prepare('SELECT id FROM motor_proyectos ORDER BY id DESC')).map((p) => proyecto(p.id));
-    return { proyectos, cuerpos: CUERPOS, encuadres: ENCUADRES, titulo: TITULO, firma: firma(), cola: resumenCola(), transcripcion: sttConfigurado(env), jarvis: Boolean(redactar), instagram: publicadorIg?.estado?.() || { disponible: false } };
+    return { proyectos, cuerpos: CUERPOS, encuadres: ENCUADRES, titulo: TITULO, fuentes: FUENTES.map(({ id, nombre }) => ({ id, nombre })), animaciones: ANIMACIONES, firma: firma(), cola: resumenCola(), transcripcion: sttConfigurado(env), jarvis: Boolean(redactar), instagram: publicadorIg?.estado?.() || { disponible: false } };
   }
 
   // Para La Oficina: lo que está en marcha (t = transcribiendo, c = sacando clips, v = montando)
