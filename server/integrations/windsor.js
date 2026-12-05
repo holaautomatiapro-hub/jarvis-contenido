@@ -251,6 +251,7 @@ export function mediaDeWindsor(f) {
     fecha: normalizarFecha(f.timestamp), likes, comentarios,
     alcance: num(f.media_reach), views: num(f.media_views) ?? num(f.media_plays) ?? num(f.media_video_views),
     guardados, compartidos, interacciones, ver_medio_ms: num(f.media_reels_avg_watch_time),
+    seguidores_ganados: num(f.media_follows), visitas_perfil: num(f.media_profile_visits),
     extra: JSON.stringify(extra),
   };
 }

@@ -29,12 +29,13 @@ export function createInstagram({ db, vault, env = process.env, fetchImpl = fetc
   const aj = ajustes(db);
   const windsor = windsorInyectado || createWindsor({ env, fetchImpl, ajustesDb: aj });
   const q = {
-    upsert: db.prepare(`INSERT INTO ig_media (id, tipo, formato, caption, permalink, miniatura, media_url, fecha, likes, comentarios, alcance, views, guardados, compartidos, interacciones, ver_medio_ms, gancho, extra)
-      VALUES (@id, @tipo, @formato, @caption, @permalink, @miniatura, @media_url, @fecha, @likes, @comentarios, @alcance, @views, @guardados, @compartidos, @interacciones, @ver_medio_ms, @gancho, @extra)
+    upsert: db.prepare(`INSERT INTO ig_media (id, tipo, formato, caption, permalink, miniatura, media_url, fecha, likes, comentarios, alcance, views, guardados, compartidos, interacciones, ver_medio_ms, gancho, extra, seguidores_ganados, visitas_perfil)
+      VALUES (@id, @tipo, @formato, @caption, @permalink, @miniatura, @media_url, @fecha, @likes, @comentarios, @alcance, @views, @guardados, @compartidos, @interacciones, @ver_medio_ms, @gancho, @extra, @seguidores_ganados, @visitas_perfil)
       ON CONFLICT(id) DO UPDATE SET caption = excluded.caption, permalink = excluded.permalink, miniatura = COALESCE(excluded.miniatura, miniatura), media_url = COALESCE(excluded.media_url, media_url), extra = COALESCE(excluded.extra, extra),
         likes = COALESCE(excluded.likes, likes), comentarios = COALESCE(excluded.comentarios, comentarios), alcance = COALESCE(excluded.alcance, alcance), views = COALESCE(excluded.views, views),
         guardados = COALESCE(excluded.guardados, guardados), compartidos = COALESCE(excluded.compartidos, compartidos),
         interacciones = COALESCE(excluded.interacciones, interacciones), ver_medio_ms = COALESCE(excluded.ver_medio_ms, ver_medio_ms),
+        seguidores_ganados = COALESCE(excluded.seguidores_ganados, seguidores_ganados), visitas_perfil = COALESCE(excluded.visitas_perfil, visitas_perfil),
         gancho = COALESCE(gancho, excluded.gancho), actualizado = datetime('now','localtime')`),
     historia: db.prepare("INSERT INTO ig_historias (id, fecha, datos) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET datos = excluded.datos, fecha = COALESCE(excluded.fecha, fecha), actualizado = datetime('now','localtime')"),
     historias: db.prepare('SELECT * FROM ig_historias WHERE fecha >= ? ORDER BY fecha DESC'),
@@ -53,6 +54,7 @@ export function createInstagram({ db, vault, env = process.env, fetchImpl = fetc
   const conexion = () => aj.leer('instagram');
   const appConfigurada = () => Boolean(env.META_APP_ID && env.META_APP_SECRET);
   let sincronizando = false;
+  const fallosSeguimiento = new Map(); // formato → fallos seguidos al pedir seguidores ganados
 
   function estado() {
     const c = conexion();
@@ -155,8 +157,22 @@ export function createInstagram({ db, vault, env = process.env, fetchImpl = fetc
         try { datos.push(...((await pedir([met])).data || [])); } catch (e3) { if (e3 instanceof MetaError && e3.caducado) throw e3; }
       }
     }
+    // Seguidores ganados y visitas al perfil: aparte, porque no todos los formatos ni todas las cuentas las dan.
+    // Solo las de los últimos 30 días (las viejas ya no cambian); si un formato falla 3 veces seguidas, se deja.
+    const formato = formatoDe(m);
+    if ((fallosSeguimiento.get(formato) || 0) < 3 && Date.now() - new Date(m.timestamp) < 30 * DIA) {
+      try {
+        datos.push(...((await pedir(['follows', 'profile_visits'])).data || []));
+        fallosSeguimiento.set(formato, 0);
+      } catch (e) {
+        if (e instanceof MetaError && e.caducado) throw e;
+        fallosSeguimiento.set(formato, (fallosSeguimiento.get(formato) || 0) + 1);
+      }
+    }
     const v = Object.fromEntries(datos.map((d) => [d.name, d.values?.[0]?.value ?? d.total_value?.value ?? null]));
     return {
+      seguidores_ganados: v.follows ?? null,
+      visitas_perfil: v.profile_visits ?? null,
       alcance: v.reach ?? null,
       views: v.views ?? null,
       guardados: v.saved ?? null,
@@ -345,7 +361,21 @@ export function createInstagram({ db, vault, env = process.env, fetchImpl = fetc
     };
   }
 
-  return { stories, publicacion, estado, urlConexion, canjearCodigo, conectarConToken, desconectar, marcarCaducada, sincronizar, transcribirPendientes, sinTema, etiquetar, temas, resumen, conexion };
+  // El vídeo de una publicación propia, para trabajar con él (p. ej. sacar variantes de una ganadora). Con la app de
+  // Meta se pide un enlace nuevo (los de Instagram caducan); si no, el que dejó la última sincronización.
+  async function videoDe(id) {
+    const m = publicacion(id);
+    const c = conexion();
+    if (c?.token) {
+      try {
+        const r = await createGraph({ token: c.token, fetchImpl }).get(String(id), { fields: 'media_url,media_type' });
+        if (r.media_url && r.media_type === 'VIDEO') return r.media_url;
+      } catch (e) { if (e instanceof MetaError && e.caducado) throw Object.assign(new Error('Meta ha cortado la conexión con Instagram: vuelve a conectarla'), { publico: true }); }
+    }
+    return m.media_url || null;
+  }
+
+  return { stories, publicacion, videoDe, estado, urlConexion, canjearCodigo, conectarConToken, desconectar, marcarCaducada, sincronizar, transcribirPendientes, sinTema, etiquetar, temas, resumen, conexion };
 }
 
 // Todas las métricas de cuenta e historias que trae Windsor, para el periodo (función pura)
