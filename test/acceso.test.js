@@ -37,7 +37,7 @@ describe('contraseña de JARVIS', () => {
       assert.equal(portada.status, 401);
       const html = await portada.text();
       assert.match(html, /type="password"/);
-      assert.match(html, /El JARVIS de Andrea/);
+      assert.match(html, /La oficina de Andrea/);
       const api = await pedir('/api/tareas');
       assert.equal(api.status, 401);
       assert.equal((await api.json()).sesion, true);

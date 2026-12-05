@@ -355,9 +355,9 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
 - Si antes lo hacía otro asistente (p. ej. Grok), quítale esa tarea antes de ponerla en marcha para no publicar dos
   veces.
 
-## La Oficina (Inicio)
+## La Oficina (la primera pestaña)
 
-Cada parte de JARVIS es un personaje: JARVIS (el chat), Publi (publica en Instagram), Roto (la rotación), Moto (el
+La primera pestaña de The Content Office (antes «Inicio») es solo la oficina. Cada parte del sistema es un personaje: JARVIS (el chat), Publi (publica en Instagram), Roto (la rotación), Moto (el
 Motor de reels), Crea (guiones y diseños), Ana (competencia y Meta Ads) y Archi (transcribe y archiva). Cuando trabaja
 se sienta en su mesa con la pantalla encendida y un bocadillo de lo que hace; cuando no, se va al café o al sofá. Grok
 entra por la puerta cuando usa tu API. Al pulsar en un personaje vas a su sección.

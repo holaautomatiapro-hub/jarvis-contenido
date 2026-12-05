@@ -119,8 +119,8 @@ button { cursor: pointer; }
 .topbar { display: flex; align-items: center; gap: 14px; padding: 10px 16px; }
 .logo { display: flex; flex-direction: column; min-width: 150px; }
 .logo-sub-row { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
-.logo-word { font-weight: 800; font-size: 18px; letter-spacing: 0.45em; display: flex; align-items: center; }
-.logo-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-2); box-shadow: 0 0 10px var(--accent-2); margin-left: -0.2em; }
+.logo-word { font-weight: 800; font-size: 16px; letter-spacing: 0.06em; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.logo-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-2); box-shadow: 0 0 10px var(--accent-2); flex: none; }
 .logo-sub { font-size: 9px; color: var(--muted); letter-spacing: 0.06em; }
 
 .nav { display: flex; gap: 2px; flex: 1; justify-content: safe center; flex-wrap: nowrap; min-width: 0; overflow-x: auto; scrollbar-width: none; }
@@ -2529,8 +2529,9 @@ button.est-boton:hover { background: color-mix(in srgb, var(--cat) 30%, transpar
 
 /* ---------- Inicio → LA OFICINA ---------- */
 .oficina-titulo { margin: 2px 0 0; font-size: 18px; letter-spacing: .18em; }
-.ofi-marco { overflow-x: auto; border-radius: 14px; }
-.ofi-escena { position: relative; min-width: 820px; height: 330px; border-radius: 14px; overflow: hidden; --pared: #f3e8d2; --pared2: #e8d6b6; --suelo1: #c99b6d; --suelo2: #bd8e60; --madera: #8b5a2b; }
+.ofi-marco { overflow-x: auto; overflow-y: hidden; border-radius: 14px; }
+.ofi-lienzo { position: relative; margin: 0 auto; border-radius: 14px; overflow: hidden; }
+.ofi-escena { position: absolute; left: 0; top: 0; width: 1000px; height: 330px; transform-origin: 0 0; border-radius: 14px; overflow: hidden; --pared: #f3e8d2; --pared2: #e8d6b6; --suelo1: #c99b6d; --suelo2: #bd8e60; --madera: #8b5a2b; }
 .ofi-escena.noche { --pared: #3b3f5c; --pared2: #31344d; --suelo1: #5d4a3a; --suelo2: #544233; }
 .ofi-pared { position: absolute; inset: 0 0 auto 0; height: 100px; background: linear-gradient(180deg, var(--pared), var(--pared2)); border-bottom: 6px solid var(--madera); }
 .ofi-suelo { position: absolute; inset: 100px 0 0 0; background: repeating-conic-gradient(var(--suelo1) 0 25%, var(--suelo2) 0 50%) 0 0 / 44px 44px; }
@@ -2539,7 +2540,7 @@ button.est-boton:hover { background: color-mix(in srgb, var(--cat) 30%, transpar
 .ofi-ventana::after { content: ''; position: absolute; right: 14px; top: 10px; width: 14px; height: 14px; border-radius: 50%; background: #ffd34d; box-shadow: 0 0 12px #ffd34d; }
 .noche .ofi-ventana { background: linear-gradient(180deg, #0b1230, #1d2a5a); }
 .noche .ofi-ventana::after { background: #f4f1d0; box-shadow: 0 0 10px #f4f1d0, -40px 8px 0 -6px #fff, -60px 22px 0 -6px #fff, -24px 30px 0 -6px #fff; }
-.ofi-cartel { position: absolute; left: 50%; top: 22px; transform: translateX(-50%); padding: 6px 16px; border-radius: 6px; background: #0b1428; color: #fff; font-family: var(--mono); font-weight: 700; letter-spacing: .3em; font-size: 14px; box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 60%, transparent); }
+.ofi-cartel { position: absolute; left: 50%; top: 22px; transform: translateX(-50%); padding: 6px 16px; border-radius: 6px; background: #0b1428; color: #fff; font-family: var(--mono); font-weight: 700; letter-spacing: .22em; font-size: 13px; white-space: nowrap; box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 60%, transparent); }
 .ofi-reloj { position: absolute; right: 14%; top: 24px; padding: 4px 8px; border-radius: 6px; background: #111; color: #4ade80; font-family: var(--mono); font-size: 13px; letter-spacing: .1em; }
 .ofi-puerta { position: absolute; left: 1%; top: 18px; width: 52px; height: 82px; background: #7a4b22; border: 4px solid #5b3516; border-bottom: none; border-radius: 4px 4px 0 0; }
 .ofi-puerta i { position: absolute; right: 7px; top: 42px; width: 6px; height: 6px; border-radius: 50%; background: #fbbf24; }
@@ -2555,16 +2556,19 @@ button.est-boton:hover { background: color-mix(in srgb, var(--cat) 30%, transpar
 .ofi-mesa.encendida .ofi-monitor i { background: repeating-linear-gradient(180deg, var(--c) 0 2px, transparent 2px 5px), #0b1220; animation: ofi-codigo 1.2s linear infinite; box-shadow: 0 0 14px var(--c); }
 @keyframes ofi-codigo { to { background-position: 0 10px, 0 0; } }
 .ofi-placa { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); white-space: nowrap; font-size: 10px; font-weight: 600; color: #fff; background: color-mix(in srgb, #000 55%, transparent); padding: 1px 6px; border-radius: 4px; }
-.muneco { position: absolute; width: 48px; height: 66px; padding: 0; border: none; background: none; cursor: pointer; transform: translateX(-50%); transition: left 2.4s ease-in-out, top 2.4s ease-in-out; }
-.muneco-svg { display: block; filter: drop-shadow(0 3px 0 rgba(0, 0, 0, .25)); }
+.muneco { position: absolute; width: 48px; height: 86px; padding: 0; border: none; background: none; cursor: pointer; transform: translateX(-50%); transition: left 2.4s ease-in-out, top 2.4s ease-in-out; }
+.muneco-svg { display: block; overflow: visible; }
 .muneco.descanso .muneco-svg { animation: ofi-respira 3s ease-in-out infinite; }
-.muneco.trabajando .brazo-i { animation: ofi-teclea .28s steps(2) infinite; }
-.muneco.trabajando .brazo-d { animation: ofi-teclea .28s steps(2) infinite reverse; }
+.muneco .brazo-i, .muneco .brazo-d { transform-box: fill-box; transform-origin: 50% 8%; }
+.muneco.trabajando .brazo-i { animation: ofi-teclea .3s ease-in-out infinite; }
+.muneco.trabajando .brazo-d { animation: ofi-teclea .3s ease-in-out infinite reverse; }
+.muneco .ojo { animation: ofi-parpadea 5s infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes ofi-parpadea { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
 .muneco.celebra .muneco-svg { animation: ofi-salta .5s ease-in-out infinite; }
 @keyframes ofi-respira { 50% { transform: translateY(-2px); } }
-@keyframes ofi-teclea { 50% { transform: translateY(-1.5px); } }
+@keyframes ofi-teclea { 50% { transform: rotate(-7deg) translateY(-1px); } }
 @keyframes ofi-salta { 50% { transform: translateY(-8px); } }
-.muneco .nombre { position: absolute; left: 50%; top: -14px; transform: translateX(-50%); font-size: 10px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+.muneco .nombre { position: absolute; left: 50%; top: -12px; transform: translateX(-50%); font-size: 10px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #000; white-space: nowrap; }
 .muneco.sentado .nombre { display: none; }
 .bocadillo { position: absolute; left: 50%; bottom: calc(100% + 16px); transform: translateX(-50%); width: max-content; max-width: 210px; padding: 6px 9px; border-radius: 10px; background: #fff; color: #111; font-size: 11px; font-weight: 600; line-height: 1.3; text-align: left; box-shadow: 0 3px 0 rgba(0, 0, 0, .2); z-index: 500; animation: ofi-aparece .25s ease-out; }
 .bocadillo::after { content: ''; position: absolute; left: 50%; top: 100%; transform: translateX(-50%); border: 7px solid transparent; border-top-color: #fff; }
@@ -2578,3 +2582,5 @@ button.est-boton:hover { background: color-mix(in srgb, var(--cat) 30%, transpar
 .muneco.izq .bocadillo::after { left: 22px; }
 .muneco.der .bocadillo { left: auto; right: -6px; transform: none; }
 .muneco.der .bocadillo::after { left: auto; right: 16px; transform: none; }
+.muneco.visita .bocadillo { left: calc(100% + 8px); bottom: 44px; transform: none; }
+.muneco.visita .bocadillo::after { left: -12px; top: 50%; transform: translateY(-50%); border-top-color: transparent; border-right-color: #fff; }
