@@ -8,9 +8,8 @@ import { colorCategoria } from '../../lib/categorias.js';
 import { markdownANegrita } from '../../lib/negrita.js';
 import { diaLargo, hoyIso, sumarDias } from '../../lib/fechas.js';
 import { NOMBRE_TIPO_IG, planDePublicacion } from '../../lib/planIg.js';
-import { CampoLeadMagnet, OBJETIVOS, OpcionesCarpetas, useFases, MAX_CAPTION, Miniatura, Modal, TIPOS, borrarArchivo, esMedio, esStory, esVideo, subirArchivo, tamanoLegible, tipoDe } from './comun.jsx';
+import { OBJETIVOS, useFases, MAX_CAPTION, Miniatura, Modal, TIPOS, borrarArchivo, esMedio, esStory, esVideo, subirArchivo, tamanoLegible, tipoDe } from './comun.jsx';
 import { GenerarLeadMagnet, OtraVersion } from './Generar.jsx';
-import CajaGuion from './Guion.jsx';
 import ElegirBiblioteca from './ElegirBiblioteca.jsx';
 import EstiloStories from './EstiloStories.jsx';
 import PortadaReel from './PortadaReel.jsx';
@@ -311,21 +310,12 @@ export function EditorContenido({ pieza, carpetas, ig, onClose, onGuardado, onVi
   // Una story solo lleva título, fecha, tipo de contenido y guion (el resto, con «Ver todos los campos»)
   const soloStory = d.formato === 'Story' && !fichaCompleta;
   return (
-    <Modal titulo={nueva ? (d.deposito ? 'Nueva publicación en el Depósito' : 'Nuevo contenido') : soloStory ? 'Story' : 'Editar contenido'} onClose={cerrar} ancho={soloStory ? 860 : 960} cerrarFuera={false} clase="editor-c">
+    <Modal titulo={nueva ? 'Nuevo contenido' : soloStory ? 'Story' : 'Editar contenido'} onClose={cerrar} ancho={soloStory ? 860 : 960} cerrarFuera={false} clase="editor-c">
       <form className={`editor-grid${soloStory ? ' solo-story' : ''}`} onSubmit={guardar}>
         <div className="editor-datos">
           <label className="campo-et">Título</label>
           <input ref={titulo} className="campo" value={d.titulo} onChange={cambia('titulo')} placeholder={soloStory ? 'De qué va la story' : '3 errores al grabar un reel'} maxLength={200} />
           {soloStory && <div className="ayuda">Es una story. <button type="button" className="link-btn" onClick={() => setFichaCompleta(true)}>Ver todos los campos</button> (formato, estado, caption, archivos…)</div>}
-          {!soloStory && carpetas.length > 0 && (
-            <>
-              <label className="campo-et">Carpeta</label>
-              <select className="campo" value={d.carpeta} onChange={cambia('carpeta')}>
-                <option value="">Sin carpeta</option>
-                <OpcionesCarpetas carpetas={carpetas} />
-              </select>
-            </>
-          )}
           {!soloStory && (
             <>
               <label className="campo-et">Tipo</label>
@@ -354,7 +344,7 @@ export function EditorContenido({ pieza, carpetas, ig, onClose, onGuardado, onVi
               <input type="time" className="campo" value={d.hora} onChange={cambia('hora')} />
             </div>
           </div>
-          {!d.fecha && <div className="ayuda">Sin fecha se queda en {d.deposito ? "el Depósito" : "la biblioteca"} hasta que la programes.</div>}
+          {!d.fecha && <div className="ayuda">Sin fecha se queda en la biblioteca hasta que la programes.</div>}
           {!soloStory && (
             <>
               <label className="campo-et">Objetivo</label>
@@ -368,15 +358,6 @@ export function EditorContenido({ pieza, carpetas, ig, onClose, onGuardado, onVi
             </>
           )}
           <CampoCategoria valor={d.categoria} story={d.formato === 'Story'} onCambio={(v) => setD((x) => ({ ...x, categoria: v }))} />
-          {/* Depósito: terminada y en reserva, sin día. Al ponerle fecha pasa al calendario */}
-          {d.estado !== 'publicado' && (
-            <label className="lm-check deposito-check" title="Publicaciones terminadas que guardas en reserva: cuando quieras, le pones día y hora">
-              <input type="checkbox" checked={d.deposito} onChange={(e) => setD((x) => ({ ...x, deposito: e.target.checked, estado: e.target.checked && x.estado === 'idea' ? 'listo' : x.estado }))} />
-              <Icon name="box" size={13} />En el Depósito{d.deposito && d.fecha ? ' (con día: está en el calendario)' : ''}
-            </label>
-          )}
-          <label className="campo-et">Guion</label>
-          {nueva ? <div className="ayuda">Guarda la pieza y vuelve a abrirla para escribir su guion (a mano o con IA).</div> : <CajaGuion ref={guion} pieza={pieza} />}
           {/* Una story también se sube y se programa: su archivo va a la derecha y aquí, publicarla sola en Instagram */}
           {d.formato === 'Story' && <button type="button" className="link-btn estilo-stories-enlace" onClick={() => setViendoEstilo(true)} title="Tu CLAUDE.md y tus stories de ejemplo: JARVIS los sigue al escribir el guion"><Icon name="doc" size={12} /> Tu estilo de stories (CLAUDE.md y ejemplos)</button>}
           {viendoEstilo && <EstiloStories onClose={() => setViendoEstilo(false)} />}
@@ -385,12 +366,10 @@ export function EditorContenido({ pieza, carpetas, ig, onClose, onGuardado, onVi
           <>
           <label className="campo-et">Caption <span className={`contador${largo ? ' pasado' : ''}`}>{d.caption.length} / {MAX_CAPTION}</span></label>
           <CampoCaption rows={7} value={d.caption} onChange={cambia('caption')} placeholder="El texto que acompaña a la publicación…" onIA={() => crearCaption({ ...d, nota: pieza.nota, archivos })} />
-          <CampoLeadMagnet activo={d.leadmagnet} url={d.leadmagnet_url} onCambio={(c) => setD((x) => ({ ...x, ...c }))} />
           {/* Programar y publicar en Instagram se hace desde «Programar» (biblioteca o calendario); aquí solo se ve cómo está */}
           <CajaInstagram ig={ig} pieza={pieza} plan={plan} marcado={d.publicar_ig} onMarcar={marcarIg} prueba={d.ig_prueba} onPrueba={(v) => setD((x) => ({ ...x, ig_prueba: v }))} ocupado={ocupado} onAhora={conIg ? () => guardar(null, { ahora: true }) : null} onConvertir={convertirAJpg} onRepublicar={!nueva && onRepublicar ? () => { cerrar(); onRepublicar(pieza); } : null} />
           <div className="generar-botones">
             {d.formato !== 'Story' && !esFormatoVideo(d.formato) && <button type="button" className="btn btn-sec" onClick={() => setGenerandoPortada(true)} disabled={ocupado} title={esFormatoVideo(d.formato) ? 'Con tu sistema de diseño; queda como portada del reel' : 'Con tu sistema de diseño; entra como primera imagen'}><Icon name="sparkle" size={14} />Generar portada</button>}
-            <button type="button" className="btn btn-sec" onClick={() => setGenerando('leadmagnet')} disabled={ocupado || nueva} title={nueva ? 'Guarda la pieza primero' : 'JARVIS hace el lead magnet de esta pieza'}><Icon name="target" size={14} />Generar lead magnet</button>
             {conFotos && <button type="button" className="btn btn-sec" onClick={() => setGenerando('video')} disabled={ocupado || nueva || version?.estado === 'haciendo'} title={nueva ? 'Guarda la pieza primero' : 'Saca la versión en vídeo y añade a la pieza los que elijas'}><Icon name="play" size={14} />Generar vídeo</button>}
             {conVideos && <button type="button" className="btn btn-sec" onClick={() => setGenerando('imagen')} disabled={ocupado || nueva || version?.estado === 'haciendo'} title={nueva ? 'Guarda la pieza primero' : 'Saca la versión en imagen y añade a la pieza las que elijas'}><Icon name="eye" size={14} />Generar imagen</button>}
           </div>
@@ -529,7 +508,6 @@ export function ProgramarContenido({ pieza, fecha, ig, onClose, onGuardado }) {
           <CampoCaption rows={5} value={d.caption} onChange={(v) => setD((x) => ({ ...x, caption: v }))} placeholder="El texto que acompaña a la publicación…" onIA={() => crearCaption({ ...pieza, ...d })} />
         </>
       )}
-      <CampoLeadMagnet activo={d.leadmagnet} url={d.leadmagnet_url} onCambio={(c) => setD((x) => ({ ...x, ...c }))} />
       <CajaInstagram ig={ig} pieza={pieza} plan={plan} marcado={d.publicar_ig} onMarcar={(v) => setD({ ...d, publicar_ig: v })} prueba={d.ig_prueba} onPrueba={(v) => setD((x) => ({ ...x, ig_prueba: v }))} texto="Publicar automáticamente en Instagram" />
       {d.fecha && <div className="aviso ok" style={{ marginTop: 10 }}>{d.publicar_ig && conIg && !plan.problemas.length ? `Se publicará como ${NOMBRE_TIPO_IG[plan.tipo]}${plan.tipo === 'REELS' && d.ig_prueba ? ' de prueba' : ''} el ${diaLargo(d.fecha).toLowerCase()} a las ${d.hora}.` : `Quedará en el calendario el ${diaLargo(d.fecha).toLowerCase()}${d.hora ? ` a las ${d.hora}` : ''}. La publicas tú.`}</div>}
       {error && <div className="caja-error">{error}</div>}
