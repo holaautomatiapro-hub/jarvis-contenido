@@ -4,20 +4,16 @@ import { api, useRecurso } from '../../lib/api.js';
 import { subirArchivo, urlMiniatura } from '../contenido/comun.jsx';
 import { SeccionCaption, SeccionSubtitulos, SeccionTitulos } from './MotorEstilo.jsx';
 import { fuenteDe } from '../../lib/estiloReel.js';
+import { EditarVideo, Validar, textoDestino } from './MotorPiezas.jsx';
 
 const FUENTE_NOMBRE = (id) => fuenteDe(id)?.nombre || id;
 
 // Motor de reels: grabas una vez (el cuerpo del guion y varios hooks) y salen muchas versiones para publicarlas como
-// reels de prueba todo el mes. 1 el bruto · 2 los cuerpos · 3 los hooks · 4 las versiones · y la cola en el calendario.
+// reels de prueba todo el mes. Cada grabación se guarda: puedes empezar otra y volver a la anterior cuando quieras.
 
 const mmss = (s) => { const n = Math.max(0, Math.round(Number(s) || 0)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
 const COLOR = (i) => `hsl(${(250 + i * 37) % 360} 70% 62%)`;
-const ESTADO = { pendiente: 'En espera', montando: 'Montando…', lista: 'Por revisar', aprobada: 'Aprobado', error: 'Error' };
-const PRUEBA = [
-  { id: 'manual', label: 'De prueba · la paso yo', ayuda: 'Solo la ven quienes no te siguen; si va bien, la pasas tú a tus seguidores desde la app.' },
-  { id: 'automatica', label: 'De prueba · automático', ayuda: 'Instagram la pasa sola a tus seguidores si funciona bien con quienes no te siguen.' },
-  { id: null, label: 'Reel normal', ayuda: 'Se publica para todos, como un reel de siempre.' },
-];
+const ESTADO = { pendiente: 'En espera', montando: 'Montando…', lista: 'Por revisar', aprobada: 'Validado', error: 'Error' };
 const guardado = () => { try { return Number(localStorage.getItem('motor_proyecto')) || null; } catch { return null; } };
 
 export default function Motor() {
@@ -44,32 +40,46 @@ export default function Motor() {
 
   return (
     <div className="motor">
-      <div className="panel panel-pad motor-hero">
-        <div>
-          <h2>Graba una vez. <em>Publica todo el mes.</em></h2>
-          <p className="ayuda">Con hooks: cada hook con 5 cuerpos distintos (5 × 5 = 25 reels). Con un solo vídeo: sale entero con un título distinto en cada versión, tus subtítulos y tu caption. Todo se revisa y se reparte en el calendario como reels de prueba.</p>
-        </div>
-        <div className="motor-proyecto">
-          {proyectos.length > 0 && (
-            <select className="campo" value={p?.id || ''} onChange={(e) => setSel(Number(e.target.value))}>
-              {proyectos.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
-            </select>
-          )}
-          <button className="btn" onClick={nuevo}><Icon name="plus" size={14} />Nueva grabación</button>
-        </div>
-      </div>
+      <Grabaciones proyectos={proyectos} actual={p} elegir={setSel} nuevo={nuevo} />
       {aviso && <div className={`aviso ${aviso.tipo}`}>{aviso.texto}</div>}
-
-      <div className="motor-dos">
+      {!p ? (
+        <div className="panel panel-pad vacio">Empieza con <b>Nueva grabación</b>: sube un vídeo tuyo hablando a cámara y saca de él todos los reels que quieras.</div>
+      ) : (
         <div className="lab-col">
-          {!p ? (
-            <div className="panel panel-pad vacio">Empieza con <b>Nueva grabación</b>: un guion que hayas grabado, con su cuerpo y 5 hooks.</div>
-          ) : (
-            <Proyecto key={p.id} p={p} d={d} cambiar={cambiar} hacer={hacer} onBorrado={() => setSel(null)} />
-          )}
+          <Proyecto key={p.id} p={p} d={d} cambiar={cambiar} hacer={hacer} onBorrado={() => setSel(null)} />
         </div>
-        <Cola c={d.cola} ig={d.instagram} hacer={hacer} />
+      )}
+    </div>
+  );
+}
+
+// Las grabaciones guardadas: se abre la que quieras y sigues donde la dejaste
+function Grabaciones({ proyectos, actual, elegir, nuevo }) {
+  const fecha = (x) => { const t = String(x || ''); return t ? `${t.slice(8, 10)}/${t.slice(5, 7)}` : ''; };
+  return (
+    <div className="panel panel-pad motor-grabaciones">
+      <div className="panel-head">
+        <div><span className="label">Tus grabaciones</span><p className="ayuda">Cada grabación se guarda con sus títulos, ganchos y vídeos. Empieza otra cuando quieras y vuelve a esta desde aquí.</p></div>
+        <button className="btn" onClick={nuevo}><Icon name="plus" size={14} />Nueva grabación</button>
       </div>
+      {proyectos.length > 0 && (
+        <div className="motor-grab-lista">
+          {proyectos.map((x) => {
+            const validados = x.versiones.filter((v) => v.estado === 'aprobada').length;
+            const porRevisar = x.versiones.filter((v) => v.estado === 'lista').length;
+            const mini = x.bruto ? urlMiniatura(x.bruto) : null;
+            return (
+              <button key={x.id} type="button" className={`motor-grab${actual?.id === x.id ? ' on' : ''}`} onClick={() => elegir(x.id)}>
+                <span className="motor-grab-mini">{mini ? <img src={mini} alt="" loading="lazy" /> : <Icon name="play" size={16} />}</span>
+                <span className="motor-grab-txt">
+                  <b>{x.nombre || 'Sin nombre'}</b>
+                  <small>{fecha(x.creado)}{x.versiones.length ? ` · ${x.versiones.length} ${x.versiones.length === 1 ? 'vídeo' : 'vídeos'}` : x.bruto ? ' · sin montar' : ' · sin vídeo'}{validados ? ` · ${validados} ${validados === 1 ? 'validado' : 'validados'}` : ''}{porRevisar ? ` · ${porRevisar} por revisar` : ''}</small>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -183,18 +193,6 @@ function Firma({ firma, hacer }) {
   );
 }
 
-// Escribir un título a mano (se añade a la lista ya marcado)
-function NuevoTitulo({ cambiar, primero = false }) {
-  const [t, setT] = useState('');
-  const anadir = async () => { if (t.trim() && await cambiar({ anadirTitulo: t })) setT(''); };
-  return (
-    <div className="motor-nuevo-titulo">
-      <textarea className="campo" rows={2} maxLength={90} value={t} placeholder={primero ? 'Escribe tu primer título (Intro para saltar de línea; si no, se parte solo)' : 'Escribe otro título a mano…'} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) anadir(); }} />
-      <button className="btn btn-sec" disabled={!t.trim()} onClick={anadir}><Icon name="plus" size={14} />Añadir título</button>
-    </div>
-  );
-}
-
 function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
   const [caption, setCaption] = useState(p.caption || '');
   useEffect(() => { setCaption(p.caption || ''); }, [p.caption]);
@@ -207,7 +205,7 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
   const porRevisar = p.versiones.filter((v) => v.estado === 'lista').length;
   const transcrito = cortes ? p.palabras > 0 : p.frases.length > 0;
   const borrar = async () => {
-    if (!window.confirm(`¿Borrar «${p.nombre}»? Las versiones sin aprobar se borran; las aprobadas se quedan en Contenido.`)) return;
+    if (!window.confirm(`¿Borrar «${p.nombre}»? Los vídeos sin validar se borran; los validados se quedan en Contenido.`)) return;
     if (await hacer(() => api(`/api/motor/proyectos/${p.id}`, { method: 'DELETE' }))) onBorrado();
   };
   const toggleCta = (i) => cambiar({ cta: esCta.has(i) ? p.cta.filter((x) => x !== i) : [...p.cta, i] });
@@ -220,6 +218,7 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
     return [...m].map(([clip, vs]) => ({ id: clip, titulo: `Clip ${String(clip).padStart(2, '0')}${p.clips.find((c) => c.id === clip)?.idea ? ` · ${p.clips.find((c) => c.id === clip).idea}` : ''}`, versiones: vs }));
   }, [cortes, p.versiones, p.clips]);
   const [paso, setPaso] = useState(() => leerPaso(p.id));
+  const [validarTodos, setValidarTodos] = useState(false);
   useEffect(() => { setPaso(leerPaso(p.id)); }, [p.id]);
   const ir = (n) => {
     setPaso(n);
@@ -227,12 +226,14 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
     window.scrollTo?.({ top: 0, behavior: 'smooth' });
   };
   const c0 = p.clips?.[0];
+  const listas = c0?.listas || [];
+  const nTit = listas.reduce((n, l) => n + l.length, 0);
   const pasos = cortes
     ? [
         { nombre: 'El vídeo', hecho: transcrito, dato: p.bruto ? (transcrito ? 'Transcrito' : 'Sin transcribir') : 'Sin vídeo' },
-        { nombre: 'Los títulos', hecho: Boolean(c0?.titulos?.length), dato: c0?.titulos?.length ? `${c0.titulos.length} títulos${p.n_ganchos > 1 ? ` · ${p.n_ganchos} arranques` : ''}` : sacando ? 'Proponiendo…' : '' },
+        { nombre: 'Los títulos', hecho: nTit > 0, dato: nTit ? `${nTit} títulos${(c0.listas?.length || 1) > 1 ? ` · ${c0.listas.length} arranques` : ''}` : sacando ? 'Generando…' : '' },
         { nombre: 'Los subtítulos', hecho: transcrito, dato: p.sub_estilo ? `${FUENTE_NOMBRE(p.sub_estilo.fuente)} · ${p.sub_estilo.animacion}` : '' },
-        { nombre: 'El caption', hecho: Boolean(c0?.textos?.some(Boolean)), dato: p.escribiendo ? 'Escribiendo…' : '' },
+        { nombre: 'El caption', hecho: Boolean(c0?.listas?.some((l) => l.some((it) => it.cap))), dato: p.escribiendo ? 'Escribiendo…' : '' },
         { nombre: 'Los vídeos', hecho: p.versiones.length > 0, dato: p.versiones.length ? `${p.versiones.length} montados${porRevisar ? ` · ${porRevisar} por revisar` : ''}` : `${p.total} por montar` },
       ]
     : [
@@ -253,6 +254,9 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
         ayuda={cortes ? 'Tu vídeo largo hablando a cámara. Lo transcribe con el tiempo de cada palabra.' : 'El cuerpo del guion, sin el hook: tú hablando a cámara. Lo transcribe y lo parte en frases.'}
         extra={<button className="chip" onClick={borrar} title="Borrar esta grabación"><Icon name="trash" />Borrar</button>}
       >
+        <label className="lab-campo motor-nombre"><span className="label">Nombre de la grabación</span>
+          <input className="campo" defaultValue={p.nombre} key={p.nombre} maxLength={60} placeholder="Por ejemplo: el tema del guion" onBlur={(e) => { const n = e.target.value.trim(); if (n && n !== p.nombre) cambiar({ nombre: n }); }} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+        </label>
         <div className="seg seg-ancho motor-modos">
           {MODOS.map((m) => <button key={m.id} type="button" className={p.modo === m.id ? 'on' : ''} title={m.ayuda} onClick={() => p.modo !== m.id && cambiar({ modo: m.id })}><Icon name={m.icon} />{m.label}</button>)}
         </div>
@@ -297,7 +301,7 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
       {cortes ? (
         p.entero ? (
           <>
-            <SeccionTitulos p={p} d={d} cambiar={cambiar} hacer={hacer} Paso={Paso} NuevoTitulo={NuevoTitulo} />
+            <SeccionTitulos p={p} d={d} cambiar={cambiar} hacer={hacer} Paso={Paso} />
             <SeccionSubtitulos p={p} cambiar={cambiar} Paso={Paso} />
             <SeccionCaption p={p} d={d} cambiar={cambiar} hacer={hacer} Paso={Paso} Firma={Firma} />
           </>
@@ -358,16 +362,17 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
         <Paso
           n="5"
           titulo={p.versiones.length ? `Los vídeos (${p.versiones.length})` : 'Los vídeos'}
-          ayuda="Cada uno está revisado: que se abre, que dura lo que debe y que el título no tapa la cara. Los que apruebas pasan a la cola; los que descartas se borran."
-          extra={porRevisar > 0 && <button className="btn" onClick={() => hacer(() => api(`/api/motor/proyectos/${p.id}/aprobar`, { method: 'POST' }), (r) => `${r.aprobadas} aprobados: ya están en la cola.`)}><Icon name="check" size={14} />Aprobar los {porRevisar}</button>}
+          ayuda="Cada uno está revisado: que se abre, que dura lo que debe y que el título no tapa la cara. Puedes verlo, descargarlo, editarlo, eliminarlo o darlo por válido y decidir a dónde va."
+          extra={porRevisar > 1 && <button className="btn" onClick={() => setValidarTodos(true)}><Icon name="check" size={14} />Validar los {porRevisar}</button>}
         >
+          {validarTodos && <Validar todos={`/api/motor/proyectos/${p.id}/aprobar`} ig={d.instagram} cerrar={() => setValidarTodos(false)} hacer={hacer} />}
           <div className="motor-total">
             <div className="motor-cuenta">
               {cortes ? (
                 p.entero
                   ? p.n_ganchos > 1
-                    ? <><div><b>{p.n_ganchos}</b><small>arranques</small></div><span>·</span><div><b>{(c0?.titulos || []).length}</b><small>títulos</small></div><span>=</span></>
-                    : <><div><b>1</b><small>vídeo entero</small></div><span>×</span><div><b>{c0?.elegidos?.length || 0}</b><small>títulos marcados</small></div><span>=</span></>
+                    ? <>{listas.map((l, g) => <div key={g}><b>{l.length}</b><small>{g ? `gancho ${g}` : 'sin gancho'}</small></div>).reduce((acc, x, i) => (i ? [...acc, <span key={`m${i}`}>+</span>, x] : [x]), [])}<span>=</span></>
+                    : <><div><b>1</b><small>vídeo entero</small></div><span>×</span><div><b>{nTit}</b><small>títulos</small></div><span>=</span></>
                   : <><div><b>{p.clips.length}</b><small>clips</small></div><span>×</span><div><b>3</b><small>títulos</small></div><span>=</span></>
               ) : (
                 <><div><b>{Math.max(1, p.hooks.length)}</b><small>{p.hooks.length ? 'hooks' : 'sin hook'}</small></div><span>×</span><div><b>{usables}</b><small>cuerpos</small></div><span>=</span></>
@@ -378,12 +383,12 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
               <Icon name="sparkle" size={14} />{creando ? 'Montando…' : p.nuevas ? `Montar ${p.nuevas} ${p.nuevas === p.total ? '' : 'nuevos '}vídeos` : p.versiones.length ? 'Ya están todos montados' : 'Montar los vídeos'}
             </button>
           </div>
-          {!p.versiones.length && <div className="vacio">Cuando montes los vídeos aparecen aquí, revisados, para aprobarlos o descartarlos.</div>}
+          {!p.versiones.length && <div className="vacio">Cuando montes los vídeos aparecen aquí, revisados, para validarlos, editarlos o eliminarlos.</div>}
           {grupos.map((g) => (
             <div key={g.id} className="motor-grupo">
               {g.titulo && <div className="label motor-sub">{g.titulo}</div>}
               <div className="motor-versiones">
-                {g.versiones.map((v) => <Version key={v.id} v={v} hacer={hacer} />)}
+                {g.versiones.map((v) => <Version key={v.id} p={p} d={d} v={v} hacer={hacer} />)}
               </div>
             </div>
           ))}
@@ -393,158 +398,65 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
   );
 }
 
-function Version({ v, hacer }) {
+function Version({ p, d, v, hacer }) {
   const r = v.revision;
   const cara = r?.cara ? CARA[r.cara] : null;
-  const [grande, setGrande] = useState(false);
+  const [ver, setVer] = useState(null); // 'grande' | 'validar' | 'editar'
+  const cerrar = () => setVer(null);
+  const fuera = v.pieza?.ig_estado === 'publicado' || v.pieza?.ig_estado === 'procesando';
+  const dest = v.estado === 'aprobada' ? textoDestino(v) : null;
+  const eliminar = () => window.confirm(`¿Eliminar el vídeo ${v.etiqueta}? ${v.estado === 'aprobada' ? 'Se quita también de Contenido.' : ''}`) && hacer(() => api(`/api/motor/versiones/${v.id}`, { method: 'DELETE' }), 'Eliminado.');
   return (
     <div className={`motor-version ${v.estado}`}>
-      {grande && <Grande v={v} cerrar={() => setGrande(false)} hacer={hacer} />}
+      {ver === 'grande' && <Grande v={v} cerrar={cerrar} validar={() => setVer('validar')} />}
+      {ver === 'validar' && <Validar ids={[v.id]} ig={d.instagram} cerrar={cerrar} hacer={hacer} />}
+      {ver === 'editar' && <EditarVideo p={p} d={d} v={v} cerrar={cerrar} hacer={hacer} />}
       <div className="motor-video">
         {v.pieza?.archivo ? (
           <>
             <video src={v.pieza.archivo.url} poster={urlMiniatura(v.pieza.archivo) || undefined} preload="none" controls playsInline />
-            <button type="button" className="motor-grande-btn" title="Verlo en grande" onClick={() => setGrande(true)}><Icon name="eye" size={14} />En grande</button>
+            <button type="button" className="motor-grande-btn" title="Verlo en grande" onClick={() => setVer('grande')}><Icon name="eye" size={14} />En grande</button>
           </>
         ) : <div className="motor-sin">{v.estado === 'error' ? <Icon name="x" size={20} /> : <span className="motor-spin" />}</div>}
       </div>
       <b>{v.etiqueta}</b>
-      <small className={`motor-estado ${v.estado}`}>
-        {v.pieza?.fecha && v.estado === 'aprobada' ? `${v.pieza.ig_estado === 'publicado' ? 'Publicado' : 'Programado'} · ${v.pieza.fecha.slice(8)}/${v.pieza.fecha.slice(5, 7)} ${v.pieza.hora || ''}` : ESTADO[v.estado] || v.estado}
-      </small>
+      {v.receta?.titulo && <small className="motor-version-titulo" title={v.receta.titulo}>{v.receta.titulo.replace(/\n/g, ' ')}</small>}
+      {dest ? (
+        <small className={`motor-estado aprobada${dest.mal ? ' mal' : ''}`}><Icon name="check" size={11} />{dest.enlace ? <a href={dest.enlace} target="_blank" rel="noreferrer">{dest.texto}</a> : dest.texto}</small>
+      ) : <small className={`motor-estado ${v.estado}`}>{ESTADO[v.estado] || v.estado}</small>}
       {r?.abre && <small className="motor-revision ok" title={`Esperado ${r.esperado} s`}><Icon name="check" size={11} />{r.tamano} · {mmss(r.duracion)}</small>}
       {cara && <small className={`motor-revision ${cara[1]}`} title={r.caraMotivo || ''}>{cara[1] === 'ok' ? <Icon name="check" size={11} /> : cara[1] === 'mal' ? <Icon name="x" size={11} /> : null}{cara[0]}</small>}
       {v.error && <small className="motor-err">{v.error}</small>}
-      <div className="motor-fila">
-        {v.estado === 'lista' && <button className="btn" onClick={() => hacer(() => api(`/api/motor/versiones/${v.id}/aprobar`, { method: 'POST' }))}>Aprobar</button>}
-        {v.estado !== 'montando' && !(v.estado === 'aprobada' && v.pieza?.fecha) && <button className="btn btn-sec" onClick={() => hacer(() => api(`/api/motor/versiones/${v.id}`, { method: 'DELETE' }))}>Descartar</button>}
+      <div className="motor-fila motor-acciones">
+        {v.estado === 'lista' && <button className="btn" onClick={() => setVer('validar')}><Icon name="check" size={14} />Validar</button>}
+        {v.estado === 'aprobada' && !fuera && <button className="btn btn-sec" onClick={() => setVer('validar')} title="Llevarlo a otro sitio">Cambiar destino</button>}
+        {['lista', 'aprobada', 'error'].includes(v.estado) && !fuera && <button className="icon-btn" title="Editarlo (título, gancho, subtítulos, encuadre, caption)" onClick={() => setVer('editar')}><Icon name="pen" size={14} /></button>}
         {v.pieza?.archivo && <a className="icon-btn" href={v.pieza.archivo.url} download={v.pieza.archivo.nombre} title={`Descargar ${v.pieza.archivo.nombre}`}><Icon name="publish" size={14} style={{ transform: 'rotate(180deg)' }} /></a>}
+        {v.estado !== 'montando' && !fuera && <button className="icon-btn" title="Eliminarlo" onClick={eliminar}><Icon name="trash" size={14} /></button>}
       </div>
     </div>
   );
 }
 
 // El vídeo montado a pantalla casi completa (Esc o clic fuera para cerrar)
-function Grande({ v, cerrar, hacer }) {
+function Grande({ v, cerrar, validar }) {
   useEffect(() => {
     const tecla = (e) => { if (e.key === 'Escape') cerrar(); };
     window.addEventListener('keydown', tecla);
     return () => window.removeEventListener('keydown', tecla);
   }, []);
+  const caption = v.receta?.caption || v.caption;
   return (
     <div className="motor-grande" onClick={cerrar} role="dialog" aria-label={`Vídeo ${v.etiqueta}`}>
       <div className="motor-grande-caja" onClick={(e) => e.stopPropagation()}>
         <video src={v.pieza.archivo.url} poster={urlMiniatura(v.pieza.archivo) || undefined} controls autoPlay playsInline />
         <div className="motor-grande-pie">
           <b>{v.etiqueta}</b>
-          {v.estado === 'lista' && <button className="btn" onClick={async () => { if (await hacer(() => api(`/api/motor/versiones/${v.id}/aprobar`, { method: 'POST' }))) cerrar(); }}>Aprobar</button>}
+          {v.estado === 'lista' && <button className="btn" onClick={validar}><Icon name="check" size={14} />Validar</button>}
           <button className="btn btn-sec" onClick={cerrar}><Icon name="x" size={14} />Cerrar</button>
         </div>
-        {v.caption && <pre className="motor-caption">{v.caption}</pre>}
+        {caption && <pre className="motor-caption">{caption}</pre>}
       </div>
     </div>
-  );
-}
-
-// ---------- La cola y el calendario ----------
-function Calendario({ c }) {
-  const [mes, setMes] = useState(c.hoy.slice(0, 7));
-  const [a, m] = mes.split('-').map(Number);
-  const primero = new Date(Date.UTC(a, m - 1, 1));
-  const hueco = (primero.getUTCDay() + 6) % 7; // lunes primero
-  const dias = new Date(Date.UTC(a, m, 0)).getUTCDate();
-  const mover = (n) => { const x = new Date(Date.UTC(a, m - 1 + n, 1)); setMes(x.toISOString().slice(0, 7)); };
-  const t = primero.toLocaleDateString('es-ES', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  const titulo = t.charAt(0).toUpperCase() + t.slice(1);
-  return (
-    <div className="motor-cal">
-      <div className="motor-cal-head">
-        <button className="icon-btn" onClick={() => mover(-1)} aria-label="Mes anterior"><Icon name="chevron" size={14} style={{ transform: 'rotate(180deg)' }} /></button>
-        <b>{titulo}</b>
-        <button className="icon-btn" onClick={() => mover(1)} aria-label="Mes siguiente"><Icon name="chevron" size={14} /></button>
-      </div>
-      <div className="motor-cal-grid">
-        {['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((x) => <span key={x} className="motor-cal-dia">{x}</span>)}
-        {Array.from({ length: hueco }, (_, i) => <span key={`h${i}`} />)}
-        {Array.from({ length: dias }, (_, i) => {
-          const f = `${mes}-${String(i + 1).padStart(2, '0')}`;
-          const x = c.dias[f];
-          return (
-            <span key={f} className={`motor-cal-celda${f === c.hoy ? ' hoy' : ''}${x ? ' con' : ''}`} title={x ? `${x.publicadas} publicadas · ${x.programadas} programadas${x.error ? ` · ${x.error} con error` : ''}` : ''}>
-              <small>{i + 1}</small>
-              {x && <i className="motor-puntos">{Array.from({ length: Math.min(6, x.publicadas) }, (_, k) => <em key={`p${k}`} className="pub" />)}{Array.from({ length: Math.min(6, x.programadas) }, (_, k) => <em key={`g${k}`} />)}{x.error > 0 && <em className="err" />}</i>}
-            </span>
-          );
-        })}
-      </div>
-      <div className="motor-leyenda"><span><em className="pub" />Publicada</span><span><em />Programada</span><span><em className="err" />Error</span></div>
-    </div>
-  );
-}
-
-function Cola({ c, ig, hacer }) {
-  const [f, setF] = useState({ porDia: c.porDia, horas: c.horas.join(', '), prueba: c.prueba, publicar: c.publicar });
-  useEffect(() => { setF({ porDia: c.porDia, horas: c.horas.join(', '), prueba: c.prueba, publicar: c.publicar }); }, [c.porDia, c.horas, c.prueba, c.publicar]);
-  const cambiado = Number(f.porDia) !== c.porDia || f.horas !== c.horas.join(', ') || f.prueba !== c.prueba || f.publicar !== c.publicar;
-  const guardar = () => hacer(() => api('/api/motor/cola', { method: 'PUT', body: { porDia: Number(f.porDia), horas: f.horas.split(/[,\s]+/).filter(Boolean).map((h) => (/^\d:\d\d$/.test(h) ? `0${h}` : h)), prueba: f.prueba, publicar: f.publicar } }), 'Guardado.');
-  const programar = async () => {
-    if (cambiado && !(await guardar())) return;
-    hacer(() => api('/api/motor/cola/programar', { method: 'POST' }), (r) => `${r.programadas} reels en el calendario, del ${r.desde} al ${r.hasta}.${r.errores?.length ? ` Sin publicar solas: ${r.errores.join(' · ')}` : ''}`);
-  };
-  return (
-    <aside className="motor-cola">
-      <div className="panel panel-pad">
-        <div className="panel-head"><span className="label">Cola y calendario</span></div>
-        <div className="motor-stats">
-          <div><b>{c.enCola}</b><small>en cola</small></div>
-          <div><b>{c.programadas}</b><small>programadas</small></div>
-          <div><b>{c.publicadasMes}</b><small>publicadas este mes</small></div>
-        </div>
-        <p className="ayuda">
-          {c.hasta ? <>Tienes reels hasta el <b>{c.hasta.slice(8)}/{c.hasta.slice(5, 7)}</b> ({c.diasCubiertos} días).</> : 'Aún no hay nada programado.'}
-          {c.faltan > 0 && <> Para tener 30 días a {c.porDia} al día te faltan <b>{c.faltan}</b> (≈ {Math.ceil(c.faltan / 25)} {Math.ceil(c.faltan / 25) === 1 ? 'grabación' : 'grabaciones'} de 5 hooks).</>}
-        </p>
-        <Calendario c={c} />
-
-        <div className="motor-ajustes">
-          <label className="lab-campo"><span className="label">Al día</span>
-            <input className="campo" type="number" min={1} max={50} value={f.porDia} onChange={(e) => setF({ ...f, porDia: e.target.value })} />
-          </label>
-          <label className="lab-campo"><span className="label">A estas horas</span>
-            <input className="campo" value={f.horas} onChange={(e) => setF({ ...f, horas: e.target.value })} placeholder="10:00, 13:00, 17:00" />
-          </label>
-        </div>
-        <div className="motor-pruebas">
-          {PRUEBA.map((o) => (
-            <button key={String(o.id)} type="button" className={`motor-opcion${f.prueba === o.id ? ' on' : ''}`} onClick={() => setF({ ...f, prueba: o.id })}>
-              <b>{o.label}</b><small>{o.ayuda}</small>
-            </button>
-          ))}
-        </div>
-        <label className="lab-check"><input type="checkbox" checked={f.publicar} onChange={(e) => setF({ ...f, publicar: e.target.checked })} />Que JARVIS las publique solo en Instagram</label>
-        {f.publicar && !ig?.disponible && <small className="t-dim">{ig?.motivo || 'Conecta Instagram en JARVIS para que se publiquen solas.'}</small>}
-        <div className="motor-fila">
-          {cambiado && <button className="btn btn-sec" onClick={guardar}>Guardar</button>}
-          <button className="btn" disabled={!c.enCola} onClick={programar}><Icon name="calendar" size={14} />Programar {c.enCola || ''} en el calendario</button>
-        </div>
-        {c.conErrores.length > 0 && (
-          <div className="aviso error">{c.conErrores.map((x) => <div key={x.id}><b>{x.titulo}</b>: {x.error}</div>)}</div>
-        )}
-      </div>
-
-      {c.fuera.length > 0 && (
-        <div className="panel panel-pad">
-          <div className="panel-head"><span className="label">Lo que ya está fuera</span></div>
-          <div className="motor-fuera">
-            {c.fuera.map((x) => (
-              <div key={x.id}>
-                <span><b>{x.titulo}</b><small className="t-dim">{x.fecha} {x.hora || ''}{x.prueba ? ' · de prueba' : ''}</small></span>
-                {x.enlace && <a className="chip" href={x.enlace} target="_blank" rel="noreferrer"><Icon name="link" />Abrir</a>}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </aside>
   );
 }

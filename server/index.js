@@ -401,11 +401,13 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
     app.post('/api/motor/proyectos/:id/transcribir', h((req) => motorReels.transcribir(req.params.id), true));
     app.post('/api/motor/proyectos/:id/clips', h((req) => motorReels.sacarClips(req.params.id), true));
     app.post('/api/motor/proyectos/:id/captions', h((req) => motorReels.escribirCaptions(req.params.id, req.body || {}), true));
-    app.post('/api/motor/proyectos/:id/ganchos', h((req) => motorReels.sacarGanchos(req.params.id), true));
+    app.post('/api/motor/proyectos/:id/ganchos', h((req) => motorReels.sacarGanchos(req.params.id, req.body || {}), true));
+    app.get('/api/motor/proyectos/:id/palabras', h((req) => motorReels.palabras(req.params.id)));
+    app.patch('/api/motor/versiones/:id', h((req) => motorReels.editarVersion(req.params.id, req.body || {}), true));
     app.post('/api/motor/proyectos/:id/versiones', h((req) => motorReels.crearVersiones(req.params.id), true));
     app.put('/api/motor/firma', h((req) => motorReels.ponerFirma(req.body || {}), true));
-    app.post('/api/motor/proyectos/:id/aprobar', h((req) => motorReels.aprobarTodas(req.params.id), true));
-    app.post('/api/motor/versiones/:id/aprobar', h((req) => motorReels.aprobar(req.params.id), true));
+    app.post('/api/motor/proyectos/:id/aprobar', h((req) => motorReels.aprobarTodas(req.params.id, req.body || {}), true));
+    app.post('/api/motor/versiones/:id/aprobar', h((req) => motorReels.aprobar(req.params.id, req.body || {}), true));
     app.delete('/api/motor/versiones/:id', h((req) => motorReels.descartar(req.params.id), true));
     app.put('/api/motor/cola', h((req) => motorReels.ponerCola(req.body || {}), true));
     app.post('/api/motor/cola/programar', h(() => motorReels.programar(), true));
@@ -1165,7 +1167,7 @@ function main() {
   const conversiones = createConversiones({ jarvis, archivos, disenos, emitir, alCambiar: onChange });
   const rotacion = createRotacion({ db, jarvis, archivos, publicadorIg, instagram, dirAudios: path.join(path.dirname(cfg.dbPath), 'rotacion-audios'), dirRevision: path.join(cfg.vaultPath, '.rotacion-revision'), redactar: (o) => asistente.redactar(o), alCambiar: onChange, log: (m) => console.log(`  [Rotación] ${m}`) });
   rotacion.iniciar();
-  const motorReels = createMotorReels({ db, jarvis, archivos, publicadorIg, redactar: (o) => asistente.redactar(o), dirRevision: path.join(cfg.vaultPath, '.motor-revision'), alCambiar: onChange, log: (m) => console.log(`  [Motor de reels] ${m}`) });
+  const motorReels = createMotorReels({ db, jarvis, archivos, publicadorIg, rotacion, redactar: (o) => asistente.redactar(o), dirRevision: path.join(cfg.vaultPath, '.motor-revision'), alCambiar: onChange, log: (m) => console.log(`  [Motor de reels] ${m}`) });
   const actualizar = createActualizar({ dir: ROOT, dataDir: path.dirname(cfg.dbPath),
     ocupado: () => asistente.estado().ocupado || asistente.estado({ conversacion: 'laboratorio' }).ocupado || disenos?.listar().some((d) => d.estado === 'exportando') });
   // Miniaturas de la biblioteca: las que falten se hacen al rato de arrancar, sin prisa
