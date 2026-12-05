@@ -289,10 +289,7 @@ export function Biblioteca({ piezas, publicados = [], carpetas, onAbrir, onProgr
       {!deposito && <div className="carpetas-chips">
         <button className={`chip${abierta === null ? ' on' : ''}`} onClick={() => setAbierta(null)}>Todas <span className="cuenta">{piezas.length}</span></button>
         {publicados.length > 0 && <button className={`chip chip-publicados${verPublicados ? ' on' : ''}`} onClick={() => { setAbierta(PUBLICADOS); setMarcadas([]); }} title="Lo que ya publicaste, para volver a subirlo otro día"><Icon name="checkCircle" />Publicados <span className="cuenta">{publicados.length}</span></button>}
-        {carpetas.length > 0 && <button className={`chip${abierta === '' ? ' on' : ''}`} onClick={() => setAbierta('')}>Sin carpeta <span className="cuenta">{sinCarpeta}</span></button>}
-        {raices.map((c) => (
-          <button key={c.nombre} className={`chip${carpeta && (carpeta === c.nombre || carpeta.startsWith(`${c.nombre}/`)) ? ' on' : ''}`} onClick={() => setAbierta(c.nombre)}><Icon name="folder" />{c.nombre} <span className="cuenta">{enArbol(c.nombre)}</span></button>
-        ))}
+        {carpetas.length > 0 && <FiltroCarpetas raices={raices} abierta={abierta} carpeta={carpeta} sinCarpeta={sinCarpeta} enArbol={enArbol} onElegir={setAbierta} />}
         {nueva === null ? <button className="chip discontinuo" onClick={() => setNueva('')}><Icon name="plus" />Nueva carpeta</button> : (
           <span className="en-linea">
             <input autoFocus className="campo" placeholder="Nombre de la carpeta" value={nueva} onChange={(e) => setNueva(e.target.value)} onKeyDown={teclas(crearCarpeta, () => setNueva(null))} />
@@ -407,6 +404,47 @@ export function Biblioteca({ piezas, publicados = [], carpetas, onAbrir, onProgr
           onSaltar={() => setCola((c) => c.slice(1))}
           onHecho={() => { setCola((c) => c.slice(1)); recargar(); }}
         />
+      )}
+    </div>
+  );
+}
+
+// Las carpetas no salen todas a la vista: un botón abre la lista, con buscador, y se elige la que se quiere ver
+function FiltroCarpetas({ raices, abierta, carpeta, sinCarpeta, enArbol, onElegir }) {
+  const [abierto, setAbierto] = useState(false);
+  const [busca, setBusca] = useState('');
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!abierto) return undefined;
+    const fuera = (e) => { if (!ref.current?.contains(e.target)) setAbierto(false); };
+    const esc = (e) => e.key === 'Escape' && setAbierto(false);
+    document.addEventListener('mousedown', fuera);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', fuera); document.removeEventListener('keydown', esc); };
+  }, [abierto]);
+  const raiz = carpeta ? carpeta.split('/')[0] : null;
+  const elegida = abierta === '' ? 'Sin carpeta' : raiz;
+  const b = normaliza(busca.trim());
+  const visibles = raices.filter((c) => !b || normaliza(c.nombre).includes(b));
+  const elegir = (v) => { onElegir(v); setAbierto(false); setBusca(''); };
+  return (
+    <div className="filtro-carpetas" ref={ref}>
+      <button type="button" className={`chip${elegida ? ' on' : ''}`} onClick={() => setAbierto(!abierto)} aria-expanded={abierto}>
+        <Icon name="folder" />{elegida || `Carpetas (${raices.length})`}{elegida && <span className="cuenta">{abierta === '' ? sinCarpeta : enArbol(raiz)}</span>}
+        <span className="filtro-flecha">▾</span>
+      </button>
+      {elegida && <button type="button" className="link-btn" onClick={() => onElegir(null)}>Quitar filtro</button>}
+      {abierto && (
+        <div className="filtro-carpetas-menu panel">
+          <input autoFocus className="campo" placeholder="Buscar carpeta…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          <div className="filtro-carpetas-lista">
+            {!b && <button type="button" className={abierta === '' ? 'on' : ''} onClick={() => elegir('')}><span>Sin carpeta</span><small>{sinCarpeta}</small></button>}
+            {visibles.map((c) => (
+              <button type="button" key={c.nombre} className={raiz === c.nombre ? 'on' : ''} onClick={() => elegir(c.nombre)}><Icon name="folder" size={13} /><span>{c.nombre}</span><small>{enArbol(c.nombre)}</small></button>
+            ))}
+            {!visibles.length && <div className="vacio">Ninguna carpeta se llama así.</div>}
+          </div>
+        </div>
       )}
     </div>
   );
