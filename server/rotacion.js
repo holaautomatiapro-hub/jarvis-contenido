@@ -639,11 +639,13 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   }
 
   let trabajando = false;
-  async function planificar(fecha, { rehacer = false } = {}) {
+  // completar: si ese día ya tiene plan, no se toca lo que hay y solo se añade en los huecos libres lo del fondo que
+  // aún no está (p. ej. las stories que entraron después de preparar el día)
+  async function planificar(fecha, { rehacer = false, completar = false } = {}) {
     if (trabajando) throw new RotacionError('Ya se está preparando un plan: espera a que termine');
     const c = config();
     const yaHay = planDe(fecha);
-    if (yaHay.length && !rehacer) return { fecha, programadas: 0, yaEstaba: true };
+    if (yaHay.length && !rehacer && !completar) return { fecha, programadas: 0, yaEstaba: true };
     trabajando = true;
     const tmp = mkdtempSync(path.join(os.tmpdir(), 'jarvis-rotacion-'));
     try {
@@ -667,7 +669,10 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const ap = c.aprender ? aprendizaje() : null;
       const aprende = Boolean(ap?.activo);
       const { elegidos, pendientes, descansan } = elegir({ fondo: conTipo().filter((f) => !usados.has(f.id)).map((f) => conRendimiento(f, ap)), ayer, n: horas.length, aprender: aprende, fecha });
-      if (!elegidos.length) throw new RotacionError('No hay nada en la rotación con su tipo: añade contenido o clasifícalo');
+      if (!elegidos.length) {
+        if (quedan.length) return { fecha, programadas: 0, nadaNuevo: true };
+        throw new RotacionError('No hay nada en la rotación con su tipo: añade contenido o clasifícalo');
+      }
       db.prepare('UPDATE rotacion_fondo SET pendiente = 0').run();
       for (const id of pendientes) db.prepare('UPDATE rotacion_fondo SET pendiente = 1 WHERE id = ?').run(id);
       // Los tipos alternados y, si está aprendiendo, lo mejor a las mejores horas. Si hay menos piezas que huecos, se
@@ -737,7 +742,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       try { await ingerir(); } catch (e) { apuntar('error', `Stories: ${e.message}`); }
       // Que JARVIS termine de clasificar lo nuevo antes de planificar (como mucho 10 minutos)
       for (let i = 0; i < 300 && clasificando.size; i++) await new Promise((ok) => setTimeout(ok, esperaMs));
-      try { await planificar(sumar(hoy, 1)); } catch (e) { apuntar('error', `Plan de mañana: ${e.message}`); }
+      // Si mañana ya se preparó a mano durante el día, se completa con lo que haya entrado después
+      try { await planificar(sumar(hoy, 1), { completar: true }); } catch (e) { apuntar('error', `Plan de mañana: ${e.message}`); }
       try { limpiar(); } catch { /* otra vez será */ }
       return 'noche';
     }

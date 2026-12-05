@@ -153,6 +153,16 @@ describe('Rotación', () => {
       const r7 = await rot.planificar('2026-12-07');
       assert.equal(r7.programadas, 4);
       assert.deepEqual(rot.verPlan('2026-12-07').map((x) => x.hora), ['07:00', '12:10', '16:50', '22:00']);
+      // Si el día ya estaba preparado y entra algo nuevo después, se añade sin tocar lo que había
+      const antes = rot.verPlan('2026-12-07').map((x) => x.pieza.id);
+      const p4 = jarvis.crearPieza({ titulo: 'Otra', estado: 'listo', archivos: [await guardar(foto, 'otra.jpg', 'image/jpeg')] });
+      rot.anadirDeBiblioteca({ piezas: [p4.id], tipo: 'exito' });
+      const r7b = await rot.planificar('2026-12-07', { completar: true });
+      assert.equal(r7b.programadas, 1, JSON.stringify(r7b));
+      const despues = rot.verPlan('2026-12-07');
+      assert.equal(despues.length, 5);
+      for (const id of antes) assert.ok(despues.some((x) => x.pieza.id === id), 'lo ya programado sigue igual');
+      assert.equal((await rot.planificar('2026-12-07', { completar: true })).nadaNuevo, true, 'sin nada nuevo no se duplica');
       const e = await rot.estado();
       assert.equal(e.fondo.porTipo.reflexion, 1);
       assert.ok(e.registro.some((r) => /2026-12-06: 4 programadas/.test(r.detalle)));
