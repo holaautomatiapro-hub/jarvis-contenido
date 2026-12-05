@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { api, useRecurso } from '../../lib/api.js';
 import { subirArchivo, urlMiniatura } from '../contenido/comun.jsx';
 import { SeccionCaption, SeccionSubtitulos, SeccionTitulos } from './MotorEstilo.jsx';
+import { fuenteDe } from '../../lib/estiloReel.js';
+
+const FUENTE_NOMBRE = (id) => fuenteDe(id)?.nombre || id;
 
 // Motor de reels: grabas una vez (el cuerpo del guion y varios hooks) y salen muchas versiones para publicarlas como
 // reels de prueba todo el mes. 1 el bruto · 2 los cuerpos · 3 los hooks · 4 las versiones · y la cola en el calendario.
@@ -103,7 +106,12 @@ function Subir({ etiqueta, multiple = false, onSubidos, deshabilitado }) {
   );
 }
 
+// Los 5 pasos de una grabación van en pestañas: solo se ve el paso abierto, con Anterior / Siguiente al pie
+const PasoAbierto = createContext(null);
 function Paso({ n, titulo, ayuda, children, extra = null }) {
+  const abierto = useContext(PasoAbierto);
+  if (abierto && String(abierto.paso) !== String(n)) return null;
+  const k = Number(n);
   return (
     <div className="panel panel-pad motor-paso">
       <div className="panel-head">
@@ -111,6 +119,27 @@ function Paso({ n, titulo, ayuda, children, extra = null }) {
         {extra}
       </div>
       {children}
+      {abierto && (
+        <div className="motor-paso-pie">
+          {k > 1 ? <button type="button" className="btn btn-sec" onClick={() => abierto.ir(k - 1)}><Icon name="chevron" size={14} style={{ transform: 'rotate(180deg)' }} />{abierto.nombres[k - 2]}</button> : <span />}
+          {k < abierto.nombres.length && <button type="button" className="btn" onClick={() => abierto.ir(k + 1)}>{abierto.nombres[k]}<Icon name="chevron" size={14} /></button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const leerPaso = (id) => { try { return Number(localStorage.getItem(`motor-paso-${id}`)) || 1; } catch { return 1; } };
+
+function Pasos({ pasos, paso, ir }) {
+  return (
+    <div className="motor-pasos" role="tablist">
+      {pasos.map((x, i) => (
+        <button key={i} type="button" role="tab" aria-selected={paso === i + 1} className={`motor-paso-tab${paso === i + 1 ? ' on' : ''}${x.hecho ? ' hecho' : ''}`} onClick={() => ir(i + 1)}>
+          <span className="motor-paso-num">{x.hecho && paso !== i + 1 ? <Icon name="check" size={12} /> : i + 1}</span>
+          <span className="motor-paso-txt"><b>{x.nombre}</b>{x.dato && <small>{x.dato}</small>}</span>
+        </button>
+      ))}
     </div>
   );
 }
@@ -190,9 +219,34 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
     if (p.entero) return [...m].map(([clip, vs]) => ({ id: clip, titulo: null, versiones: vs }));
     return [...m].map(([clip, vs]) => ({ id: clip, titulo: `Clip ${String(clip).padStart(2, '0')}${p.clips.find((c) => c.id === clip)?.idea ? ` · ${p.clips.find((c) => c.id === clip).idea}` : ''}`, versiones: vs }));
   }, [cortes, p.versiones, p.clips]);
+  const [paso, setPaso] = useState(() => leerPaso(p.id));
+  useEffect(() => { setPaso(leerPaso(p.id)); }, [p.id]);
+  const ir = (n) => {
+    setPaso(n);
+    try { localStorage.setItem(`motor-paso-${p.id}`, String(n)); } catch { /* sin almacenamiento: no pasa nada */ }
+    window.scrollTo?.({ top: 0, behavior: 'smooth' });
+  };
+  const c0 = p.clips?.[0];
+  const pasos = cortes
+    ? [
+        { nombre: 'El vídeo', hecho: transcrito, dato: p.bruto ? (transcrito ? 'Transcrito' : 'Sin transcribir') : 'Sin vídeo' },
+        { nombre: 'Los títulos', hecho: Boolean(c0?.titulos?.length), dato: c0?.titulos?.length ? `${c0.titulos.length} títulos${p.n_ganchos > 1 ? ` · ${p.n_ganchos} arranques` : ''}` : sacando ? 'Proponiendo…' : '' },
+        { nombre: 'Los subtítulos', hecho: transcrito, dato: p.sub_estilo ? `${FUENTE_NOMBRE(p.sub_estilo.fuente)} · ${p.sub_estilo.animacion}` : '' },
+        { nombre: 'El caption', hecho: Boolean(c0?.textos?.some(Boolean)), dato: p.escribiendo ? 'Escribiendo…' : '' },
+        { nombre: 'Los vídeos', hecho: p.versiones.length > 0, dato: p.versiones.length ? `${p.versiones.length} montados${porRevisar ? ` · ${porRevisar} por revisar` : ''}` : `${p.total} por montar` },
+      ]
+    : [
+        { nombre: 'El bruto', hecho: transcrito, dato: p.frases.length ? `${p.frases.length} frases` : p.bruto ? 'Sin partir' : 'Sin vídeo' },
+        { nombre: 'Los cuerpos', hecho: usables > 0, dato: usables ? `${usables} elegidos` : '' },
+        { nombre: 'Los hooks', hecho: p.hooks.length > 0, dato: p.hooks.length ? `${p.hooks.length} hooks` : 'Sin hooks' },
+        { nombre: 'El texto del pie', hecho: Boolean(p.caption), dato: '' },
+        { nombre: 'Los vídeos', hecho: p.versiones.length > 0, dato: p.versiones.length ? `${p.versiones.length} montados${porRevisar ? ` · ${porRevisar} por revisar` : ''}` : `${p.total} por montar` },
+      ];
+  const abierto = { paso: Math.min(Math.max(1, paso), 5), ir, nombres: pasos.map((x) => x.nombre) };
 
   return (
-    <>
+    <PasoAbierto.Provider value={abierto}>
+      <Pasos pasos={pasos} paso={abierto.paso} ir={ir} />
       <Paso
         n="1"
         titulo={cortes ? 'El vídeo' : 'El bruto'}
@@ -247,7 +301,7 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
             <SeccionSubtitulos p={p} cambiar={cambiar} Paso={Paso} />
             <SeccionCaption p={p} d={d} cambiar={cambiar} hacer={hacer} Paso={Paso} Firma={Firma} />
           </>
-        ) : (
+        ) : abierto.paso > 1 && abierto.paso < 5 && (
           <div className="panel panel-pad aviso">
             Esta grabación es de la versión anterior (clips cortados del vídeo). Ahora el Motor monta el vídeo entero con distintos títulos.
             <button className="btn" onClick={() => window.confirm('Se quitan los clips que hay ahora (los vídeos ya montados se quedan). ¿Seguro?') && cambiar({ entero: true })}>Pasar al vídeo entero</button>
@@ -300,29 +354,31 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
         </>
       )}
 
-      <div className="panel panel-pad motor-total">
-        <div className="motor-cuenta">
-          {cortes ? (
-            p.entero
-              ? <><div><b>1</b><small>vídeo entero</small></div><span>×</span><div><b>{p.clips[0]?.elegidos?.length || 0}</b><small>títulos marcados</small></div><span>=</span></>
-              : <><div><b>{p.clips.length}</b><small>clips</small></div><span>×</span><div><b>3</b><small>títulos</small></div><span>=</span></>
-          ) : (
-            <><div><b>{Math.max(1, p.hooks.length)}</b><small>{p.hooks.length ? 'hooks' : 'sin hook'}</small></div><span>×</span><div><b>{usables}</b><small>cuerpos</small></div><span>=</span></>
-          )}
-          <div className="total"><b>{p.total}</b><small>vídeos</small></div>
-        </div>
-        <button className="btn" disabled={!p.nuevas || creando || !transcrito || (p.encuadre === 'doble' && !p.arriba)} onClick={() => hacer(() => api(`/api/motor/proyectos/${p.id}/versiones`, { method: 'POST' }), 'Montando: van apareciendo abajo según se terminan, ya revisados.')}>
-          <Icon name="sparkle" size={14} />{creando ? 'Montando…' : p.nuevas ? `Montar ${p.nuevas} ${p.nuevas === p.total ? '' : 'nuevos '}vídeos` : p.versiones.length ? 'Ya están todos montados' : 'Montar los vídeos'}
-        </button>
-      </div>
-
-      {p.versiones.length > 0 && (
+      {(
         <Paso
           n="5"
-          titulo={`Los vídeos (${p.versiones.length})`}
+          titulo={p.versiones.length ? `Los vídeos (${p.versiones.length})` : 'Los vídeos'}
           ayuda="Cada uno está revisado: que se abre, que dura lo que debe y que el título no tapa la cara. Los que apruebas pasan a la cola; los que descartas se borran."
           extra={porRevisar > 0 && <button className="btn" onClick={() => hacer(() => api(`/api/motor/proyectos/${p.id}/aprobar`, { method: 'POST' }), (r) => `${r.aprobadas} aprobados: ya están en la cola.`)}><Icon name="check" size={14} />Aprobar los {porRevisar}</button>}
         >
+          <div className="motor-total">
+            <div className="motor-cuenta">
+              {cortes ? (
+                p.entero
+                  ? p.n_ganchos > 1
+                    ? <><div><b>{p.n_ganchos}</b><small>arranques</small></div><span>·</span><div><b>{(c0?.titulos || []).length}</b><small>títulos</small></div><span>=</span></>
+                    : <><div><b>1</b><small>vídeo entero</small></div><span>×</span><div><b>{c0?.elegidos?.length || 0}</b><small>títulos marcados</small></div><span>=</span></>
+                  : <><div><b>{p.clips.length}</b><small>clips</small></div><span>×</span><div><b>3</b><small>títulos</small></div><span>=</span></>
+              ) : (
+                <><div><b>{Math.max(1, p.hooks.length)}</b><small>{p.hooks.length ? 'hooks' : 'sin hook'}</small></div><span>×</span><div><b>{usables}</b><small>cuerpos</small></div><span>=</span></>
+              )}
+              <div className="total"><b>{p.total}</b><small>vídeos</small></div>
+            </div>
+            <button className="btn" disabled={!p.nuevas || creando || !transcrito || (p.encuadre === 'doble' && !p.arriba)} onClick={() => hacer(() => api(`/api/motor/proyectos/${p.id}/versiones`, { method: 'POST' }), 'Montando: van apareciendo abajo según se terminan, ya revisados.')}>
+              <Icon name="sparkle" size={14} />{creando ? 'Montando…' : p.nuevas ? `Montar ${p.nuevas} ${p.nuevas === p.total ? '' : 'nuevos '}vídeos` : p.versiones.length ? 'Ya están todos montados' : 'Montar los vídeos'}
+            </button>
+          </div>
+          {!p.versiones.length && <div className="vacio">Cuando montes los vídeos aparecen aquí, revisados, para aprobarlos o descartarlos.</div>}
           {grupos.map((g) => (
             <div key={g.id} className="motor-grupo">
               {g.titulo && <div className="label motor-sub">{g.titulo}</div>}
@@ -333,7 +389,7 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
           ))}
         </Paso>
       )}
-    </>
+    </PasoAbierto.Provider>
   );
 }
 
