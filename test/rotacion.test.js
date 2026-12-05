@@ -9,7 +9,7 @@ import { createVault } from '../server/vault.js';
 import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
-import { huecos, alternar, elegir, leerTipo, leerCaptions, promptTipo, promptCaptions, argsFoto, argsVideoAudio, createRotacion } from '../server/rotacion.js';
+import { huecos, alternar, elegir, leerTipo, leerCaptions, promptTipo, promptCaptions, argsFoto, argsVideoAudio, createRotacion, resumenPanel } from '../server/rotacion.js';
 
 describe('Rotación', () => {
   test('30 publicaciones de 7:00 a 22:00, repartidas', () => {
@@ -158,4 +158,52 @@ describe('Rotación', () => {
       assert.ok(e.registro.some((r) => /2026-12-06: 4 programadas/.test(r.detalle)));
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
+});
+
+test('panel de control: hoy, el mes frente al objetivo, reproducciones (sin las de menos de 24 h), horas y fallos', () => {
+  const ahora = new Date(2026, 11, 5, 15, 0); // 5 de diciembre, 15:00 (hora local)
+  const en = (d, h, m = 0) => new Date(2026, 11, d, h, m).toISOString();
+  const media = [
+    // Días 1 a 4: 30 al día no; 2 al día, con reproducciones
+    ...[1, 2, 3, 4].flatMap((d) => [{ id: `a${d}`, fecha: en(d, 8), views: 1000 * d, alcance: 500 }, { id: `b${d}`, fecha: en(d, 19), views: 3000, alcance: 900 }]),
+    { id: 'hoy1', fecha: en(5, 9), views: 50, alcance: 40 }, // de hoy: aún no cuenta en las medias
+    { id: 'nov', fecha: new Date(2026, 10, 20, 10).toISOString(), views: 1000 }, // del mes pasado
+  ];
+  const piezas = [
+    { id: 1, titulo: 'Publicada por JARVIS, sin sincronizar', fecha: '2026-12-05', hora: '10:00', publicar_ig: 1, ig_estado: 'publicado', ig_publicado_en: en(5, 10), ig_media_id: 'nuevo' },
+    { id: 2, titulo: 'Ya sincronizada', fecha: '2026-12-05', hora: '09:00', publicar_ig: 1, ig_estado: 'publicado', ig_publicado_en: en(5, 9), ig_media_id: 'hoy1' },
+    { id: 3, titulo: 'Falló', fecha: '2026-12-05', hora: '11:00', publicar_ig: 1, ig_estado: 'error', ig_error: 'Vídeo demasiado largo' },
+    { id: 4, titulo: 'Por salir', fecha: '2026-12-05', hora: '18:00', publicar_ig: 1, ig_estado: null },
+    { id: 5, titulo: 'Mañana', fecha: '2026-12-06', hora: '08:00', publicar_ig: 1, ig_estado: null },
+  ];
+  const r = resumenPanel({ media, piezas, historias: [{ fecha: en(5, 8) }, { fecha: en(2, 8) }], serie: [{ fecha: '2026-12-02', metrica: 'nuevos', valor: 12 }, { fecha: '2026-12-04', metrica: 'nuevos', valor: 8 }, { fecha: '2026-12-04', metrica: 'seguidores', valor: 5400 }], porDia: 30, ahora });
+  assert.equal(r.hoy.publicadas, 2); // la sincronizada y la de JARVIS, sin contar dos veces
+  assert.equal(r.hoy.pendientes, 1);
+  assert.equal(r.hoy.proxima, '18:00');
+  assert.deepEqual(r.hoy.fallidas.map((f) => [f.id, f.error]), [[3, 'Vídeo demasiado largo']]);
+  assert.equal(r.manana.programadas, 1);
+  assert.equal(r.mes.objetivo, 930);
+  assert.equal(r.mes.publicadas, 10);
+  assert.equal(r.mes.esperado, 120 + 3); // 4 días completos a 30 + las 3 de hoy cuya hora ya pasó
+  assert.equal(r.mes.diferencia, 10 - 123);
+  assert.equal(r.mes.mediaDiaria, 2);
+  assert.equal(r.mes.proyeccion, 10 + 1 + 2 * 26);
+  // Media de diciembre sin las de menos de 24 h (la del 4 a las 19:00 y las de hoy): (1000+2000+3000+4000 + 3×3000) / 7
+  assert.equal(r.vistas.media, 2714);
+  assert.equal(r.vistas.mediaAntes, 1000);
+  assert.equal(r.vistas.cambio, 171);
+  assert.equal(r.vistas.total, 22050);
+  assert.equal(r.vistas.sinMadurar, 3);
+  assert.equal(r.seguidores.nuevosMes, 20);
+  assert.equal(r.seguidores.total, 5400);
+  assert.deepEqual([r.historias.mes, r.historias.hoy], [2, 1]);
+  assert.equal(r.pulso.length, 14);
+  assert.deepEqual(r.pulso.at(-1), { fecha: '2026-12-05', publicadas: 2, vistas: 50, media: 50 });
+  const f = Object.fromEntries(r.franjas.map((x) => [x.desde, x.media]));
+  assert.equal(f[6], 2500); // las de las 8:00
+  assert.equal(f[18], 3000); // las de las 19:00
+  assert.equal(r.mejores[0].views, 4000);
+  assert.equal(r.peores[0].views, 1000);
+  // Objetivo puesto a mano
+  assert.equal(resumenPanel({ media, piezas, porDia: 30, objetivoMes: 600, ahora }).mes.objetivo, 600);
 });

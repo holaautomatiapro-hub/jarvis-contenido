@@ -372,6 +372,8 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
   // Rotación (Contenido → Rotación): muchas publicaciones al día reciclando el contenido, sola cada noche
   if (rotacion) {
     app.get('/api/rotacion', h(() => rotacion.estado()));
+    app.get('/api/rotacion/panel', h(() => rotacion.panel()));
+    app.post('/api/rotacion/reintentar', h((req) => rotacion.reintentar(Array.isArray(req.body?.ids) ? req.body.ids : []), true));
     app.put('/api/rotacion/ajustes', h((req) => rotacion.ponerAjustes(req.body || {}), true));
     app.post('/api/rotacion/audios', h((req) => rotacion.subirAudio(req, String(req.query.nombre || '')), true));
     app.get('/api/rotacion/audios/:nombre', (req, res) => {

@@ -34,7 +34,7 @@ export const TIPOS = [
   { id: 'cta', nombre: 'CTA', audio: true },
 ];
 const TIPO = Object.fromEntries(TIPOS.map((t) => [t.id, t]));
-export const AJUSTES = { activa: false, porDia: 30, desde: '07:00', hasta: '22:00', ingesta: '23:00', cierre: '', conAudio: Object.fromEntries(TIPOS.map((t) => [t.id, t.audio])), segundosFoto: 7 };
+export const AJUSTES = { activa: false, porDia: 30, desde: '07:00', hasta: '22:00', ingesta: '23:00', cierre: '', conAudio: Object.fromEntries(TIPOS.map((t) => [t.id, t.audio])), segundosFoto: 7, objetivoMes: 0 };
 const AUDIO = /\.(mp3|m4a|aac|wav|ogg)$/i;
 const VIDEO = /^video\//;
 const IMAGEN = /^image\//;
@@ -165,6 +165,108 @@ export function argsVideoAudio({ video, audio, duracion, salida }) {
 }
 
 // ---------- La rotación ----------
+// ---------- El panel de control (cifras de todo lo que sale en Instagram, lo programe la rotación, Grok o tú) ----------
+// Cuenta con lo que JARVIS ve en Instagram (ig_media, que se sincroniza cada pocas horas) y con lo que ha publicado él
+// mismo (por si la sincronización aún no ha pasado). Las medias de reproducciones dejan fuera lo publicado hace menos de
+// 24 h, que todavía está subiendo y bajaría la media sin motivo.
+const DIA_MS = 86_400_000;
+const diaLocal = (iso) => new Date(iso).toLocaleDateString('sv-SE');
+const sumarDia = (f, n) => { const d = new Date(`${f}T12:00:00`); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
+const mediaDe = (l) => (l.length ? Math.round(l.reduce((a, x) => a + x, 0) / l.length) : null);
+const variacion = (a, b) => (a == null || !b ? null : Math.round((a / b - 1) * 100));
+export const FRANJAS = [[6, 9], [9, 12], [12, 15], [15, 18], [18, 21], [21, 24]];
+
+export function resumenPanel({ media = [], piezas = [], historias = [], serie = [], porDia = 30, objetivoMes = 0, ahora = new Date() }) {
+  const hoy = ahora.toLocaleDateString('sv-SE');
+  const yaHora = ahora.toTimeString().slice(0, 5);
+  const mes = hoy.slice(0, 7);
+  const [y, m] = mes.split('-').map(Number);
+  const diasMes = new Date(y, m, 0).getDate();
+  const diaN = Number(hoy.slice(8));
+  const mesAntes = new Date(y, m - 2, 15).toLocaleDateString('sv-SE').slice(0, 7);
+  const objetivo = objetivoMes > 0 ? objetivoMes : porDia * diasMes;
+
+  // Todo lo publicado: lo de Instagram + lo que publicó JARVIS y aún no ha llegado en la sincronización
+  const pubs = media.filter((x) => x.fecha).map((x) => {
+    const d = new Date(x.fecha);
+    return { id: x.id, dia: diaLocal(x.fecha), hora: d.getHours(), madura: ahora - d >= DIA_MS, views: x.views ?? null, alcance: x.alcance ?? null, permalink: x.permalink || null, miniatura: x.miniatura || null, caption: x.caption || '', formato: x.formato || null };
+  });
+  const vistos = new Set(pubs.map((x) => x.id));
+  for (const p of piezas) {
+    if (p.ig_estado !== 'publicado' || !p.ig_publicado_en || (p.ig_media_id && vistos.has(p.ig_media_id))) continue;
+    const d = new Date(p.ig_publicado_en);
+    pubs.push({ id: p.ig_media_id || `pieza-${p.id}`, dia: diaLocal(p.ig_publicado_en), hora: d.getHours(), madura: ahora - d >= DIA_MS, views: null, alcance: null, permalink: p.ig_permalink || null, miniatura: null, caption: p.titulo || '', formato: null });
+  }
+  const delDia = (f) => pubs.filter((x) => x.dia === f);
+  const delMes = (mm) => pubs.filter((x) => x.dia.startsWith(mm));
+  const conVistas = (l) => l.filter((x) => x.madura && x.views != null).map((x) => x.views);
+
+  // Hoy y mañana: lo programado para publicarse solo (lo cargue quien lo cargue)
+  const programadas = (f) => piezas.filter((p) => p.publicar_ig && p.fecha === f);
+  const progHoy = programadas(hoy);
+  const pendientesHoy = progHoy.filter((p) => !p.ig_estado || p.ig_estado === 'procesando');
+  const fallidas = progHoy.filter((p) => p.ig_estado === 'error').map((p) => ({ id: p.id, titulo: p.titulo, hora: p.hora || null, error: p.ig_error || null }))
+    .sort((a, b) => String(a.hora).localeCompare(String(b.hora)));
+  const proxima = pendientesHoy.map((p) => p.hora).filter((h) => h && h > yaHora).sort()[0] || null;
+  const publicadasHoy = delDia(hoy).length;
+
+  // El mes: cuántas, el ritmo que haría falta a estas alturas y cómo acabaría siguiendo así
+  const esteMes = delMes(mes);
+  const antesDeHoy = esteMes.length - publicadasHoy;
+  const mediaDiaria = diaN > 1 ? antesDeHoy / (diaN - 1) : publicadasHoy;
+  // Lo que tocaría llevar: los días ya pasados completos + lo de hoy cuya hora ya llegó
+  const cupoDia = objetivo / diasMes;
+  const esperado = Math.round(cupoDia * (diaN - 1) + Math.min(cupoDia, progHoy.filter((p) => p.hora && p.hora <= yaHora).length));
+  const proyeccion = Math.round(esteMes.length + pendientesHoy.length + mediaDiaria * (diasMes - diaN));
+
+  const vMes = conVistas(esteMes);
+  const vAntes = conVistas(delMes(mesAntes));
+  const hace7 = sumarDia(hoy, -7);
+  const v7 = conVistas(pubs.filter((x) => x.dia > hace7));
+  const v7antes = conVistas(pubs.filter((x) => x.dia <= hace7 && x.dia > sumarDia(hoy, -14)));
+
+  // Pulso de los últimos 14 días
+  const pulso = Array.from({ length: 14 }, (_, i) => {
+    const f = sumarDia(hoy, i - 13);
+    const l = delDia(f);
+    const v = l.filter((x) => x.views != null).map((x) => x.views);
+    return { fecha: f, publicadas: l.length, vistas: v.length ? v.reduce((a, x) => a + x, 0) : null, media: mediaDe(v) };
+  });
+
+  // A qué horas funcionan mejor (últimos 30 días, ya maduras)
+  const hace30 = sumarDia(hoy, -30);
+  const recientes = pubs.filter((x) => x.dia > hace30 && x.madura && x.views != null);
+  const franjas = FRANJAS.map(([a, b]) => {
+    const v = recientes.filter((x) => x.hora >= a && x.hora < b).map((x) => x.views);
+    return { desde: a, hasta: b, publicaciones: v.length, media: mediaDe(v) };
+  });
+
+  const ordenadas = esteMes.filter((x) => x.views != null).sort((a, b) => b.views - a.views);
+  const ficha = (x) => ({ id: x.id, dia: x.dia, views: x.views, alcance: x.alcance, permalink: x.permalink, miniatura: x.miniatura, formato: x.formato, caption: String(x.caption).split('\n')[0].slice(0, 120) });
+
+  const seguidores = [...serie].filter((s) => s.metrica === 'seguidores').sort((a, b) => a.fecha.localeCompare(b.fecha)).at(-1)?.valor ?? null;
+  const nuevos = serie.filter((s) => s.metrica === 'nuevos' && s.fecha.startsWith(mes));
+
+  return {
+    fecha: hoy, porDia, diasMes, dia: diaN,
+    hoy: { publicadas: publicadasHoy, programadas: progHoy.length, pendientes: pendientesHoy.length, fallidas, proxima },
+    manana: { programadas: programadas(sumarDia(hoy, 1)).length },
+    mes: { publicadas: esteMes.length, objetivo, automatico: !(objetivoMes > 0), esperado, diferencia: esteMes.length - esperado, proyeccion, mediaDiaria: Math.round(mediaDiaria * 10) / 10 },
+    vistas: {
+      media: mediaDe(vMes), con: vMes.length, total: esteMes.reduce((a, x) => a + (x.views || 0), 0),
+      mediaAntes: mediaDe(vAntes), cambio: variacion(mediaDe(vMes), mediaDe(vAntes)),
+      media7: mediaDe(v7), cambio7: variacion(mediaDe(v7), mediaDe(v7antes)),
+      alcance: esteMes.reduce((a, x) => a + (x.alcance || 0), 0),
+      sinMadurar: esteMes.filter((x) => !x.madura).length,
+    },
+    seguidores: { total: seguidores, nuevosMes: nuevos.length ? nuevos.reduce((a, s) => a + s.valor, 0) : null },
+    historias: { mes: historias.filter((h) => h.fecha && diaLocal(h.fecha).startsWith(mes)).length, hoy: historias.filter((h) => h.fecha && diaLocal(h.fecha) === hoy).length },
+    pulso, franjas,
+    mejores: ordenadas.slice(0, 5).map(ficha),
+    peores: ordenadas.filter((x) => x.madura).slice(-3).reverse().map(ficha),
+  };
+}
+
 export function createRotacion({ db, jarvis, archivos, publicadorIg = null, instagram = null, dirAudios, dirRevision = null, redactar = null, env = process.env, ff = rutaFfmpeg, ejecutar = spawn, fetchImpl = fetch, transcribirImpl = sttTranscribir, ahora = () => new Date(), esperaMs = 2000, alCambiar = () => {}, log = () => {} }) {
   db.exec(`CREATE TABLE IF NOT EXISTS rotacion_fondo (
     id INTEGER PRIMARY KEY,
@@ -232,6 +334,11 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const s = Math.round(Number(c.segundosFoto));
       if (!(s >= 3 && s <= 30)) throw new RotacionError('Una foto dura entre 3 y 30 segundos');
       n.segundosFoto = s;
+    }
+    if ('objetivoMes' in c) {
+      const o = Math.round(Number(c.objetivoMes) || 0);
+      if (!(o >= 0 && o <= 5000)) throw new RotacionError('El objetivo del mes va de 0 (automático) a 5000');
+      n.objetivoMes = o;
     }
     if (c.conAudio && typeof c.conAudio === 'object') for (const t of TIPOS) if (t.id in c.conAudio) n.conAudio[t.id] = Boolean(c.conAudio[t.id]);
     aj.guardar('rotacion', n);
@@ -577,6 +684,35 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     };
   }
 
+  // ---------- El panel de control ----------
+  async function panel() {
+    const c = config();
+    const desde = sumar(dia(), -75);
+    const leer = (sql, ...a) => { try { return rows(db.prepare(sql), ...a); } catch { return []; } };
+    const r = resumenPanel({
+      media: leer('SELECT id, formato, caption, permalink, miniatura, fecha, views, alcance FROM ig_media WHERE fecha >= ?', desde),
+      piezas: leer('SELECT id, titulo, fecha, hora, publicar_ig, ig_estado, ig_error, ig_publicado_en, ig_media_id, ig_permalink FROM piezas WHERE (publicar_ig = 1 AND fecha >= ?) OR ig_publicado_en >= ?', sumar(dia(), -1), desde),
+      historias: leer('SELECT fecha FROM ig_historias WHERE fecha >= ?', desde),
+      serie: leer("SELECT fecha, metrica, valor FROM ig_serie WHERE fecha >= ? AND metrica IN ('nuevos', 'seguidores')", desde),
+      porDia: c.porDia, objetivoMes: c.objetivoMes, ahora: ahora(),
+    });
+    const sync = aj.leer('instagram_sync', {});
+    return { ...r, sync: { fin: sync.fin || null, error: sync.error || null }, cupo: await cupoMeta() };
+  }
+
+  // Volver a intentar las que fallaron (salen en cuanto el publicador pase, porque su hora ya llegó)
+  function reintentar(ids = []) {
+    if (!publicadorIg?.marcar) throw new RotacionError('La publicación en Instagram no está disponible');
+    const errores = [];
+    let n = 0;
+    for (const id of ids.slice(0, 100)) {
+      try { publicadorIg.marcar(Number(id), true); n++; } catch (e) { errores.push({ id, error: e.message }); }
+    }
+    if (n) apuntar('reintento', `${n} ${n === 1 ? 'publicación vuelve' : 'publicaciones vuelven'} a intentarse`);
+    alCambiar();
+    return { reintentadas: n, errores };
+  }
+
   // Para La Oficina: qué está haciendo ahora mismo (sin consultar a Meta)
   function actividad() {
     const c = config();
@@ -585,5 +721,5 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return { activa: c.activa, trabajando, clasificando: clasificando.size, publicadas: plan.filter((x) => x.pieza?.ig_estado === 'publicado').length, total: plan.length, proxima: plan.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null };
   }
 
-  return { actividad, estado, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, quitarFondo, clasificarEnFondo, ingerir, planificar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
+  return { actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, quitarFondo, clasificarEnFondo, ingerir, planificar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
 }
