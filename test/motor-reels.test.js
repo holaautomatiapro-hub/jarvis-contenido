@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, createReadStream, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, createReadStream, existsSync, writeFileSync } from 'node:fs';
 import { openDb } from '../server/db.js';
 import { createVault } from '../server/vault.js';
 import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
-import { frases, montarCuerpos, tramos, planCola, argsRender, createMotor, limpiarTramo, validarClips, lineasTitulo, leerCaptions, createTitulador, TITULO, validarApertura, promptVariantes, validarInicio, riesgoMeta } from '../server/motor-reels.js';
+import { frases, montarCuerpos, tramos, planCola, argsRender, createMotor, limpiarTramo, validarClips, lineasTitulo, leerCaptions, createTitulador, TITULO, validarApertura, promptVariantes, validarInicio, riesgoMeta, trozosSubtitulos, listaSubtitulos } from '../server/motor-reels.js';
 
 // Un guion de 6 frases (la última, la llamada a la acción), con el tiempo de cada palabra
 const PALABRAS = [
@@ -100,19 +100,65 @@ describe('Motor de reels', () => {
     assert.equal(leerCaptions('{"captions":["a"]}', 2), null);
   });
 
-  test('títulos con el navegador: Instrument Serif, un solo bloque, 76 % del ancho, por encima de los ojos', { timeout: 120_000 }, async (t) => {
+  test('títulos con el navegador: como los de Instagram, una caja blanca por línea a 64 px, por encima de los ojos', { timeout: 120_000 }, async (t) => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-titulo-'));
     const tit = createTitulador();
     try {
       let m;
-      try { m = await tit.dibujar({ texto: 'El error que comete el 90 % de entrenadores', salida: path.join(dir, 't.png') }); } catch (e) { t.skip(`sin navegador: ${e.message.slice(0, 80)}`); return; }
-      assert.equal(m.y, 270);
-      assert.ok(Math.abs(m.texto - 1080 * 0.76) <= 2, `el texto ocupa ${m.texto}px`);
-      assert.equal(m.w, m.texto + 92, 'margen de 46 px a cada lado');
+      try { m = await tit.dibujar({ texto: 'Deja de compararte con la gente que a la que le va igual de mal que a ti', salida: path.join(dir, 't.png') }); } catch (e) { t.skip(`sin navegador: ${e.message.slice(0, 80)}`); return; }
+      assert.equal(m.fs, TITULO.fs);
+      assert.equal(m.lineas, 2, 'lo largo se parte en dos líneas');
+      assert.ok(Math.abs(m.y - TITULO.y) <= 15, `empieza a la altura pedida (${m.y})`);
+      assert.ok(m.texto <= 1080 * TITULO.ancho + 1, `no pasa del ${TITULO.ancho * 100} % del ancho (${m.texto}px)`);
       assert.ok(m.y + m.h <= 1920 * TITULO.limite + 1);
-      const largo = await tit.dibujar({ texto: 'Esto es un título larguísimo\ncon dos líneas muy muy muy largas de verdad', y: 500, salida: path.join(dir, 't2.png') });
+      const corto = await tit.dibujar({ texto: 'Deja de hacer esto', salida: path.join(dir, 't1.png') });
+      assert.equal(corto.lineas, 1);
+      assert.equal(corto.fs, TITULO.fs, 'el tamaño no crece con los títulos cortos');
+      const largo = await tit.dibujar({ texto: 'Esto es un título larguísimo\ncon dos líneas muy muy muy largas de verdad que no caben', y: 500, salida: path.join(dir, 't2.png') });
       assert.ok(largo.y + largo.h <= 1920 * TITULO.limite + 1, 'si baja demasiado, se encoge');
+      assert.ok(largo.fs < TITULO.fs);
+      // Los subtítulos: una imagen por frase y una vacía
+      const { vacia, imagenes } = await tit.subtitulos({ trozos: [{ ini: 0, fin: 1, texto: 'Hoy te cuento' }, { ini: 1, fin: 2, texto: 'algo que funciona' }], dir });
+      assert.ok(existsSync(vacia) && imagenes.length === 2 && imagenes.every((f) => existsSync(f)));
     } finally { await tit.cerrar(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test('subtítulos: frases cortas al tiempo del vídeo montado, y ffmpeg los pone encima', { timeout: 120_000 }, async () => {
+    const w = [[0, 0.4, 'Hoy'], [0.4, 0.6, 'te'], [0.6, 1.0, 'cuento'], [1.0, 1.3, 'algo.'], [2.5, 2.9, 'Primero'], [2.9, 3.2, 'esto,'], [3.2, 3.6, 'luego'], [3.6, 4.4, 'aquello'], [5.0, 5.4, 'Fin.']];
+    // El vídeo entero
+    const todo = trozosSubtitulos(w, [{ trozos: null, duracion: 6 }]);
+    assert.deepEqual(todo.map((x) => x.texto), ['Hoy te cuento algo.', 'Primero esto', 'luego aquello', 'Fin.']);
+    assert.deepEqual([todo[0].ini, todo[0].fin], [0, 1.55], 'tras el punto, se queda un poco y desaparece en la pausa');
+    assert.equal(todo[1].fin, 3.2, 'la frase dura hasta que empieza la siguiente');
+    // Montado: primero el trozo 2.5–4.4 y luego 0–1.3 (como un gancho delante)
+    const mont = trozosSubtitulos(w, [{ trozos: [[2.5, 4.4]] }, { trozos: [[0, 1.3]] }]);
+    assert.deepEqual(mont.map((x) => [x.texto, x.ini]), [['Primero esto', 0], ['luego aquello', 0.7], ['Hoy te cuento algo.', 1.9]]);
+    assert.ok(mont[1].fin <= 1.9, 'no se sale de su trozo');
+    const lista = listaSubtitulos(todo, { vacia: '/t/v.png', imagenes: ['/t/a.png', '/t/b.png', '/t/c.png', '/t/d.png'], total: 6 });
+    assert.match(lista, /^ffconcat version 1\.0\nfile '\/t\/a\.png'\nduration 1\.550\nfile '\/t\/v\.png'\nduration 0\.950\nfile '\/t\/b\.png'/);
+    assert.match(lista, /file '\/t\/v\.png'\n$/, 'acaba con la vacía repetida (lo pide el concat)');
+    // Con ffmpeg de verdad: un vídeo de 3 s con dos frases encima
+    const ff = await rutaFfmpeg();
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-subs-'));
+    try {
+      const hacer = (nombre, args) => { const r = path.join(dir, nombre); assert.equal(spawnSync(ff, ['-v', 'error', '-y', ...args, r]).status, 0, nombre); return r; };
+      const video = hacer('v.mp4', ['-f', 'lavfi', '-i', 'color=c=black:s=540x960:rate=30:duration=3', '-f', 'lavfi', '-i', 'sine=duration=3', '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac']);
+      const png = (n, color) => hacer(n, ['-f', 'lavfi', '-i', `color=c=${color}:s=400x100`, '-vf', 'format=rgba,pad=1080:1920:340:1200:color=black@0', '-frames:v', '1']);
+      const vacia = hacer('vacia.png', ['-f', 'lavfi', '-i', 'color=c=black@0:s=1080x1920', '-vf', 'format=rgba', '-frames:v', '1']);
+      const trozos = [{ ini: 0.5, fin: 1.5, texto: 'a' }, { ini: 1.5, fin: 2.2, texto: 'b' }];
+      const txt = path.join(dir, 'subs.txt');
+      writeFileSync(txt, listaSubtitulos(trozos, { vacia, imagenes: [png('a.png', 'red'), png('b.png', 'blue')], total: 3 }));
+      const salida = path.join(dir, 'o.mp4');
+      const r = spawnSync(ff, argsRender({ partes: [{ ruta: video, audio: true, duracion: 3, trozos: null }], salida, subtitulos: txt }), { encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      const color = (t) => { const o = spawnSync(ff, ['-v', 'error', '-ss', String(t), '-i', salida, '-frames:v', '1', '-vf', 'crop=10:10:535:1245,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1e6 }); return [...o.stdout]; };
+      const [rojo, azul, nada, inicio] = [color(1.0), color(1.9), color(2.6), color(0.2)];
+      assert.ok(rojo[0] > 150 && rojo[2] < 80, `a 1.0 s la primera frase (${rojo})`);
+      assert.ok(azul[2] > 150 && azul[0] < 80, `a 1.9 s la segunda (${azul})`);
+      assert.ok(Math.max(...nada) < 40 && Math.max(...inicio) < 40, 'antes y después, nada');
+      const dur = spawnSync(ff, ['-hide_banner', '-i', salida], { encoding: 'utf8' }).stderr.match(/Duration: 00:00:(\d+\.\d+)/)[1];
+      assert.ok(Math.abs(Number(dur) - 3) < 0.15, `no cambia la duración (${dur})`);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
   test('de punta a punta: transcribe, monta hooks × cuerpos con ffmpeg, aprueba y programa como reels de prueba', { timeout: 180_000 }, async () => {
@@ -290,7 +336,16 @@ describe('Motor de reels', () => {
       const r = path.join(dir, 'v.mp4');
       spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=360x640:rate=30:duration=10', '-f', 'lavfi', '-i', 'sine=duration=10', '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', r]);
       const bruto = await archivos.guardar(createReadStream(r), { nombre: 'v.mp4', mime: 'video/mp4' });
-      const titulador = { dibujar: async ({ y, salida }) => { spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:s=900x200', '-vf', 'format=rgba,pad=1080:1920:90:270:color=black@0', '-frames:v', '1', salida]); return { fs: 100, x: 90, y, w: 900, h: 200, texto: 821 }; }, cerrar: async () => {} };
+      const subtitulados = [];
+      const titulador = {
+        dibujar: async ({ y, salida }) => { spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:s=900x200', '-vf', 'format=rgba,pad=1080:1920:90:270:color=black@0', '-frames:v', '1', salida]); return { fs: 100, x: 90, y, w: 900, h: 200, texto: 821 }; },
+        subtitulos: async ({ trozos, dir: d }) => {
+          subtitulados.push(trozos);
+          const png = (f, c) => { spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=${c}:s=1080x1920`, '-vf', 'format=rgba', '-frames:v', '1', f]); return f; };
+          return { vacia: png(path.join(d, 'vacia.png'), 'black@0'), imagenes: trozos.map((_, i) => png(path.join(d, `s${i}.png`), 'white@0.5')) };
+        },
+        cerrar: async () => {},
+      };
       let pedido = '';
       const redactar = async ({ prompt }) => {
         if (/herramienta Read/.test(prompt)) return '{"tapa": false, "motivo": "ok"}';
@@ -305,11 +360,10 @@ describe('Motor de reels', () => {
       const esperar = async (fn) => { for (let i = 0; i < 900 && !fn(); i++) await new Promise((ok) => setTimeout(ok, 100)); assert.ok(fn(), 'se ha quedado a medias'); };
       motor.ponerFirma({ quien: 'Jose', cierre: 'Comenta PALABRA 👇' });
       const p = motor.crear({ nombre: 'Entero', modo: 'cortes' });
-      motor.actualizar(p.id, { bruto, entero: true, variantes: 3 });
+      motor.actualizar(p.id, { bruto, entero: true, variantes: 3, subtitulos: true });
       motor.transcribir(p.id);
-      await esperar(() => motor.proyecto(p.id).estado === 'listo');
-      motor.sacarClips(p.id);
-      await esperar(() => !motor.proyecto(p.id).trabajando);
+      // En cuanto está transcrito, JARVIS propone los títulos solo
+      await esperar(() => motor.proyecto(p.id).clips.length && !motor.proyecto(p.id).trabajando);
       const x = motor.proyecto(p.id);
       assert.match(pedido, /se va a publicar en 3 versiones.*ENTERO y sin cortar/s);
       assert.equal(x.clips.length, 1);
@@ -318,16 +372,31 @@ describe('Motor de reels', () => {
       assert.deepEqual(c.titulos, ['Primero esto', '¿Funciona de verdad?', 'El orden importa']);
       assert.match(c.aviso, /\(3\)/, 'el «3» del gancho no se dice en el vídeo');
       assert.deepEqual(c.captions, ['Te cuento algo en 3 pasos\n\n«Resultado: funciona.»\n\nComenta PALABRA 👇', 'Resultado: funciona.\n\n«Resultado: funciona.»\n\nComenta PALABRA 👇', 'Primero esto, segundo aquello.\n\n«Resultado: funciona.»\n\nComenta PALABRA 👇']);
-      assert.equal(x.total, 3);
+      assert.equal(x.total, 0, 'ninguno marcado todavía');
+      assert.throws(() => motor.crearVersiones(p.id), /Marca los títulos/);
+      // Uno escrito a mano: se añade detrás, ya marcado, con el gancho del primero
+      const conMio = motor.actualizar(p.id, { anadirTitulo: 'Mi título\\npropio' }).clips[0];
+      assert.deepEqual([conMio.titulos[3], conMio.ganchos[3], conMio.elegidos], ['Mi título\npropio', 'Te cuento algo en 3 pasos', [4]]);
+      assert.equal(motor.actualizar(p.id, { elegidos: [1, 2, 3, 99] }).total, 3);
       // Corregir un gancho (el del dato que no está)
-      motor.actualizar(p.id, { clips: [{ ...c, ganchos: ['Te cuento algo en pocos pasos', c.ganchos[1], c.ganchos[2]] }] });
-      assert.throws(() => motor.actualizar(p.id, { clips: [{ ...c, titulos: ['solo uno'] }] }), /sus 3 títulos/);
+      const c4 = motor.proyecto(p.id).clips[0];
+      motor.actualizar(p.id, { clips: [{ ...c4, ganchos: ['Te cuento algo en pocos pasos', ...c4.ganchos.slice(1)] }] });
+      assert.throws(() => motor.actualizar(p.id, { clips: [{ ...c4, titulos: ['solo uno'] }] }), /sus 4 títulos/);
 
       motor.crearVersiones(p.id);
       await esperar(() => !motor.proyecto(p.id).trabajando);
       const vs = motor.proyecto(p.id).versiones;
       assert.deepEqual(vs.map((v) => [v.nombre, v.estado]), [['V01-T1', 'lista'], ['V01-T2', 'lista'], ['V01-T3', 'lista']], vs.map((v) => v.error).join(' | '));
       for (const v of vs) assert.ok(Math.abs(v.revision.duracion - 10) < 0.2, `el vídeo entero, sin cortar (${v.revision.duracion} s)`);
+      assert.ok(subtitulados.length === 3 && subtitulados[0].some((x) => x.texto), 'con subtítulos');
+      assert.equal(motor.proyecto(p.id).nuevas, 0);
+      // Pedir más títulos: se añaden detrás y los de antes (y sus vídeos) no cambian
+      motor.sacarClips(p.id);
+      await esperar(() => !motor.proyecto(p.id).trabajando);
+      const mas = motor.proyecto(p.id).clips[0];
+      assert.equal(mas.titulos.length, 7);
+      assert.deepEqual(mas.titulos.slice(0, 4), ['Primero esto', '¿Funciona de verdad?', 'El orden importa', 'Mi título\npropio']);
+      assert.deepEqual(mas.elegidos, [1, 2, 3]);
       assert.equal(jarvis.leerPieza(vs[0].pieza.id).caption, 'Te cuento algo en pocos pasos\n\n«Resultado: funciona.»\n\nComenta PALABRA 👇');
       assert.equal(jarvis.leerPieza(vs[2].pieza.id).caption.split('\n')[0], 'Primero esto, segundo aquello.');
       // Volver a los cortes vacía los títulos (son otra cosa)
@@ -395,9 +464,8 @@ describe('Motor de reels', () => {
       const p = motor.crear({ nombre: 'Con gancho', modo: 'cortes' });
       motor.actualizar(p.id, { bruto, entero: true, variantes: 3, apertura: true });
       motor.transcribir(p.id);
-      await esperar(() => motor.proyecto(p.id).estado === 'listo');
-      motor.sacarClips(p.id);
-      await esperar(() => !motor.proyecto(p.id).trabajando);
+      await esperar(() => motor.proyecto(p.id).clips.length && !motor.proyecto(p.id).trabajando);
+      motor.actualizar(p.id, { elegidos: [1, 2, 3] });
       const c = motor.proyecto(p.id).clips[0];
       assert.equal(c.inicio.quitado, 'Hola, soy Jose.');
       assert.deepEqual([c.aperturas[0].montaje, c.aperturas[0].quitar, c.aperturas[0].concreto], ['pregunta', true, 'diez minutos']);

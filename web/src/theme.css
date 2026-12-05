@@ -2474,6 +2474,14 @@ button.est-boton:hover { background: color-mix(in srgb, var(--cat) 30%, transpar
 .motor-arriba small { flex: 1; font-size: 12px; color: var(--muted); }
 .motor-sacar .campo { flex: 1; min-width: 220px; }
 .motor-tabla-wrap { overflow-x: auto; margin-top: 10px; }
+.motor-tabla .motor-marcar { width: 34px; text-align: center; }
+.motor-tabla .motor-marcar input { width: 18px; height: 18px; accent-color: var(--marca-violeta, var(--accent)); cursor: pointer; }
+.motor-tabla tr.motor-elegido td { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.motor-hecho { display: block; font-size: 10.5px; }
+.motor-nuevo-titulo { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0 6px; }
+.motor-nuevo-titulo textarea { flex: 1; min-height: 52px; }
+.motor-subs { margin: 0 0 12px; }
+.motor-subs span { display: flex; flex-direction: column; gap: 2px; }
 .motor-tabla { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .motor-tabla th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border-soft); }
 .motor-tabla td { vertical-align: top; padding: 10px 8px; border-bottom: 1px solid var(--border-soft); }
