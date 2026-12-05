@@ -51,15 +51,15 @@ function Avatar() {
 }
 
 export const TABS = [
-  { id: 'inicio', label: 'La Oficina', icon: 'home' },
-  { id: 'contenido', label: 'Contenido', icon: 'layers' },
-  { id: 'estrategia', label: 'Estrategia', icon: 'target' },
-  { id: 'laboratorio', label: 'Laboratorio', icon: 'flask' },
-  { id: 'chat', label: 'Chat', icon: 'voice' },
-  { id: 'instagram', label: 'Instagram', icon: 'instagram' },
-  { id: 'manychat', label: 'Manychat', icon: 'bolt' },
-  { id: 'competencia', label: 'Competencia', icon: 'spy' },
-  { id: 'ads', label: 'Meta Ads', icon: 'ads' },
+  { id: 'inicio', label: 'Inicio', icon: 'home', desc: 'Lo imprescindible de hoy, de un vistazo.' },
+  { id: 'contenido', label: 'Contenido', icon: 'layers', desc: 'El calendario, la biblioteca y el Reel AI Engine.' },
+  { id: 'estrategia', label: 'Estrategia', icon: 'target', desc: 'Qué publicar cada semana y por qué.' },
+  { id: 'laboratorio', label: 'Laboratorio', icon: 'flask', desc: 'El Motor de reels: graba una vez y publica todo el mes.' },
+  { id: 'chat', label: 'Chat', icon: 'voice', desc: 'Habla con JARVIS, tu asistente.' },
+  { id: 'instagram', label: 'Instagram', icon: 'instagram', desc: 'Cómo va tu cuenta y qué contenido funciona.' },
+  { id: 'manychat', label: 'Manychat', icon: 'bolt', desc: 'Conversaciones, contactos y automatizaciones.' },
+  { id: 'competencia', label: 'Competencia', icon: 'spy', desc: 'Lo que mejor les funciona a tus competidores.' },
+  { id: 'ads', label: 'Meta Ads', icon: 'ads', desc: 'Tus campañas y los anuncios de la competencia.' },
 ];
 
 function useClock() {
@@ -71,27 +71,55 @@ function useClock() {
   return now;
 }
 
-export default function Topbar({ tab, onTab }) {
-  const now = useClock();
-  const time = now.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
-  const date = now.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '');
+// El logo: el icono de las capas y «The Content Office» en Sora, como en el logo
+export function Logo({ compacto = false }) {
   return (
-    <header className="topbar panel">
-      <div className="logo">
-        <div className="logo-word">The Content Office<span className="logo-dot" /></div>
-        <div className="logo-sub-row">
-          <span className="logo-sub">Sistema Operativo de IA</span>
-        </div>
+    <div className={`marca${compacto ? ' compacto' : ''}`}>
+      <img src="/marca/icono.png" alt="" className="marca-icono" />
+      <div className="marca-texto"><span>The</span><b>Content</b><span>Office</span></div>
+    </div>
+  );
+}
+
+// La barra lateral con las secciones (en el móvil, arriba con un botón que la abre)
+export default function Barra({ tab, onTab }) {
+  const [abierta, setAbierta] = useState(false);
+  const ir = (id) => { setAbierta(false); onTab(id); };
+  return (
+    <aside className={`barra${abierta ? ' abierta' : ''}`}>
+      <div className="barra-cabeza">
+        <button type="button" className="barra-logo" onClick={() => ir('inicio')} title="Inicio"><Logo /></button>
+        <button type="button" className="icon-btn barra-menu" aria-label={abierta ? 'Cerrar el menú' : 'Abrir el menú'} aria-expanded={abierta} onClick={() => setAbierta(!abierta)}>
+          {abierta ? <Icon name="x" /> : <span className="hamburguesa"><i /><i /><i /></span>}
+        </button>
       </div>
-      <nav className="nav" aria-label="Secciones">
+      <nav className="barra-nav" aria-label="Secciones">
         {TABS.map((t) => (
-          <button key={t.id} className={`pill${tab === t.id ? ' active' : ''}`} onClick={() => onTab(t.id)}>
-            <Icon name={t.icon} />
-            {t.label}
+          <button key={t.id} type="button" className={`barra-item${tab === t.id ? ' activo' : ''}`} onClick={() => ir(t.id)} aria-current={tab === t.id ? 'page' : undefined}>
+            <span className="barra-ico"><Icon name={t.icon} size={18} /></span>
+            <span>{t.label}</span>
           </button>
         ))}
       </nav>
-      <div className="top-right">
+      <div className="barra-pie">Sistema operativo de IA</div>
+    </aside>
+  );
+}
+
+// La cabecera de cada página: el nombre de la sección con la letra del logo y, a la derecha, lo que hace JARVIS,
+// la apariencia, el menú y la hora
+export function Cabecera({ tab, onTab }) {
+  const t = TABS.find((x) => x.id === tab) || TABS[0];
+  const now = useClock();
+  const time = now.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+  const date = now.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+  return (
+    <header className="pagina-cab">
+      <div className="pagina-tit">
+        <h1>{t.label}</h1>
+        <p>{t.desc}</p>
+      </div>
+      <div className="pagina-der">
         <Trabajando onTab={onTab} />
         <Apariencia />
         <Avatar />

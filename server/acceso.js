@@ -88,7 +88,7 @@ export function createAcceso({ dataDir, env = process.env, ahora = () => Date.no
   };
 
   // Lo que se puede pedir sin sesión: la página de entrar, el estado del servidor y los archivos de la interfaz
-  const LIBRE = /^\/(api\/(health|login)$|assets\/|favicon|icon|manifest|apple-touch)/;
+  const LIBRE = /^\/(api\/(health|login)$|assets\/|marca\/|favicon|icon|manifest|apple-touch)/;
   function middleware(req, res, next) {
     if (autorizado(req) || LIBRE.test(req.path)) return next();
     if (req.path === '/puente/jarvis-puente.mjs' && descargaValida(req.query.t)) return next();
@@ -103,17 +103,18 @@ export function createAcceso({ dataDir, env = process.env, ahora = () => Date.no
 export function paginaEntrar(nombre = '') {
   const titulo = nombre ? `The Content Office · ${String(nombre).replace(/[<>&"]/g, '')}` : 'The Content Office';
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${titulo}</title><meta name="color-scheme" content="dark light">
+<title>${titulo}</title><meta name="color-scheme" content="dark light"><link rel="icon" type="image/png" href="/marca/favicon.png">
 <style>
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:#050a17;color:#e8edf7;padding:16px}
-form{width:min(360px,100%);background:#0b1328;border:1px solid #1e2a47;border-radius:16px;padding:28px 24px;display:flex;flex-direction:column;gap:14px;box-shadow:0 20px 60px rgba(0,0,0,.4)}
-h1{margin:0;font-size:20px;letter-spacing:.32em;font-weight:800}h1 i{color:#3b82f6;font-style:normal}p{margin:0;color:#8a97b2;font-size:13px}
-input{width:100%;padding:12px 14px;border-radius:10px;border:1px solid #24304f;background:#060c1c;color:inherit;font-size:15px}input:focus{outline:2px solid #3b82f6;border-color:transparent}
-button{padding:12px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-weight:600;font-size:15px;cursor:pointer}button:disabled{opacity:.6}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:radial-gradient(900px 600px at 30% 20%,rgba(123,44,255,.22),transparent 60%),radial-gradient(800px 500px at 80% 90%,rgba(255,61,138,.14),transparent 60%),#0b0a14;color:#f1effa;padding:16px}
+form{width:min(380px,100%);background:#141221;border:1px solid #2a2540;border-radius:20px;padding:30px 26px;display:flex;flex-direction:column;gap:14px;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.marca{display:flex;align-items:center;gap:12px}.marca img{width:54px;height:54px}
+h1{margin:0;font-size:18px;line-height:1.05;font-weight:400;letter-spacing:-.01em}h1 b{display:block;font-size:24px;font-weight:800}p{margin:0;color:#a59fbf;font-size:13px}
+input{width:100%;padding:12px 14px;border-radius:12px;border:1px solid #2f2a48;background:#0e0c18;color:inherit;font-size:15px}input:focus{outline:2px solid #7b2cff;border-color:transparent}
+button{padding:12px;border:0;border-radius:12px;background:linear-gradient(110deg,#2f3bff,#8a2bff 45%,#ff3d8a 80%,#ff9a1f);color:#fff;font-weight:700;font-size:15px;cursor:pointer}button:disabled{opacity:.6}
 .error{color:#f87171;font-size:13px;min-height:1em}
-@media (prefers-color-scheme:light){body{background:#eef2f9;color:#0b1328}form{background:#fff;border-color:#d8e0ee;box-shadow:0 20px 60px rgba(15,23,42,.12)}input{background:#f7f9fc;border-color:#d8e0ee}p{color:#5b6b85}}
+@media (prefers-color-scheme:light){body{background:radial-gradient(900px 600px at 30% 20%,rgba(123,44,255,.12),transparent 60%),#f6f5fb;color:#0d0b17}form{background:#fff;border-color:#e4e0f0;box-shadow:0 20px 60px rgba(40,20,90,.12)}input{background:#faf9fd;border-color:#e4e0f0}p{color:#6b6585}}
 </style></head><body>
-<form id="f"><h1>The Content Office<i>.</i></h1><p>${nombre ? `La oficina de ${String(nombre).replace(/[<>&"]/g, '')}. ` : ''}Escribe tu contraseña para entrar.</p>
+<form id="f"><div class="marca"><img src="/marca/icono.png" alt=""><h1>The <b>Content</b>Office</h1></div><p>${nombre ? `La oficina de ${String(nombre).replace(/[<>&"]/g, '')}. ` : ''}Escribe tu contraseña para entrar.</p>
 <input id="c" type="password" autocomplete="current-password" placeholder="Contraseña" autofocus required>
 <button id="b">Entrar</button><div class="error" id="e"></div></form>
 <script>

@@ -3,8 +3,7 @@ import Icon from '../components/Icon.jsx';
 import { api, useRecurso } from '../lib/api.js';
 import { hoyIso } from '../lib/fechas.js';
 import { useIr } from '../lib/ir.js';
-import { esIdea } from './contenido/comun.jsx';
-import { BancoIdeas, Calendario } from './contenido/Vistas.jsx';
+import { Calendario } from './contenido/Vistas.jsx';
 import { Biblioteca } from './contenido/Biblioteca.jsx';
 import { EditorContenido, ProgramarContenido, Visor } from './contenido/Editor.jsx';
 import { FichaReferencia, esReferencia } from './contenido/FichaReferencia.jsx';
@@ -15,14 +14,12 @@ import Rotacion from './contenido/Rotacion.jsx';
 const VISTAS = [
   { id: 'calendario', label: 'Calendario', icon: 'calendar' },
   { id: 'biblioteca', label: 'Biblioteca', icon: 'book' },
-  { id: 'deposito', label: 'Depósito', icon: 'box' },
-  { id: 'ideas', label: 'Ideas', icon: 'bulb' },
   { id: 'rotacion', label: 'Reel AI Engine', icon: 'bolt' },
 ];
 const vistaGuardada = () => { try { const v = localStorage.getItem('contenido_vista'); return VISTAS.some((x) => x.id === v) ? v : 'calendario'; } catch { return 'calendario'; } };
 
-// Todo el contenido en un sitio: guárdalo en la biblioteca y ponle día en el calendario.
-export default function Contenido({ onCaptura }) {
+// Todo el contenido en un sitio: el calendario, la biblioteca y el Reel AI Engine.
+export default function Contenido() {
   const [data, recargar, errorCarga, setData] = useRecurso('/api/contenido', null);
   const [vista, setVistaEstado] = useState(vistaGuardada);
   const [dia, setDia] = useState(hoyIso);
@@ -44,12 +41,8 @@ export default function Contenido({ onCaptura }) {
     return true;
   });
   const carpetas = data?.carpetas || [];
-  // Biblioteca: lo que tiene archivos o ya está en marcha y aún no tiene día. Las ideas sin archivos van a «Ideas».
-  const sinDia = useMemo(() => piezas.filter((p) => !p.fecha && p.estado !== 'publicado' && (p.estado !== 'idea' || p.archivos.length)), [piezas]);
-  const biblioteca = useMemo(() => sinDia.filter((p) => !p.deposito), [sinDia]);
-  // Depósito: publicaciones terminadas en reserva; al ponerles día pasan al calendario
-  const deposito = useMemo(() => sinDia.filter((p) => p.deposito), [sinDia]);
-  const ideas = useMemo(() => piezas.filter(esIdea).length, [piezas]);
+  // Biblioteca: lo que tiene archivos o ya está en marcha y aún no tiene día (también lo que estaba en reserva)
+  const biblioteca = useMemo(() => piezas.filter((p) => !p.fecha && p.estado !== 'publicado' && (p.estado !== 'idea' || p.archivos.length)), [piezas]);
   const publicados = useMemo(() => piezas.filter((p) => p.estado === 'publicado' || p.ig_estado === 'publicado'), [piezas]);
   // Lo que se está publicando ahora, lo que falló y lo recién publicado (últimos 30 min)
   const enCurso = piezas.filter((p) => p.ig_estado === 'procesando');
@@ -70,27 +63,19 @@ export default function Contenido({ onCaptura }) {
     catch (e) { setData((d) => ({ ...d, piezas: d.piezas.map((x) => (x.id === p.id ? p : x)) })); setAviso(`No se pudo guardar el cambio. ${e.message}`); }
   }, [setData]);
 
-  // Eliminar ideas (una desde su tarjeta o varias marcadas en el banco de ideas): desaparecen al momento
-  const borrar = useCallback(async (lista) => {
-    if (!lista.length) return false;
-    if (!window.confirm(lista.length === 1 ? `¿Eliminar la idea «${lista[0].titulo}»?` : `¿Eliminar ${lista.length} ideas?`)) return false;
-    const ids = lista.map((p) => p.id);
-    setData((d) => ({ ...d, piezas: d.piezas.filter((x) => !ids.includes(x.id)) }));
-    try { await api('/api/contenido/borrar', { method: 'POST', body: { ids } }); setAviso(''); return true; }
-    catch (e) { setAviso(`No se pudieron eliminar. ${e.message}`); recargar(); return false; }
-  }, [setData, recargar]);
-
   const actualizar = () => { setGirando(true); recargar(); setTimeout(() => setGirando(false), 700); };
   const nuevo = (fecha = vista === 'calendario' ? dia : '') => setEditando({ fecha, estado: 'idea', archivos: [] });
   const abrirVisor = useCallback((archivos, inicio) => setVisor({ archivos, inicio }), []);
 
   return (
     <section className="contenido-vista">
-      <div className="panel panel-pad contenido-cabecera">
-        <div>
-          <div className="label">Contenido</div>
-          <h1 className="vista-titulo">Todo tu contenido en un sitio</h1>
-          <p className="ayuda">Guárdalo en la biblioteca y ponle día en el calendario. JARVIS lo publica solo.</p>
+      <div className="contenido-barra">
+        <div className="seg seg-grande">
+          {VISTAS.map((v) => (
+            <button key={v.id} className={vista === v.id ? 'on' : ''} onClick={() => setVista(v.id)}>
+              <Icon name={v.icon} />{v.label}{v.id === 'biblioteca' && biblioteca.length > 0 && <span className="seg-n">· {biblioteca.length}</span>}
+            </button>
+          ))}
         </div>
         <div className="cabecera-acciones">
           <button className="btn btn-sec" onClick={actualizar}><span className={girando ? 'girar' : ''}><Icon name="refresh" size={14} /></span><span className="hide-sm">Actualizar</span></button>
@@ -105,22 +90,10 @@ export default function Contenido({ onCaptura }) {
       {fallidas.map((p) => <div key={`e${p.id}`} className="aviso error ig-aviso"><Icon name="instagram" size={14} /><span>No se pudo publicar «{p.titulo}»: {p.ig_error}</span><button className="link-btn" onClick={() => setEditando(p)}>Abrir</button></div>)}
       {recientes.map((p) => <div key={`r${p.id}`} className="aviso ok ig-aviso"><Icon name="instagram" size={14} /><span>Publicado en Instagram: «{p.titulo}»</span>{p.ig_permalink && <a className="link-btn" href={p.ig_permalink} target="_blank" rel="noreferrer">Verlo ↗</a>}</div>)}
 
-      <div className="contenido-barra">
-        <div className="seg">
-          {VISTAS.map((v) => (
-            <button key={v.id} className={vista === v.id ? 'on' : ''} onClick={() => setVista(v.id)}>
-              <Icon name={v.icon} />{v.label}{v.id === 'biblioteca' && biblioteca.length > 0 && <span className="seg-n">· {biblioteca.length}</span>}{v.id === 'deposito' && deposito.length > 0 && <span className="seg-n">· {deposito.length}</span>}{v.id === 'ideas' && ideas > 0 && <span className="seg-n">· {ideas}</span>}
-            </button>
-          ))}
-        </div>
-      </div>
-
       {vista === 'calendario' && <Calendario piezas={piezas} versiones={data?.versiones || []} carpetas={carpetas} dia={dia} setDia={setDia} onAbrir={setEditando} onNuevo={nuevo} onMover={mover} onProgramar={(p, f) => setProgramando({ p, f })} />}
       {vista === 'biblioteca' && <Biblioteca piezas={biblioteca} publicados={publicados} carpetas={carpetas} onAbrir={setEditando} onProgramar={(p) => setProgramando({ p })} onRepublicar={republicar} recargar={recargar} />}
       {vista === 'biblioteca' && <LeadMagnetsBiblioteca />}
-      {vista === 'deposito' && <Biblioteca deposito piezas={deposito} carpetas={carpetas} onAbrir={setEditando} onProgramar={(p) => setProgramando({ p })} onNuevo={() => setEditando({ fecha: '', estado: 'listo', deposito: true, archivos: [] })} recargar={recargar} />}
       {vista === 'rotacion' && <Rotacion />}
-      {vista === 'ideas' && <BancoIdeas piezas={piezas} onAbrir={setEditando} onMover={mover} onNuevaIdea={() => onCaptura('idea')} onBorrar={borrar} />}
 
       {editando && esReferencia(editando) && !editando.comoPieza && <FichaReferencia key={`ref-${editando.id}`} pieza={editando} onClose={() => { setEditando(null); recargar(); }} onGuardado={recargar} onEditar={() => setEditando({ ...editando, comoPieza: true })} />}
       {editando && (!esReferencia(editando) || editando.comoPieza) && <EditorContenido key={editando.id || `nuevo-${editando.padre_id || ''}`} pieza={editando} carpetas={carpetas} ig={data?.instagram} piezas={piezas} pilares={data?.pilares || []} onAbrir={setEditando} onDerivada={setEditando} onClose={() => setEditando(null)} onGuardado={recargar} onVisor={abrirVisor} onRepublicar={republicar} />}

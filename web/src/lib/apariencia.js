@@ -1,7 +1,10 @@
 // Apariencia del dashboard: modo oscuro/claro y color de acento (el azul de botones, pestañas y brillos).
 // Se guarda en este navegador. index.html aplica lo guardado antes de pintar para que no parpadee.
 
-const CLAVE = 'jarvis-apariencia';
+// Con la marca nueva (The Content Office) se empezó a guardar con otra clave: así todo el mundo arranca con los colores
+// del logo. De lo guardado antes solo se respeta el modo (oscuro/claro).
+const CLAVE = 'tco-apariencia';
+const CLAVE_ANTIGUA = 'jarvis-apariencia';
 
 export const MODOS = [
   { id: 'oscuro', label: 'Oscuro' },
@@ -10,8 +13,8 @@ export const MODOS = [
 ];
 
 export const COLORES = [
+  { nombre: 'Marca', hex: '#7b2cff' },
   { nombre: 'Azul', hex: '#2f6bff' },
-  { nombre: 'Violeta', hex: '#7c3aed' },
   { nombre: 'Rosa', hex: '#db2777' },
   { nombre: 'Rojo', hex: '#e11d48' },
   { nombre: 'Naranja', hex: '#ea580c' },
@@ -22,7 +25,7 @@ export const COLORES = [
   { nombre: 'Grafito', hex: '#64748b' },
 ];
 
-export const POR_DEFECTO = { modo: 'oscuro', acento: '#2f6bff' };
+export const POR_DEFECTO = { modo: 'oscuro', acento: '#7b2cff' };
 
 export const esHex = (v) => /^#[0-9a-f]{6}$/i.test(v);
 
@@ -45,7 +48,7 @@ export function variables(acento) {
   const rgb = hexARgb(hex);
   return {
     '--accent': hex,
-    '--accent-2': hex === POR_DEFECTO.acento ? '#3d8bff' : aHex(mezclar(rgb, [255, 255, 255], 0.18)),
+    '--accent-2': hex === POR_DEFECTO.acento ? '#9b5cff' : aHex(mezclar(rgb, [255, 255, 255], 0.18)),
     // Blanco salvo en acentos muy claros (amarillos, verdes lima…), donde se lee mejor el texto oscuro
     '--sobre-acento': luminancia(rgb) > 0.4 ? '#0b1220' : '#fff',
   };
@@ -56,7 +59,8 @@ const temaDe = (modo) =>
 
 export function leer() {
   try {
-    const a = JSON.parse(localStorage.getItem(CLAVE));
+    let a = JSON.parse(localStorage.getItem(CLAVE));
+    if (!a) { const vieja = JSON.parse(localStorage.getItem(CLAVE_ANTIGUA)); a = vieja ? { modo: vieja.modo } : null; }
     return {
       modo: MODOS.some((m) => m.id === a?.modo) ? a.modo : POR_DEFECTO.modo,
       acento: esHex(a?.acento) ? a.acento : POR_DEFECTO.acento,

@@ -385,9 +385,19 @@ más lo que ha publicado él y aún no ha llegado en la sincronización):
   más flojas (candidatas a sacar del Engine o a cambiarles el gancho).
 - Las métricas se actualizan con la sincronización de Instagram (cada 6 h) o con «Actualizar métricas».
 
-## La Oficina (la primera pestaña)
+## Inicio: el panel con lo imprescindible
 
-La primera pestaña de The Content Office (antes «Inicio») es solo la oficina. Cada parte del sistema es un personaje: JARVIS (el chat), Publi (publica en Instagram), Roto (el Reel AI Engine), Moto (el
-Motor de reels), Crea (guiones y diseños), Ana (competencia y Meta Ads) y Archi (transcribe y archiva). Cuando trabaja
-se sienta en su mesa con la pantalla encendida y un bocadillo de lo que hace; cuando no, se va al café o al sofá. Grok
-entra por la puerta cuando usa tu API. Al pulsar en un personaje vas a su sección.
+La primera pestaña de The Content Office es un panel con lo más importante de todo el sistema, que se actualiza solo
+cada minuto:
+
+- **Avisos** arriba, solo si hay algo que atender: Instagram caducado o sin conectar, publicaciones que han fallado hoy,
+  mañana incompleto (a partir del mediodía), el cupo de Meta casi lleno, una sincronización fallida o Meta Ads sin responder.
+- **Cuatro tarjetas grandes**: publicadas hoy (frente al objetivo diario), este mes (frente al objetivo mensual, con la
+  marca de dónde deberías ir), la media de reproducciones (y el cambio frente al mes pasado) y los seguidores (con los nuevos del mes).
+- **Lo próximo que sale** en Instagram y **cómo está todo**: Instagram, el Reel AI Engine, el último acceso de Grok, si
+  JARVIS está trabajando y los recordatorios de hoy.
+- **Publicaciones de los últimos 14 días**, **Meta Ads de los últimos 7 días** (gasto, clics, CTR, CPC y la campaña que más
+  gasta) y **lo más visto del mes**.
+
+Todo sale de `GET /api/inicio/panel` (y `GET /api/inicio/ads` para Meta Ads). Las secciones están en la barra de la
+izquierda; en el móvil, arriba, detrás del botón de menú.

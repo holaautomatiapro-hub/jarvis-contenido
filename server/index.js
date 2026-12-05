@@ -749,36 +749,33 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
       return lista;
     };
     app.get('/api/trabajos', h(() => ({ trabajos: trabajosAhora().map(({ parar, ...t }) => ({ ...t, parable: Boolean(parar) })) })));
-    // La Oficina (Inicio): cada parte de JARVIS es un personaje; aquí, qué está haciendo cada uno ahora mismo
-    app.get('/api/oficina', h(() => {
+    // El panel de Inicio: lo imprescindible de todo en una sola llamada (Instagram, lo próximo que sale, Grok, avisos)
+    app.get('/api/inicio/panel', h(async () => {
       const ahora = Date.now();
-      const claude = asistente.enMarcha();
-      const de = (...convs) => claude.find((c) => convs.includes(c.conversacion));
-      const piezas = jarvis.listarPiezas();
-      const procesando = piezas.find((p) => p.ig_estado === 'procesando');
-      const recien = piezas.filter((p) => p.ig_estado === 'publicado' && p.ig_publicado_en && ahora - Date.parse(p.ig_publicado_en) < 3 * 60_000).sort((a, b) => String(b.ig_publicado_en).localeCompare(String(a.ig_publicado_en)))[0];
-      const yaHora = new Date().toTimeString().slice(0, 5);
       const hoy = new Date().toLocaleDateString('sv-SE');
-      const siguiente = piezas.filter((p) => p.publicar_ig && !p.ig_estado && p.fecha && p.hora && (p.fecha > hoy || (p.fecha === hoy && p.hora > yaHora))).sort((a, b) => `${a.fecha} ${a.hora}`.localeCompare(`${b.fecha} ${b.hora}`))[0];
-      const rot = rotacion?.actividad?.() || null;
-      const motor = motorReels?.actividad?.() || [];
-      const transcribiendo = adjuntos?.transcribiendo?.() || [];
-      const visita = accesoExterno?.registro?.(1)?.[0];
-      const grok = visita && ahora - Date.parse(visita.fecha) < 10 * 60_000 ? visita : null;
-      const p = (id, nombre, puesto, trabajando, detalle, extra = {}) => ({ id, nombre, puesto, estado: trabajando ? 'trabajando' : 'descanso', detalle, ...extra });
-      const creativa = de('diseno', 'replicar', 'guiones', 'laboratorio', 'publicar');
-      const analista = de('ads', 'sistema');
+      const yaHora = new Date().toTimeString().slice(0, 5);
+      const piezas = jarvis.listarPiezas();
+      const proximas = piezas
+        .filter((p) => p.publicar_ig && !p.ig_estado && p.fecha && p.hora && (p.fecha > hoy || (p.fecha === hoy && p.hora > yaHora)))
+        .sort((a, b) => `${a.fecha} ${a.hora}`.localeCompare(`${b.fecha} ${b.hora}`));
+      const procesando = piezas.find((p) => p.ig_estado === 'procesando');
+      let resumen = null;
+      try { resumen = rotacion?.panel ? await rotacion.panel() : null; } catch { resumen = null; }
+      let ig = null;
+      try { ig = instagram?.estado?.() || null; } catch { ig = null; }
+      const visita = accesoExterno?.registro?.(1)?.[0] || null;
+      const u = actualizar?.enCurso?.() || null;
       return {
-        personajes: [
-          p('jarvis', 'JARVIS', 'El jefe', Boolean(de('principal')), de('principal') ? `Contigo en el chat: ${resumir(de('principal').texto) || 'pensando…'}` : 'Esperando a que le escribas', { ir: { tab: 'chat' } }),
-          p('publicadora', 'Publi', 'Publica en Instagram', Boolean(procesando || recien), procesando ? `Publicando «${procesando.titulo}»` : recien ? `¡Publicado «${recien.titulo}»!` : siguiente ? `La próxima: ${siguiente.fecha === hoy ? 'hoy' : siguiente.fecha.slice(8) + '/' + siguiente.fecha.slice(5, 7)} a las ${siguiente.hora}` : 'Nada programado', { celebra: Boolean(recien && !procesando), ir: { tab: 'contenido' } }),
-          p('rotacion', 'Roto', 'El Reel AI Engine', Boolean(rot?.trabajando || rot?.clasificando), rot ? (rot.trabajando ? 'Preparando las publicaciones de mañana' : rot.clasificando ? `Clasificando ${rot.clasificando} ${rot.clasificando === 1 ? 'story' : 'stories'}` : rot.activa ? `Hoy ${rot.publicadas}/${rot.total}${rot.proxima ? ` · la próxima a las ${rot.proxima}` : ''}` : 'En pausa') : 'Sin Reel AI Engine', { ir: { tab: 'contenido' } }),
-          p('motor', 'Moto', 'El Motor de reels', motor.length > 0, motor.length ? `${motor[0].que[0].toUpperCase()}${motor[0].que.slice(1)}${motor[0].proyecto ? ` · ${motor[0].proyecto}` : ''}` : 'Sin vídeos que montar', { ir: { tab: 'laboratorio' } }),
-          p('creativa', 'Crea', 'Guiones y diseños', Boolean(creativa), creativa ? `${NOMBRE[creativa.conversacion] || 'Creando'}: ${resumir(creativa.texto)}` : 'Buscando ideas', { ir: { tab: 'contenido' } }),
-          p('analista', 'Ana', 'Competencia y Meta Ads', Boolean(analista), analista ? `${NOMBRE[analista.conversacion] || 'Analizando'}: ${resumir(analista.texto)}` : 'Revisando números', { ir: { tab: analista?.conversacion === 'ads' ? 'ads' : 'competencia' } }),
-          p('archivista', 'Archi', 'Transcribe y archiva', transcribiendo.length > 0, transcribiendo.length ? `Transcribiendo «${transcribiendo[0].titulo}»` : 'Ordenando la biblioteca', { ir: { tab: 'contenido' } }),
-        ],
-        visita: grok ? { id: 'grok', nombre: 'Grok', detalle: `${grok.metodo} ${grok.ruta}`, desde: grok.fecha } : null,
+        resumen,
+        proximas: proximas.slice(0, 6).map((p) => ({ id: p.id, titulo: p.titulo, fecha: p.fecha, hora: p.hora, formato: p.formato || null })),
+        programadas: proximas.length,
+        publicando: procesando ? { id: procesando.id, titulo: procesando.titulo } : null,
+        instagram: ig ? { conectado: ig.conectado, caducada: ig.caducada, username: ig.username, foto: ig.foto, ultimaSync: ig.ultimaSync, error: ig.error } : null,
+        engine: rotacion?.actividad ? (() => { try { return rotacion.actividad(); } catch { return null; } })() : null,
+        grok: visita ? { fecha: visita.fecha, ruta: visita.ruta, estado: visita.estado, reciente: ahora - Date.parse(visita.fecha) < 10 * 60_000 } : null,
+        trabajos: trabajosAhora().length,
+        actualizando: Boolean(u),
+        recordatorios: recordatorios ? recordatorios.deHoy() : [],
       };
     }));
     app.post('/api/trabajos/parar', h(async (req) => {

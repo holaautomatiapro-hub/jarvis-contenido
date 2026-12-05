@@ -33,7 +33,7 @@ function Kpi({ titulo, valor, de, sub, tono, barra, marca }) {
   );
 }
 
-function Pulso({ datos, porDia }) {
+export function Pulso({ datos, porDia }) {
   const [sobre, setSobre] = useState(null);
   const max = Math.max(porDia, ...datos.map((d) => d.publicadas), 1);
   const d = sobre != null ? datos[sobre] : null;
@@ -83,7 +83,7 @@ function Franjas({ lista }) {
   );
 }
 
-function Lista({ items, vacio }) {
+export function Lista({ items, vacio }) {
   if (!items.length) return <div className="vacio">{vacio}</div>;
   return (
     <div className="rpan-lista">
