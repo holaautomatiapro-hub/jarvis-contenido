@@ -50,9 +50,16 @@ export default function Rotacion() {
         </div>
         <div className="motor-fila">
           <button className="btn btn-sec" disabled={d.trabajando} onClick={() => hacer(() => api('/api/rotacion/ingerir', { method: 'POST' }), (r) => `${r.nuevas} stories nuevas en la biblioteca y en el fondo (${r.yaEstaban} ya estaban). JARVIS las está clasificando.`)}><Icon name="publish" size={14} style={{ transform: 'rotate(180deg)' }} />Traer las stories de hoy</button>
-          <button className="btn btn-sec" disabled={d.trabajando} onClick={() => hacer(() => api('/api/rotacion/planificar', { method: 'POST', body: { rehacer: d.manana.plan.length > 0 } }), (r) => `Mañana: ${r.programadas} publicaciones programadas${r.errores?.length ? ` (${r.errores.length} con error)` : ''}.`)}>
-            <Icon name="calendar" size={14} />{d.trabajando ? 'Preparando…' : d.manana.plan.length ? 'Rehacer mañana' : 'Preparar mañana ahora'}
-          </button>
+          {d.manana.plan.length ? (<>
+            <button className="btn btn-sec" disabled={d.trabajando} title="Añade a mañana lo del fondo que aún no está, sin tocar lo ya programado" onClick={() => hacer(() => api('/api/rotacion/planificar', { method: 'POST', body: { completar: true } }), (r) => r.programadas ? `Mañana: ${r.programadas} publicaciones nuevas añadidas${r.errores?.length ? ` (${r.errores.length} con error)` : ''}.` : 'No había nada nuevo que añadir a mañana (si acabas de traer stories, espera a que JARVIS las clasifique).')}>
+              <Icon name="calendar" size={14} />{d.trabajando ? 'Preparando…' : 'Añadir lo nuevo a mañana'}
+            </button>
+            <button className="btn btn-sec" disabled={d.trabajando} title="Borra lo de mañana que aún no ha salido y lo prepara de cero" onClick={() => hacer(() => api('/api/rotacion/planificar', { method: 'POST', body: { rehacer: true } }), (r) => `Mañana: ${r.programadas} publicaciones programadas${r.errores?.length ? ` (${r.errores.length} con error)` : ''}.`)}>Rehacer mañana</button>
+          </>) : (
+            <button className="btn btn-sec" disabled={d.trabajando} onClick={() => hacer(() => api('/api/rotacion/planificar', { method: 'POST', body: {} }), (r) => `Mañana: ${r.programadas} publicaciones programadas${r.errores?.length ? ` (${r.errores.length} con error)` : ''}.`)}>
+              <Icon name="calendar" size={14} />{d.trabajando ? 'Preparando…' : 'Preparar mañana ahora'}
+            </button>
+          )}
         </div>
         {!a.activa && <small className="t-dim">Antes de ponerlo en marcha, quita la programación que hace Grok para no publicar dos veces.</small>}
         {!d.instagram?.disponible && <small className="motor-err">{d.instagram?.motivo || 'Conecta Instagram para que se publiquen solas.'}</small>}
