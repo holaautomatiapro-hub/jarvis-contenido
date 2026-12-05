@@ -2786,3 +2786,39 @@ a.ini-kpi:hover { transform: translateY(-2px); box-shadow: 0 18px 40px var(--som
 .motor-grande-pie { display: flex; align-items: center; gap: 8px; color: #fff; }
 .motor-grande-pie b { margin-right: auto; }
 .motor-grande-caja .motor-caption { background: var(--panel); color: var(--text); }
+/* Motor: ganchos × títulos */
+.me-ganchos { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border-soft); display: flex; flex-direction: column; gap: 10px; }
+.me-ganchos-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.me-ganchos-head > div { display: flex; flex-direction: column; gap: 3px; }
+.me-entradas { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px; }
+.me-entrada { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; border: 1px solid var(--border-soft); background: var(--panel-2, var(--panel)); }
+.me-entrada.on { border-color: color-mix(in srgb, var(--marca-violeta, var(--accent)) 50%, transparent); }
+.me-entrada-falta { border-style: dashed; justify-content: center; min-height: 90px; }
+.me-entrada-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.me-entrada-head .motor-quitar-titulo { margin-left: auto; }
+.me-frase { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 13.5px; line-height: 1.35; }
+.me-frase-texto { flex: 1 1 160px; padding: 4px 6px; }
+.me-ajuste { padding: 3px 8px; border-radius: 8px; border: 1px solid var(--border-soft); background: var(--panel-3); color: var(--muted); font: 600 11.5px/1.2 inherit; cursor: pointer; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me-ajuste:hover:not(:disabled) { color: var(--text); border-color: var(--marca-violeta, var(--accent)); }
+.me-ajuste:disabled { opacity: .4; cursor: default; }
+.me-entrada-titulos { display: flex; flex-direction: column; gap: 4px; }
+.me-chip-titulo { display: flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 9px; border: 1px solid var(--border-soft); font-size: 12.5px; cursor: pointer; }
+.me-chip-titulo span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me-chip-titulo.on { border-color: var(--marca-violeta, var(--accent)); background: color-mix(in srgb, var(--marca-violeta, var(--accent)) 8%, transparent); }
+.me-chip-titulo input { accent-color: var(--marca-violeta, var(--accent)); }
+@media (max-width: 760px) { .me-entradas { grid-template-columns: minmax(0, 1fr); } }
+/* Motor: los 5 pasos en pestañas */
+.motor-pasos { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; padding: 6px; border-radius: 16px; border: 1px solid var(--border-soft); background: var(--panel); position: sticky; top: 8px; z-index: 5; }
+.motor-paso-tab { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 9px 10px; border: 1px solid transparent; border-radius: 11px; background: transparent; color: var(--muted); text-align: left; cursor: pointer; font: inherit; }
+.motor-paso-tab:hover { background: var(--panel-3); color: var(--text); }
+.motor-paso-tab.on { background: color-mix(in srgb, var(--marca-violeta, var(--accent)) 12%, transparent); border-color: color-mix(in srgb, var(--marca-violeta, var(--accent)) 45%, transparent); color: var(--text); }
+.motor-paso-num { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; border: 1.5px solid currentColor; font-size: 12px; font-weight: 700; }
+.motor-paso-tab.on .motor-paso-num { background: var(--marca-violeta, var(--accent)); border-color: var(--marca-violeta, var(--accent)); color: #fff; }
+.motor-paso-tab.hecho:not(.on) .motor-paso-num { color: var(--ok, #2f9e6b); }
+.motor-paso-txt { display: flex; flex-direction: column; min-width: 0; }
+.motor-paso-txt b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.motor-paso-txt small { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.motor-paso-pie { display: flex; justify-content: space-between; gap: 10px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border-soft); }
+.motor-paso .motor-total { margin-bottom: 14px; padding: 12px 14px; border-radius: 14px; background: var(--panel-3); }
+@media (max-width: 900px) { .motor-paso-txt small { display: none; } }
+@media (max-width: 640px) { .motor-pasos { grid-template-columns: repeat(5, auto); overflow-x: auto; } .motor-paso-txt { display: none; } .motor-paso-tab.on .motor-paso-txt { display: flex; } }

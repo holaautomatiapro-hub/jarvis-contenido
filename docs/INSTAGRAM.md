@@ -278,7 +278,9 @@ Graba una vez y publica todo el mes: de una grabación salen muchos reels de pru
    llamada a la acción).
 
 **Un vídeo, muchos títulos** (solo tienes un vídeo hablando a cámara). El vídeo sale entero, tal cual, y cambia el título
-de cada versión. La página tiene cuatro partes:
+de cada versión. La página va en **5 pasos en pestañas** (arriba, de izquierda a derecha): solo se ve el paso abierto y
+al pie tienes «Anterior» / «Siguiente». Cada pestaña dice cómo va (transcrito, cuántos títulos, cuántos vídeos por montar)
+y se acuerda del paso en el que te quedaste en cada grabación:
 
 1. **El vídeo:** lo subes y se transcribe con el tiempo de cada palabra. Eliges el tipo de edición (talking head, doble
    pantalla u horizontal).
@@ -291,6 +293,14 @@ de cada versión. La página tiene cuatro partes:
    arriba («Como Instagram» lo deja así). **Arrastra el título** en la vista previa para moverlo (o «Centrar», «Arriba»,
    «Abajo»). Cada título tiene su propia vista previa sobre un fotograma de tu vídeo. El bloque nunca pasa de 305 px de
    alto: si no cabe, se encoge.
+   **Ganchos de inicio** (de 1 a 6): cuántos arranques distintos quieres. Uno es siempre **sin gancho** (el vídeo tal
+   cual); los demás empiezan con una frase del propio vídeo. Con 2 o más, JARVIS busca los ganchos al proponer los títulos
+   (o con «Buscar ganchos») y debajo aparecen **los vídeos que salen**: cada arranque con sus títulos, y tú marcas qué
+   títulos van con cada uno (por ejemplo, Gancho 1 con T1, T2 y T3; Gancho 2 con T1 y T4). Cada gancho es una frase
+   completa algo larga (de 4 a 12 s): te enseña la frase con la que empieza el vídeo y la **alargas o acortas palabra a
+   palabra** por el principio y por el final («+ palabra» añade la de al lado, «−» quita una). También eliges si sale de
+   su sitio (que no se oiga dos veces) o lo quitas con la papelera. Archivos `V01-T1.mp4` (sin gancho) y
+   `V01-G1-T2.mp4` (gancho 1 con el título 2).
 3. **Los subtítulos (opcionales):** lo que dices, en frases cortas (hasta 4 palabras o 22 letras, se corta en las pausas
    y en los signos), al tiempo exacto del vídeo montado. Eliges tipografía, color de letra y de borde, MAYÚSCULAS, tamaño,
    altura (arrástralos arriba o abajo o usa «Arriba», «Centro», «Abajo», «Muy abajo») y el **movimiento**: fijos, con
@@ -300,6 +310,7 @@ de cada versión. La página tiene cuatro partes:
    JARVIS lo escribe a partir de su título y de lo que dices en el vídeo (una primera línea que engancha con ese título y
    2-4 frases con lo que cuentas, nada inventado, sin hashtags). Al final va siempre tu cierre, que escribes una vez.
    Si no escribes nada, el caption es el gancho de la versión, una cita literal del vídeo entre « » y tu cierre.
+5. **Los vídeos:** cuántos salen («Montar») y, debajo, los ya montados para revisarlos, aprobarlos o descartarlos.
 
 Las vistas previas son las mismas páginas con las que el servidor dibuja los textos del vídeo (con el navegador; ffmpeg
 los pone encima), así que el vídeo sale como lo ves. El estilo se guarda en cada grabación y las nuevas empiezan con el
@@ -312,7 +323,7 @@ montarlo, o descártalo.
 
 (Las grabaciones antiguas de «clips cortados del vídeo» se pueden pasar al vídeo entero con un botón.)
 
-Con **«Gancho del propio vídeo en cada versión»**, cada versión empieza con un fragmento del propio vídeo que hace de
+Con gancho (paso 2, «Ganchos de inicio»), la versión empieza con un fragmento del propio vídeo que hace de
 gancho, y se quita el arranque original («Hola, soy…»): después del gancho, el vídeo sigue en la primera frase que hace
 avanzar lo que cuentas (se puede mantener el arranque con un botón).
 
@@ -321,7 +332,7 @@ Qué tiene que tener el fragmento (se lo pide a JARVIS y lo que se puede medir s
 | Criterio | Cómo se comprueba |
 | --- | --- |
 | Se entiende solo | Se descarta si empieza por «esto», «eso», «y», «pero», «por eso», «entonces»… |
-| Dura 2–6 segundos | Se descarta si no |
+| Dura de 4 a 12 segundos (frase completa) | Se descarta si dura menos de 3 o más de 12,5; luego la ajustas tú |
 | Deja algo abierto | Una frase incompleta, una contradicción, una pregunta, un resultado sin explicar (lo elige JARVIS) |
 | Es concreto | Un número, una hora, un nombre o una escena (JARVIS dice cuál) |
 | Arranca fuerte | Las palabras sin peso del principio («bueno», «pues», «eh») se quitan solas |

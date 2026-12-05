@@ -9,7 +9,7 @@ import { createVault } from '../server/vault.js';
 import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
-import { frases, montarCuerpos, tramos, planCola, argsRender, createMotor, limpiarTramo, validarClips, lineasTitulo, leerCaptions, createTitulador, TITULO, validarApertura, promptVariantes, validarInicio, riesgoMeta, trozosSubtitulos, listaSubtitulos } from '../server/motor-reels.js';
+import { frases, montarCuerpos, tramos, planCola, argsRender, createMotor, limpiarTramo, validarClips, lineasTitulo, leerCaptions, createTitulador, TITULO, validarApertura, promptVariantes, promptGanchos, validarGanchos, validarInicio, riesgoMeta, trozosSubtitulos, listaSubtitulos } from '../server/motor-reels.js';
 import { ALTO_TITULO, cuadrosSubtitulos, estiloSubs, estiloTitulo, marcadoSubtitulo } from '../web/src/lib/estiloReel.js';
 
 // Un guion de 6 frases (la última, la llamada a la acción), con el tiempo de cada palabra
@@ -533,6 +533,98 @@ describe('Motor de reels', () => {
       // Desde la tabla: dejar el fragmento en su sitio, quitar un gancho o mantener la presentación
       const e = motor.actualizar(p.id, { clips: [{ ...c, aperturas: [{ quitar: false }, undefined, null], inicio: null }] }).clips[0];
       assert.deepEqual([e.aperturas[0].quitar, e.aperturas[0].texto, e.aperturas[2], e.inicio], [false, '¿Sabes cuánto tarda ahora? Diez minutos.', null, null]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test('ganchos × títulos: frases largas del propio vídeo, se alargan o acortan y cada una sale con los títulos que marques', { timeout: 240_000 }, async () => {
+    // El prompt y la validación: frases completas de 3 a 12,5 s, sin pisarse
+    const pr = promptGanchos({ palabras: HISTORIA, n: 2, ya: ['Diez minutos.'] });
+    for (const r of [/de 4 a 12 segundos/, /se entienda sola/, /«Diez minutos\.»/, /"empieza_en"/, /"desenlace"/, /tú \+ condición personal/]) assert.match(pr, r);
+    const resp = JSON.stringify({ empieza_en: 3, ganchos: [
+      { apertura: [12, 20], montaje: 'pregunta', quitar: false, encaje: 'Abre la pregunta' },
+      { apertura: [17, 22], montaje: 'desenlace' }, // se pisa con el anterior
+      { apertura: [23, 26] }, // empieza por «Y»
+      { apertura: [21, 26], montaje: 'desenlace', quitar: true },
+    ] });
+    const vg = validarGanchos(resp, HISTORIA, 16);
+    assert.equal(vg.inicio.quitado, 'Hola, soy Jose.');
+    assert.deepEqual(vg.ganchos.map((g) => g.texto), ['Un cliente tardaba tres días. ¿Sabes cuánto tarda ahora?', 'Diez minutos. Y eso cambió todo.']);
+    assert.equal(vg.fallos.length, 1);
+    assert.match(vg.fallos[0], /empieza por «Y»/);
+    assert.throws(() => validarGanchos('nada', HISTORIA, 16), /formato esperado/);
+
+    const ff = await rutaFfmpeg();
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-ganchos-'));
+    try {
+      const db = openDb(':memory:');
+      const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+      const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+      const r = path.join(dir, 'v.mp4');
+      spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=360x640:rate=30:duration=16', '-f', 'lavfi', '-i', 'sine=duration=16', '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', r]);
+      const bruto = await archivos.guardar(createReadStream(r), { nombre: 'v.mp4', mime: 'video/mp4' });
+      const titulador = { dibujar: async ({ estilo, salida }) => { const y = estilo.y; spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:s=900x200', '-vf', 'format=rgba,pad=1080:1920:90:270:color=black@0', '-frames:v', '1', salida]); return { fs: 100, x: 90, y, w: 900, h: 200, texto: 821 }; }, cerrar: async () => {} };
+      let pedidos = 0;
+      const redactar = async ({ prompt }) => {
+        if (/herramienta Read/.test(prompt)) return '{"tapa": false, "motivo": "ok"}';
+        if (/empieza con un GANCHO/.test(prompt)) { pedidos++; return resp; }
+        return JSON.stringify({ idea: 'x', cita: [3, 8], variantes: [
+          { titulo: 'De tres días a diez minutos', gancho: 'Un cliente tardaba tres días.' },
+          { titulo: 'Lo que lo cambió todo', gancho: 'Diez minutos.' },
+          { titulo: 'La bienvenida', gancho: 'Es la bienvenida.' },
+        ] });
+      };
+      const motor = createMotor({ db, jarvis, archivos, redactar, titulador, dirRevision: path.join(dir, 'rev'), env: { ELEVENLABS_API_KEY: 'x' }, transcribirImpl: async (_b, { alPalabras }) => { alPalabras(HISTORIA); return ''; } });
+      const esperar = async (fn) => { for (let i = 0; i < 900 && !fn(); i++) await new Promise((ok) => setTimeout(ok, 100)); assert.ok(fn(), 'se ha quedado a medias'); };
+      const p = motor.crear({ nombre: 'Ganchos', modo: 'cortes' });
+      assert.equal(motor.actualizar(p.id, { bruto, variantes: 3, apertura: true, nGanchos: 3 }).apertura, false, 'con varios ganchos se deja el gancho por título');
+      assert.throws(() => motor.actualizar(p.id, { nGanchos: 7 }), /De 1 a 6/);
+      motor.transcribir(p.id);
+      await esperar(() => motor.proyecto(p.id).clips[0]?.ganchosVid && !motor.proyecto(p.id).trabajando);
+      let pr2 = motor.proyecto(p.id);
+      let c = pr2.clips[0];
+      assert.equal(pedidos, 1);
+      assert.equal(c.ganchosVid.length, 2);
+      assert.deepEqual([c.ganchosVid[0].antes, c.ganchosVid[0].despues], ['bienvenida.', 'Diez']);
+      assert.equal(c.inicio.quitado, 'Hola, soy Jose.');
+
+      // Qué títulos con cada entrada: sin gancho T1; gancho 1 T1 y T2; gancho 2 T3
+      motor.actualizar(p.id, { elegidosGancho: { g: 0, titulos: [1] } });
+      motor.actualizar(p.id, { elegidosGancho: { g: 1, titulos: [2, 1, 9] } });
+      pr2 = motor.actualizar(p.id, { elegidosGancho: { g: 2, titulos: [3] } });
+      assert.deepEqual(pr2.clips[0].elegidosG, [[1, 2], [3]]);
+      assert.equal(pr2.total, 4);
+      assert.throws(() => motor.actualizar(p.id, { elegidosGancho: { g: 3, titulos: [1] } }), /ya no existe/);
+
+      // Acortar el gancho 1 por el final (hasta «días.») y dejar que el 2 se quede también en su sitio
+      pr2 = motor.actualizar(p.id, { cambiarGancho: { g: 1, tramo: [12, 16] } });
+      assert.equal(pr2.clips[0].ganchosVid[0].texto, 'Un cliente tardaba tres días.');
+      assert.equal(pr2.clips[0].ganchosVid[0].despues, '¿Sabes');
+      motor.actualizar(p.id, { cambiarGancho: { g: 2, quitar: false } });
+      assert.throws(() => motor.actualizar(p.id, { cambiarGancho: { g: 1, tramo: [12, 99] } }), /El gancho/);
+
+      motor.crearVersiones(p.id);
+      await esperar(() => !motor.proyecto(p.id).trabajando);
+      const vs = motor.proyecto(p.id).versiones;
+      assert.deepEqual(vs.map((v) => v.etiqueta).sort(), ['V01-G1-T1', 'V01-G1-T2', 'V01-G2-T3', 'V01-T1']);
+      for (const v of vs) assert.equal(v.estado, 'lista', v.error);
+      const dur = (e) => vs.find((v) => v.etiqueta === e).revision.duracion;
+      const sinPresentacion = 16 - 1.54;
+      assert.ok(Math.abs(dur('V01-T1') - 16) < 0.3, `sin gancho: el vídeo tal cual (${dur('V01-T1')} s)`);
+      assert.ok(Math.abs(dur('V01-G1-T1') - (sinPresentacion + 2)) < 0.4, `gancho 1 delante, sin la presentación (${dur('V01-G1-T1')} s)`);
+      assert.ok(Math.abs(dur('V01-G2-T3') - (sinPresentacion + 3.2)) < 0.4, `gancho 2 delante y también en su sitio (${dur('V01-G2-T3')} s)`);
+
+      // Quitar el gancho 1: se van sus vídeos y el 2 pasa a ser el 1
+      pr2 = motor.actualizar(p.id, { quitarGancho: 1 });
+      assert.equal(pr2.clips[0].ganchosVid.length, 1);
+      assert.deepEqual(pr2.clips[0].elegidosG, [[3]]);
+      assert.deepEqual(pr2.versiones.map((v) => v.etiqueta).sort(), ['V01-G1-T3', 'V01-T1']);
+      assert.equal(pr2.nuevas, 0);
+
+      // Buscar el gancho que falta
+      motor.sacarGanchos(p.id);
+      await esperar(() => !motor.proyecto(p.id).buscandoGanchos);
+      assert.deepEqual(motor.proyecto(p.id).clips[0].ganchosVid.map((g) => g.texto), ['Diez minutos. Y eso cambió todo.', 'Un cliente tardaba tres días. ¿Sabes cuánto tarda ahora?'], 'nunca repite uno que ya está');
+      assert.equal(pedidos, 2);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

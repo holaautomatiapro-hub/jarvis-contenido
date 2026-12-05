@@ -401,6 +401,7 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
     app.post('/api/motor/proyectos/:id/transcribir', h((req) => motorReels.transcribir(req.params.id), true));
     app.post('/api/motor/proyectos/:id/clips', h((req) => motorReels.sacarClips(req.params.id), true));
     app.post('/api/motor/proyectos/:id/captions', h((req) => motorReels.escribirCaptions(req.params.id, req.body || {}), true));
+    app.post('/api/motor/proyectos/:id/ganchos', h((req) => motorReels.sacarGanchos(req.params.id), true));
     app.post('/api/motor/proyectos/:id/versiones', h((req) => motorReels.crearVersiones(req.params.id), true));
     app.put('/api/motor/firma', h((req) => motorReels.ponerFirma(req.body || {}), true));
     app.post('/api/motor/proyectos/:id/aprobar', h((req) => motorReels.aprobarTodas(req.params.id), true));
