@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import Topbar, { TABS } from './components/Topbar.jsx';
+import Barra, { Cabecera, TABS } from './components/Barra.jsx';
 import Captura from './components/Captura.jsx';
 import Inicio from './views/Inicio.jsx';
 import Contenido from './views/Contenido.jsx';
@@ -30,7 +30,7 @@ export default function App() {
   const [pendiente, setPendiente] = useState(null);
   const cerrar = useCallback(() => setCaptura(null), []);
 
-  const go = (id) => { setTab(id); window.location.hash = id; };
+  const go = (id) => { setTab(id); window.location.hash = id; window.scrollTo?.(0, 0); };
   // Atrás/adelante del navegador y enlaces con #pestaña
   useEffect(() => {
     const f = () => setTab(initialTab());
@@ -53,8 +53,11 @@ export default function App() {
 
   return (
     <div className="app">
-      <Topbar tab={tab} onTab={go} />
-      {vista}
+      <Barra tab={tab} onTab={go} />
+      <main className="principal">
+        <Cabecera tab={tab} onTab={go} />
+        {vista}
+      </main>
       {captura && <Captura tipo={captura} onClose={cerrar} />}
     </div>
   );
