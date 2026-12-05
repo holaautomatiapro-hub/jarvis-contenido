@@ -25,16 +25,17 @@ export class RotacionError extends Error {
   constructor(m) { super(m); this.publico = true; }
 }
 
+// story: si las stories de ese tipo entran solas (las demás se descartan al clasificarlas y no se guardan)
 export const TIPOS = [
-  { id: 'grabado', nombre: 'Grabado por mí', audio: false },
-  { id: 'testimonio', nombre: 'Testimonio', audio: false },
-  { id: 'exito', nombre: 'Captura de éxito', audio: true },
-  { id: 'reflexion', nombre: 'Reflexión', audio: true },
-  { id: 'personal', nombre: 'Personal', audio: true },
-  { id: 'cta', nombre: 'CTA', audio: true },
+  { id: 'grabado', nombre: 'Grabado por mí', audio: false, story: false },
+  { id: 'testimonio', nombre: 'Testimonio', audio: false, story: true },
+  { id: 'exito', nombre: 'Captura de éxito', audio: true, story: true },
+  { id: 'reflexion', nombre: 'Reflexión', audio: true, story: true },
+  { id: 'personal', nombre: 'Personal', audio: true, story: true },
+  { id: 'cta', nombre: 'CTA', audio: true, story: false },
 ];
 const TIPO = Object.fromEntries(TIPOS.map((t) => [t.id, t]));
-export const AJUSTES = { activa: false, porDia: 30, desde: '07:00', hasta: '22:00', ingesta: '23:00', cierre: '', conAudio: Object.fromEntries(TIPOS.map((t) => [t.id, t.audio])), segundosFoto: 7, objetivoMes: 0, aprender: true };
+export const AJUSTES = { activa: false, porDia: 30, desde: '07:00', hasta: '22:00', ingesta: '23:00', cierre: '', conAudio: Object.fromEntries(TIPOS.map((t) => [t.id, t.audio])), deStories: Object.fromEntries(TIPOS.map((t) => [t.id, t.story])), segundosFoto: 7, objetivoMes: 0, aprender: true };
 const AUDIO = /\.(mp3|m4a|aac|wav|ogg)$/i;
 const VIDEO = /^video\//;
 const IMAGEN = /^image\//;
@@ -378,6 +379,11 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     activa INTEGER NOT NULL DEFAULT 1,
     error TEXT
   );
+  CREATE TABLE IF NOT EXISTS rotacion_descartadas (
+    story_id TEXT PRIMARY KEY,
+    tipo TEXT,
+    creado TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
   CREATE TABLE IF NOT EXISTS rotacion_plan (
     id INTEGER PRIMARY KEY,
     fecha TEXT NOT NULL,
@@ -397,7 +403,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   mkdirSync(dirAudios, { recursive: true });
   const config = () => {
     const c = { ...AJUSTES, ...aj.leer('rotacion', {}) };
-    return { ...c, conAudio: { ...AJUSTES.conAudio, ...(c.conAudio || {}) } };
+    return { ...c, conAudio: { ...AJUSTES.conAudio, ...(c.conAudio || {}) }, deStories: { ...AJUSTES.deStories, ...(c.deStories || {}) } };
   };
   const dia = (d = ahora()) => d.toLocaleDateString('sv-SE');
   const sumar = (f, n) => { const d = new Date(`${f}T12:00:00`); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
@@ -437,6 +443,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       n.objetivoMes = o;
     }
     if (c.conAudio && typeof c.conAudio === 'object') for (const t of TIPOS) if (t.id in c.conAudio) n.conAudio[t.id] = Boolean(c.conAudio[t.id]);
+    if (c.deStories && typeof c.deStories === 'object') for (const t of TIPOS) if (t.id in c.deStories) n.deStories[t.id] = Boolean(c.deStories[t.id]);
     aj.guardar('rotacion', n);
     alCambiar();
     return config();
@@ -575,8 +582,20 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const r = leerTipo(await redactar({ prompt: promptTipo({ fotos, transcripcion }), limiteMs: 3 * 60_000 }));
       if (!r) throw new RotacionError('JARVIS no ha dicho de qué tipo es');
       db.prepare('UPDATE rotacion_fondo SET tipo = COALESCE(tipo, ?), descripcion = ?, transcripcion = ?, error = NULL WHERE id = ?').run(r.tipo, r.descripcion, transcripcion.slice(0, 3000) || null, f.id);
+      const tipo = f.tipo || r.tipo;
+      if (f.story_id && !config().deStories[tipo]) { descartarStory(f, tipo); return { ...r, descartada: true }; }
       return r;
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+  // Una story de un tipo que no quieres (p. ej. tú hablando): fuera del fondo y de la biblioteca, y apuntada para no
+  // volver a bajarla
+  function descartarStory(f, tipo) {
+    db.prepare('INSERT OR IGNORE INTO rotacion_descartadas (story_id, tipo) VALUES (?, ?)').run(String(f.story_id), tipo);
+    db.prepare('DELETE FROM rotacion_fondo WHERE id = ?').run(f.id);
+    const borrar = new Set([f.archivo?.path].filter(Boolean));
+    if (f.pieza_id) { try { for (const a of jarvis.borrarPieza(f.pieza_id).pieza?.archivos || []) borrar.add(a.path); } catch { /* ya no estaba */ } }
+    for (const r of borrar) { try { archivos.borrar(r); } catch { /* ya no estaba */ } }
+    apuntar('stories', `Story descartada (${TIPO[tipo]?.nombre || tipo}): ese tipo no entra de las stories`);
   }
   // En segundo plano, de una en una
   function clasificarEnFondo(ids) {
@@ -600,7 +619,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const nuevas = [];
     let ya = 0;
     for (const s of stories) {
-      if (db.prepare('SELECT id FROM rotacion_fondo WHERE story_id = ?').get(String(s.id))) { ya++; continue; }
+      if (db.prepare('SELECT id FROM rotacion_fondo WHERE story_id = ?').get(String(s.id)) || db.prepare('SELECT 1 FROM rotacion_descartadas WHERE story_id = ?').get(String(s.id))) { ya++; continue; }
       if (!s.media_url) continue;
       const video = s.tipo === 'video';
       const r = await fetchImpl(s.media_url, { signal: AbortSignal.timeout(5 * 60_000) });

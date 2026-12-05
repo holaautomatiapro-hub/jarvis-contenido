@@ -134,6 +134,11 @@ function Ajustes({ a, tipos, hacer }) {
         <label className="lab-campo lab-ancho"><span className="label">Objetivo del mes (0 = {f.porDia} al día × los días del mes)</span><input className="campo" type="number" min={0} max={5000} value={f.objetivoMes || 0} onChange={(e) => setF({ ...f, objetivoMes: Number(e.target.value) })} /></label>
       </div>
       <label className="lab-check rot-aprender"><input type="checkbox" checked={f.aprender !== false} onChange={(e) => setF({ ...f, aprender: e.target.checked })} /><span><b>Aprender de los resultados</b><small className="t-dim">Repite delante lo que más se ve, deja descansar lo flojo y pone lo mejor a las mejores horas. Apagado, se republica todo cada día.</small></span></label>
+      <div className="label motor-sub">Qué entra solo de las stories</div>
+      <small className="t-dim">JARVIS mira cada story: las de los tipos sin marcar no se guardan (ni en la biblioteca ni en el Engine).</small>
+      <div className="rot-audios-tipo">
+        {tipos.map((t) => <label key={t.id} className="lab-check"><input type="checkbox" checked={Boolean(f.deStories?.[t.id])} onChange={(e) => setF({ ...f, deStories: { ...f.deStories, [t.id]: e.target.checked } })} />{t.nombre}</label>)}
+      </div>
       <div className="label motor-sub">Audio del banco</div>
       <div className="rot-audios-tipo">
         {tipos.map((t) => <label key={t.id} className="lab-check"><input type="checkbox" checked={Boolean(f.conAudio[t.id])} onChange={(e) => setF({ ...f, conAudio: { ...f.conAudio, [t.id]: e.target.checked } })} />{t.nombre}</label>)}
