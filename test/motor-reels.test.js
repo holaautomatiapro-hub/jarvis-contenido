@@ -370,8 +370,10 @@ describe('Motor de reels', () => {
         cerrar: async () => {},
       };
       let pedido = '';
+      let pedidoCaption = '';
       const redactar = async ({ prompt }) => {
         if (/herramienta Read/.test(prompt)) return '{"tapa": false, "motivo": "ok"}';
+        if (/Escribe el caption de Instagram/.test(prompt)) { pedidoCaption = prompt; return '{"captions":["¿Lo haces en este orden?\\n\\nPrimero esto, luego aquello."]}'; }
         pedido = prompt;
         return JSON.stringify({ idea: 'Cómo cuento algo', cita: [11, 12], variantes: [
           { titulo: 'Primero esto (y luego)', gancho: 'Te cuento algo en 3 pasos' },
@@ -407,6 +409,18 @@ describe('Motor de reels', () => {
       const c4 = motor.proyecto(p.id).clips[0];
       motor.actualizar(p.id, { clips: [{ ...c4, ganchos: ['Te cuento algo en pocos pasos', ...c4.ganchos.slice(1)] }] });
       assert.throws(() => motor.actualizar(p.id, { clips: [{ ...c4, titulos: ['solo uno'] }] }), /sus 4 títulos/);
+      // El caption de la versión 3 escrito por JARVIS con su título y lo que se dice; el resto no cambia
+      motor.escribirCaptions(p.id, { titulos: [3] });
+      assert.throws(() => motor.escribirCaptions(p.id), /ya está escribiendo/);
+      await esperar(() => !motor.proyecto(p.id).escribiendo);
+      assert.match(pedidoCaption, /Título 1: El orden importa/);
+      assert.match(pedidoCaption, /Comenta PALABRA/, 'sabe cuál es tu cierre para no repetirlo');
+      const cc = motor.proyecto(p.id).clips[0];
+      assert.equal(cc.captions[2], '¿Lo haces en este orden?\n\nPrimero esto, luego aquello.\n\nComenta PALABRA 👇');
+      assert.match(cc.captions[0], /^Te cuento algo en pocos pasos/);
+      // A mano también: se guarda el texto y va con tu cierre
+      motor.actualizar(p.id, { clips: [{ ...cc, textos: ['Mi caption', ...cc.textos.slice(1)] }] });
+      assert.equal(motor.proyecto(p.id).clips[0].captions[0], 'Mi caption\n\nComenta PALABRA 👇');
 
       motor.crearVersiones(p.id);
       await esperar(() => !motor.proyecto(p.id).trabajando);
@@ -429,10 +443,10 @@ describe('Motor de reels', () => {
       assert.deepEqual(sin2.clips[0].elegidos, [1, 2]);
       assert.deepEqual(sin2.versiones.map((v) => [v.titulo, v.nombre]), [[1, 'V01-T1'], [2, 'V01-T2']]);
       assert.equal(sin2.nuevas, 0, 'los vídeos que quedan siguen con su título');
-      assert.equal(sin2.clips[0].captions[1].split('\n')[0], 'Primero esto, segundo aquello.', 'el gancho se va con su título');
+      assert.equal(sin2.clips[0].captions[1].split('\n')[0], '¿Lo haces en este orden?', 'el caption se va con su título');
       assert.throws(() => motor.actualizar(p.id, { quitarTitulo: 40 }), /ya no existe/);
-      assert.equal(jarvis.leerPieza(vs[0].pieza.id).caption, 'Te cuento algo en pocos pasos\n\n«Resultado: funciona.»\n\nComenta PALABRA 👇');
-      assert.equal(jarvis.leerPieza(vs[2].pieza.id).caption.split('\n')[0], 'Primero esto, segundo aquello.');
+      assert.equal(jarvis.leerPieza(vs[0].pieza.id).caption, 'Mi caption\n\nComenta PALABRA 👇');
+      assert.equal(jarvis.leerPieza(vs[2].pieza.id).caption.split('\n')[0], '¿Lo haces en este orden?');
       // Volver a los cortes vacía los títulos (son otra cosa)
       assert.equal(motor.actualizar(p.id, { entero: false }).clips.length, 0);
     } finally { rmSync(dir, { recursive: true, force: true }); }

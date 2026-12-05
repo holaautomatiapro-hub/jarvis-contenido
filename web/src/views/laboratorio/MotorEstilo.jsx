@@ -107,9 +107,11 @@ export function SeccionTitulos({ p, d, cambiar, hacer, Paso, NuevoTitulo }) {
     <Paso n="2" titulo={`Los títulos${titulos.length ? ` (${titulos.length})` : ''}`} ayuda="Al transcribir el vídeo, JARVIS te propone títulos distintos. Edítalos, escribe los tuyos y marca con cuáles quieres vídeo: sale uno por título. Elige cómo se ven y arrastra el título en la vista previa para moverlo.">
       <Fuentes />
       <div className="motor-fila motor-sacar">
-        <label className="motor-cuantas motor-con-apertura" title="Cada versión empieza con un gancho sacado del propio vídeo; se quita la presentación">
-          <input type="checkbox" checked={p.apertura} onChange={(ev) => cambiar({ apertura: ev.target.checked })} />Gancho del propio vídeo en cada versión
-        </label>
+        {p.apertura && (
+          <label className="motor-cuantas motor-con-apertura" title="Cada versión empieza con un gancho sacado del propio vídeo; desmárcalo para que salga tal cual">
+            <input type="checkbox" checked onChange={() => cambiar({ apertura: false })} />Gancho del propio vídeo en cada versión
+          </label>
+        )}
         <label className="motor-cuantas">Títulos que propone
           <input className="campo" type="number" min={2} max={10} value={p.variantes} onChange={(ev) => { const n = Number(ev.target.value); if (n >= 2 && n <= 10) cambiar({ variantes: n }); }} />
         </label>
@@ -308,22 +310,36 @@ export function SeccionSubtitulos({ p, cambiar, Paso }) {
 export function SeccionCaption({ p, cambiar, Paso, Firma, d, hacer }) {
   const c = p.clips[0] || null;
   const [abierto, setAbierto] = useState(null);
-  const guardar = (k, valor) => { if (valor.trim() !== (c.ganchos[k] || '')) cambiar({ clips: [{ ...c, ganchos: c.ganchos.map((x, i) => (i === k ? valor : x)) }] }); };
+  const base = (k) => (String(c.textos?.[k] || '').trim() ? c.textos[k] : [c.ganchos?.[k], c.cita ? `«${c.cita}»` : ''].filter(Boolean).join('\n\n'));
+  const guardar = (k, valor) => {
+    if (valor.trim() === base(k).trim()) return;
+    cambiar({ clips: [{ ...c, textos: c.titulos.map((_, i) => (i === k ? valor : c.textos?.[i] || '')) }] });
+  };
+  const escribir = (titulos) => hacer(() => api(`/api/motor/proyectos/${p.id}/captions`, { method: 'POST', body: { titulos } }), titulos ? 'JARVIS está escribiendo ese caption: tarda un minuto.' : 'JARVIS está escribiendo los captions: tarda un par de minutos.');
+  const puede = d.jarvis && p.palabras > 0 && !p.escribiendo;
   return (
-    <Paso n="4" titulo="El caption" ayuda="El texto que acompaña a cada vídeo en Instagram: el gancho de esa versión (la primera frase), una cita literal del vídeo y tu cierre. Luego puedes cambiarlo en cada uno desde Reel AI Engine.">
+    <Paso
+      n="4"
+      titulo="El caption"
+      ayuda="El texto que acompaña a cada vídeo en Instagram. Escríbelo tú o pide que JARVIS lo escriba a partir de su título y de lo que dices en el vídeo. Al final va siempre tu cierre. Luego puedes cambiarlo en cada uno desde Reel AI Engine."
+      extra={c?.titulos?.length > 0 && <button className="btn" disabled={!puede} onClick={() => escribir(null)} title={!p.palabras ? 'Primero transcribe el vídeo' : ''}><Icon name="sparkle" size={14} />{p.escribiendo ? 'Escribiendo…' : 'Escribir todos con IA'}</button>}
+    >
+      {p.escribiendo && <div className="aviso">JARVIS está leyendo lo que dices en el vídeo y escribiendo los captions…</div>}
       {c?.titulos?.length ? (
         <div className="me-captions">
           {c.titulos.map((t, k) => (
-            <div key={`${k}-${t}-${c.ganchos[k]}`} className="me-caption">
+            <div key={`${k}-${t}-${base(k)}`} className="me-caption">
               <span className="me-caption-t"><b>T{k + 1}</b>{t.replace(/\s*\n\s*/g, ' ')}</span>
-              <textarea className="campo" rows={2} defaultValue={c.ganchos[k]} maxLength={300} placeholder="La primera frase del caption (opcional)" onBlur={(ev) => guardar(k, ev.target.value)} />
-              <button className="chip motor-ver-caption" onClick={() => setAbierto(abierto === k ? null : k)}><Icon name="doc" />{abierto === k ? 'Ocultar' : 'Ver el caption entero'}</button>
+              <textarea className="campo" rows={6} defaultValue={base(k)} maxLength={2200} placeholder="El caption de esta versión (sin tu cierre, que se añade solo)" onBlur={(ev) => guardar(k, ev.target.value)} />
+              <div className="motor-fila">
+                <button className="chip" disabled={!puede} onClick={() => escribir([k + 1])}><Icon name="sparkle" />Escribir con IA</button>
+                <button className="chip motor-ver-caption" onClick={() => setAbierto(abierto === k ? null : k)}><Icon name="doc" />{abierto === k ? 'Ocultar' : 'Ver con el cierre'}</button>
+              </div>
               {abierto === k && <pre className="motor-caption">{c.captions?.[k]}</pre>}
             </div>
           ))}
         </div>
-      ) : <div className="vacio">Cuando haya títulos, aquí ves y cambias el caption de cada uno.</div>}
-      {c?.cita && <small className="t-dim">Cita del vídeo en todos: «{c.cita}»</small>}
+      ) : <div className="vacio">Cuando haya títulos, aquí ves y escribes el caption de cada uno.</div>}
       <Firma firma={d.firma} hacer={hacer} />
       {!d.firma.cierre && <small className="motor-err">Escribe tu cierre (presentación + «Comenta … 👇») para que vaya en todos los captions.</small>}
     </Paso>
