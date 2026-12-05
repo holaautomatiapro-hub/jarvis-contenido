@@ -170,6 +170,41 @@ describe('Rotación', () => {
   });
 });
 
+test('las stories de un tipo que no quieres (tú hablando) no se guardan ni se vuelven a bajar', { timeout: 60_000 }, async () => {
+  const ff = await rutaFfmpeg();
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-rotacion-'));
+  try {
+    const db = openDb(':memory:');
+    const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+    const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+    const foto = path.join(dir, 'f.jpg');
+    assert.equal(spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=540x960', '-frames:v', '1', foto]).status, 0);
+    const bytes = readFileSync(foto);
+    const stories = [{ id: 'S1', tipo: 'imagen', media_url: 'https://cdn.ejemplo/S1.jpg' }, { id: 'S2', tipo: 'imagen', media_url: 'https://cdn.ejemplo/S2.jpg' }];
+    let bajadas = 0;
+    const fetchImpl = async () => { bajadas++; return new Response(bytes); };
+    // JARVIS las clasifica por orden: S1 eres tú hablando, S2 una captura de éxito
+    const orden = ['grabado', 'exito'];
+    const rot = createRotacion({ db, jarvis, archivos, instagram: { stories: async () => ({ stories }) }, fetchImpl, dirAudios: path.join(dir, 'a'), dirRevision: path.join(dir, 'rev'), redactar: async () => `{"tipo":"${orden.shift()}","descripcion":"x"}`, esperaMs: 20 });
+    assert.equal(rot.config().deStories.grabado, false);
+    assert.equal(rot.config().deStories.testimonio, true);
+    const r = await rot.ingerir();
+    assert.equal(r.nuevas, 2);
+    for (let i = 0; i < 200 && rot.fondo().some((f) => !f.tipo); i++) await new Promise((ok) => setTimeout(ok, 50));
+    await new Promise((ok) => setTimeout(ok, 100));
+    const fondo = rot.fondo();
+    assert.deepEqual(fondo.map((f) => f.story_id), ['S2'], 'solo entra la captura de éxito');
+    assert.ok(!jarvis.listarPiezas().some((p) => p.origen_ref === 'story:S1'), 'tampoco se queda en la biblioteca');
+    assert.ok(jarvis.listarPiezas().some((p) => p.origen_ref === 'story:S2'));
+    const antes = bajadas;
+    const r2 = await rot.ingerir();
+    assert.equal(r2.nuevas, 0);
+    assert.equal(r2.yaEstaban, 2, 'la descartada no se vuelve a bajar');
+    assert.equal(bajadas, antes);
+    assert.ok(rot.ponerAjustes({ deStories: { grabado: true } }).deStories.grabado);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('panel de control: hoy, el mes frente al objetivo, reproducciones (sin las de menos de 24 h), horas y fallos', () => {
   const ahora = new Date(2026, 11, 5, 15, 0); // 5 de diciembre, 15:00 (hora local)
   const en = (d, h, m = 0) => new Date(2026, 11, d, h, m).toISOString();

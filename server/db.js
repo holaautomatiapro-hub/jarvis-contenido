@@ -310,6 +310,9 @@ export function openDb(file) {
   db.exec('CREATE INDEX IF NOT EXISTS piezas_padre ON piezas(padre_id); CREATE INDEX IF NOT EXISTS piezas_origen_ref ON piezas(origen_ref);');
   // Windsor: todas las métricas de cada publicación (JSON) e historias
   migrar('ALTER TABLE ig_media ADD COLUMN extra TEXT');
+  // Lo que trae clientes, no solo vistas: seguidores ganados y visitas al perfil de cada publicación
+  migrar('ALTER TABLE ig_media ADD COLUMN seguidores_ganados INTEGER');
+  migrar('ALTER TABLE ig_media ADD COLUMN visitas_perfil INTEGER');
   db.exec(`CREATE TABLE IF NOT EXISTS ig_historias (
     id TEXT PRIMARY KEY,
     fecha TEXT,
