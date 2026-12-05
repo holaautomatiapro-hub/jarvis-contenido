@@ -983,15 +983,17 @@ input.filtro-select { padding-right: 10px; }
 .elegir-item .miniatura-c { width: 100%; aspect-ratio: 4 / 5; }
 .elegir-item:hover .miniatura-c { border-color: var(--accent-2); }
 
-.menu-dia { position: fixed; z-index: 60; background: var(--panel); width: 290px; padding: 12px; box-shadow: 0 20px 50px rgba(0,0,0,.55), 0 0 30px color-mix(in srgb, var(--accent) 15%, transparent); }
-.menu-dia-titulo { font-weight: 600; font-size: 13px; margin-bottom: 8px; }
+.menu-dia { position: fixed; z-index: 60; background: var(--panel); width: 300px; padding: 12px; max-height: calc(100vh - 16px); display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(0,0,0,.55), 0 0 30px color-mix(in srgb, var(--accent) 15%, transparent); }
+.menu-dia-titulo { font-weight: 600; font-size: 13px; margin-bottom: 8px; flex: none; }
+.menu-dia-titulo small { color: var(--muted); font-weight: 400; }
+.menu-dia-lista { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -4px; padding: 0 4px; }
 .menu-dia-pieza { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; text-align: left; padding: 6px 6px; border-radius: 7px; font-size: 12px; color: var(--text); }
 .menu-dia-pieza:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .menu-dia-pieza i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .menu-dia-pieza span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menu-dia-pieza small { color: var(--muted); font-size: 11px; }
 .menu-dia-vacio { color: var(--muted); font-size: 12px; padding: 2px 0 6px; }
-.menu-dia-acciones { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-soft); }
+.menu-dia-acciones { flex: none; display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-soft); }
 .menu-dia-acciones .btn { height: 32px; justify-content: flex-start; }
 .elegir-barra { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 .elegir-barra .buscar-mini { flex: 1; }

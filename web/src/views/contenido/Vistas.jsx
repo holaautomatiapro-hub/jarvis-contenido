@@ -30,7 +30,8 @@ function MenuDia({ menu, lista, onCerrar, onAbrir, onElegir, onNuevo }) {
     const el = ref.current;
     const w = el.offsetWidth, h = el.offsetHeight;
     const left = Math.max(8, Math.min(menu.x, window.innerWidth - w - 8));
-    const top = menu.y + h + 8 > window.innerHeight ? Math.max(8, menu.arriba - h - 6) : menu.y;
+    // Abajo si cabe; si no, encima; y si tampoco, pegado al borde (la lista va con su propio scroll)
+    const top = menu.y + h + 8 <= window.innerHeight ? menu.y : menu.arriba - h - 6 >= 8 ? menu.arriba - h - 6 : Math.max(8, window.innerHeight - h - 8);
     setPos({ left, top, visible: true });
   }, [menu]);
   useEffect(() => {
@@ -38,18 +39,22 @@ function MenuDia({ menu, lista, onCerrar, onAbrir, onElegir, onNuevo }) {
     const esc = (e) => e.key === 'Escape' && onCerrar();
     const t = setTimeout(() => document.addEventListener('mousedown', fuera), 0);
     window.addEventListener('keydown', esc);
-    window.addEventListener('scroll', onCerrar, true);
-    return () => { clearTimeout(t); document.removeEventListener('mousedown', fuera); window.removeEventListener('keydown', esc); window.removeEventListener('scroll', onCerrar, true); };
+    // Si se mueve la página se cierra, pero no al bajar por la lista del propio menú
+    const alScroll = (e) => { if (!ref.current?.contains(e.target)) onCerrar(); };
+    window.addEventListener('scroll', alScroll, true);
+    return () => { clearTimeout(t); document.removeEventListener('mousedown', fuera); window.removeEventListener('keydown', esc); window.removeEventListener('scroll', alScroll, true); };
   }, [onCerrar]);
   return (
     <div ref={ref} className="menu-dia panel" style={{ left: pos.left, top: pos.top, visibility: pos.visible ? 'visible' : 'hidden' }} role="menu">
-      <div className="menu-dia-titulo">{diaLargo(menu.fecha)}</div>
+      <div className="menu-dia-titulo">{diaLargo(menu.fecha)}{lista.length > 0 && <small> · {lista.length}</small>}</div>
+      <div className="menu-dia-lista">
       {lista.map((p) => (
         <button key={p.id} className="menu-dia-pieza" onClick={() => { onCerrar(); onAbrir(p); }} role="menuitem">
           <i style={{ background: estadoDe(p.estado).color }} /><span>{p.titulo || 'Sin título'}</span>{p.hora && <small>{p.hora}</small>}
         </button>
       ))}
       {!lista.length && <div className="menu-dia-vacio">Nada planificado este día.</div>}
+      </div>
       <div className="menu-dia-acciones">
         <button className="btn btn-sec" onClick={() => { onCerrar(); onElegir(menu.fecha); }} role="menuitem"><Icon name="book" size={13} />Elegir uno ya creado</button>
         <button className="btn" onClick={() => { onCerrar(); onNuevo(menu.fecha); }} role="menuitem"><Icon name="plus" size={13} />Crear uno nuevo</button>
