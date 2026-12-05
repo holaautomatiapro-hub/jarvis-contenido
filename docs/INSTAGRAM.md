@@ -332,11 +332,13 @@ gancho. El que no cumple se descarta y esa versión empieza directamente en el v
   publica solo. «Programar» reparte las aprobadas desde mañana sin pisar horas ocupadas. Arriba ves la cola, lo programado
   y lo publicado, hasta qué día estás cubierto y cuántas te faltan para 30 días.
 
-## Rotación (Contenido → Rotación)
+## Reel AI Engine (Contenido → Reel AI Engine)
+
+Antes se llamaba «Rotación» (por dentro, las rutas siguen siendo `/api/rotacion/*`).
 
 Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin nadie detrás.
 
-- **El fondo:** lo que entra en la rotación. Cada noche entran solas las stories del día (se guardan también en la
+- **El fondo:** lo que entra en el Engine. Cada noche entran solas las stories del día (se guardan también en la
   biblioteca, en `Stories/<fecha>`), y puedes añadir lo que ya tengas en la biblioteca («Añadir de la biblioteca»).
   Cada pieza tiene un tipo: grabado por mí, testimonio, captura de éxito, reflexión, personal o CTA. JARVIS lo pone
   mirando la imagen (o unos fotogramas y lo que se dice, si es un vídeo) y tú lo puedes cambiar. Lo que no tiene tipo
@@ -354,7 +356,7 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
   último que ha hecho. Con «En pausa» no prepara días nuevos (lo ya programado sigue saliendo).
 - Si antes lo hacía otro asistente (p. ej. Grok), quítale esa tarea antes de ponerla en marcha para no publicar dos
   veces.
-- **Aprender de los resultados** (Ajustes, encendido por defecto): mide cada publicación de la rotación 24 h después de
+- **Aprender de los resultados** (Ajustes, encendido por defecto): mide cada publicación del Engine 24 h después de
   salir, con las reproducciones que trae Instagram. Cada pieza del fondo tiene su media (de sus últimas 5 salidas) frente
   a la mediana del fondo:
   - las que van ×1,3 o más («van muy bien») salen siempre y van delante, aunque no salieran el día anterior;
@@ -366,9 +368,9 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
   bien, cuántas son flojas (y cuántas descansan), las que aún no se han medido y la mejor hora; al pulsar se ven cuáles
   son. Apagado, se republica todo cada día como antes.
 
-### El panel de control (arriba del todo en Rotación)
+### El panel de control (arriba del todo en Reel AI Engine)
 
-Cuenta todo lo que sale en tu Instagram, lo programe la rotación, Grok o tú (lo que JARVIS ve al sincronizar Instagram,
+Cuenta todo lo que sale en tu Instagram, lo programe el Engine, Grok o tú (lo que JARVIS ve al sincronizar Instagram,
 más lo que ha publicado él y aún no ha llegado en la sincronización):
 
 - **Publicadas hoy** frente a las del día, cuántas quedan por salir, la próxima y las que han fallado.
@@ -380,12 +382,12 @@ más lo que ha publicado él y aún no ha llegado en la sincronización):
   el cupo de publicaciones de Meta.
 - **Pulso diario** de los últimos 14 días, **las mejores horas** (media de reproducciones según la hora a la que salió),
   **lo que más se ha visto** del mes y, si algo ha fallado hoy, la lista con su motivo y el botón «Reintentar»; si no, las
-  más flojas (candidatas a sacar de la rotación o a cambiarles el gancho).
+  más flojas (candidatas a sacar del Engine o a cambiarles el gancho).
 - Las métricas se actualizan con la sincronización de Instagram (cada 6 h) o con «Actualizar métricas».
 
 ## La Oficina (la primera pestaña)
 
-La primera pestaña de The Content Office (antes «Inicio») es solo la oficina. Cada parte del sistema es un personaje: JARVIS (el chat), Publi (publica en Instagram), Roto (la rotación), Moto (el
+La primera pestaña de The Content Office (antes «Inicio») es solo la oficina. Cada parte del sistema es un personaje: JARVIS (el chat), Publi (publica en Instagram), Roto (el Reel AI Engine), Moto (el
 Motor de reels), Crea (guiones y diseños), Ana (competencia y Meta Ads) y Archi (transcribe y archiva). Cuando trabaja
 se sienta en su mesa con la pantalla encendida y un bocadillo de lo que hace; cuando no, se va al café o al sofá. Grok
 entra por la puerta cuando usa tu API. Al pulsar en un personaje vas a su sección.

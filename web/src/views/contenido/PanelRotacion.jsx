@@ -2,7 +2,7 @@ import { useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { api, useRecurso } from '../../lib/api.js';
 
-// Panel de control de la rotación: lo que sale cada día en Instagram (lo programe la rotación, Grok o tú), el mes
+// Panel de control de la rotación: lo que sale cada día en Instagram (lo programe el Engine, Grok o tú), el mes
 // frente al objetivo, las reproducciones y qué horas y qué publicaciones funcionan mejor.
 
 const num = (n) => (n == null ? '—' : Number(n).toLocaleString('es-ES'));
@@ -124,7 +124,7 @@ export default function PanelRotacion({ onAviso }) {
       <div className="panel-head">
         <div className="rpan-titulo">
           <span className="label">Panel de control</span>
-          <small className="t-dim">Todo lo que sale en tu Instagram, lo programe la rotación, Grok o tú. Métricas {d.sync.fin ? `de ${hace(d.sync.fin)}` : 'aún sin sincronizar'}{d.sync.error ? ' (la última sincronización falló)' : ''}.</small>
+          <small className="t-dim">Todo lo que sale en tu Instagram, lo programe el Engine, Grok o tú. Métricas {d.sync.fin ? `de ${hace(d.sync.fin)}` : 'aún sin sincronizar'}{d.sync.error ? ' (la última sincronización falló)' : ''}.</small>
         </div>
         <button className="btn btn-sec" disabled={sincronizando} onClick={sincronizar}><Icon name="refresh" size={14} />{sincronizando ? 'Pidiendo…' : 'Actualizar métricas'}</button>
       </div>
@@ -179,7 +179,7 @@ export default function PanelRotacion({ onAviso }) {
             <>
               <div className="panel-head"><span className="label">Las más flojas (ya con 24 h)</span></div>
               <Lista items={d.peores} vacio="Sin datos suficientes todavía." />
-              {d.peores.length > 0 && <small className="t-dim">Candidatas a sacar de la rotación o a cambiarles el gancho.</small>}
+              {d.peores.length > 0 && <small className="t-dim">Candidatas a sacar del Engine o a cambiarles el gancho.</small>}
             </>
           )}
         </div>

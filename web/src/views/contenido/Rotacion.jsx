@@ -30,7 +30,7 @@ export default function Rotacion() {
     setAviso(null);
     try { const r = await fn(); if (ok) setAviso({ tipo: 'ok', texto: typeof ok === 'function' ? ok(r) : ok }); recargar(); return r; } catch (e) { setAviso({ tipo: 'error', texto: e.message }); return null; }
   };
-  if (!d) return <div className="panel panel-pad vacio">{error ? `No se ha podido cargar la rotación: ${error}` : 'Cargando…'}</div>;
+  if (!d) return <div className="panel panel-pad vacio">{error ? `No se ha podido cargar el Reel AI Engine: ${error}` : 'Cargando…'}</div>;
   const a = d.ajustes;
   const plan = cual === 'hoy' ? d.hoy : d.manana;
 
@@ -39,11 +39,11 @@ export default function Rotacion() {
       <PanelRotacion onAviso={setAviso} />
       <div className="panel panel-pad rot-cabecera">
         <div className="rot-estado">
-          <button className={`rot-interruptor${a.activa ? ' on' : ''}`} onClick={() => hacer(() => api('/api/rotacion/ajustes', { method: 'PUT', body: { activa: !a.activa } }), a.activa ? 'Rotación en pausa: no se preparan días nuevos (lo ya programado sigue saliendo).' : 'Rotación en marcha: cada noche a las ' + a.ingesta + ' trae las stories y prepara el día siguiente.')}>
+          <button className={`rot-interruptor${a.activa ? ' on' : ''}`} onClick={() => hacer(() => api('/api/rotacion/ajustes', { method: 'PUT', body: { activa: !a.activa } }), a.activa ? 'Reel AI Engine en pausa: no se preparan días nuevos (lo ya programado sigue saliendo).' : 'Reel AI Engine en marcha: cada noche a las ' + a.ingesta + ' trae las stories y prepara el día siguiente.')}>
             <i /><span>{a.activa ? 'En marcha' : 'En pausa'}</span>
           </button>
           <div className="rot-cifras">
-            <div><b>{d.hoy.plan.length || '—'}</b><span>de la rotación hoy</span></div>
+            <div><b>{d.hoy.plan.length || '—'}</b><span>del Engine hoy</span></div>
             <div><b>{d.manana.plan.length || '—'}</b><span>{d.manana.plan.length ? 'listas para mañana' : `mañana se prepara a las ${a.ingesta}`}</span></div>
             <div><b>{d.fondo.activos}</b><span>en el fondo{d.fondo.sinTipo ? ` · ${d.fondo.sinTipo} sin tipo` : ''}</span></div>
           </div>
@@ -54,7 +54,7 @@ export default function Rotacion() {
             <Icon name="calendar" size={14} />{d.trabajando ? 'Preparando…' : d.manana.plan.length ? 'Rehacer mañana' : 'Preparar mañana ahora'}
           </button>
         </div>
-        {!a.activa && <small className="t-dim">Antes de ponerla en marcha, quita la programación que hace Grok para no publicar dos veces.</small>}
+        {!a.activa && <small className="t-dim">Antes de ponerlo en marcha, quita la programación que hace Grok para no publicar dos veces.</small>}
         {!d.instagram?.disponible && <small className="motor-err">{d.instagram?.motivo || 'Conecta Instagram para que se publiquen solas.'}</small>}
         {!a.cierre && <small className="motor-err">Falta tu cierre del caption (en Ajustes): sin él, los captions salen sin tu llamada a la acción.</small>}
         {!d.audios.length && <small className="motor-err">El banco de audios está vacío: los vídeos que llevan audio saldrán con el suyo.</small>}
@@ -70,7 +70,7 @@ export default function Rotacion() {
             </div>
             <small className="t-dim">{fechaBonita(plan.fecha)} · {plan.plan.length} publicaciones</small>
           </div>
-          {!plan.plan.length ? <div className="vacio">{cual === 'hoy' ? 'Hoy no hay publicaciones de la rotación.' : `Se prepara solo a las ${a.ingesta} (o pulsa «Preparar mañana ahora»).`}</div> : (
+          {!plan.plan.length ? <div className="vacio">{cual === 'hoy' ? 'Hoy no hay publicaciones del Engine.' : `Se prepara solo a las ${a.ingesta} (o pulsa «Preparar mañana ahora»).`}</div> : (
             <div className="rot-plan">
               {plan.plan.map((x) => (
                 <div key={x.id} className={`rot-fila ${x.pieza?.ig_estado || (x.error ? 'error' : '')}`}>
@@ -116,7 +116,7 @@ export default function Rotacion() {
       </div>
 
       {verFondo && <Fondo tipo={verFondo} tipos={d.tipos} onClose={() => { setVerFondo(null); recargar(); }} />}
-      {anadiendo && <AnadirBiblioteca tipos={d.tipos} onClose={() => setAnadiendo(false)} onHecho={(r) => { setAnadiendo(false); setAviso({ tipo: 'ok', texto: `${r.anadidas} piezas añadidas a la rotación.` }); recargar(); }} />}
+      {anadiendo && <AnadirBiblioteca tipos={d.tipos} onClose={() => setAnadiendo(false)} onHecho={(r) => { setAnadiendo(false); setAviso({ tipo: 'ok', texto: `${r.anadidas} piezas añadidas al Engine.` }); recargar(); }} />}
     </div>
   );
 }
@@ -130,7 +130,7 @@ function Aprendizaje({ ap, ver }) {
     <div className="panel panel-pad">
       <div className="panel-head"><span className="label">Lo que va aprendiendo</span>{!ap.activa && <small className="t-dim">Apagado (en Ajustes)</small>}</div>
       {!ap.activa ? <small className="t-dim">Se republica todo cada día, sin mirar las reproducciones.</small>
-        : !ap.activo ? <small className="t-dim">Aún mirando: empieza a decidir cuando tenga {ap.reglas.minMedidas} publicaciones de la rotación medidas (le faltan {ap.faltan}). Mide cada una 24 h después de salir, con las reproducciones que trae Instagram.</small>
+        : !ap.activo ? <small className="t-dim">Aún mirando: empieza a decidir cuando tenga {ap.reglas.minMedidas} publicaciones del Engine medidas (le faltan {ap.faltan}). Mide cada una 24 h después de salir, con las reproducciones que trae Instagram.</small>
         : (
           <>
             <div className="rot-tipos">
@@ -235,7 +235,7 @@ function Fondo({ tipo: cual, tipos, onClose }) {
               </select>
               <div className="motor-fila">
                 <button className="chip" onClick={() => hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'PATCH', body: { activa: !x.activa } }))}>{x.activa ? 'Pausar' : 'Reactivar'}</button>
-                <button className="chip" onClick={() => window.confirm('¿Sacarla de la rotación? (Sigue en la biblioteca.)') && hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'DELETE' }))}><Icon name="x" />Sacar</button>
+                <button className="chip" onClick={() => window.confirm('¿Sacarla del Engine? (Sigue en la biblioteca.)') && hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'DELETE' }))}><Icon name="x" />Sacar</button>
               </div>
             </div>
           ))}
@@ -258,7 +258,7 @@ function AnadirBiblioteca({ tipos, onClose, onHecho }) {
     try { onHecho(await api('/api/rotacion/fondo', { method: 'POST', body: { piezas: marcadas, tipo: tipo || null } })); } catch (e) { setError(e.message); }
   };
   return (
-    <Modal titulo="Añadir de la biblioteca a la rotación" onClose={onClose} ancho={980}>
+    <Modal titulo="Añadir de la biblioteca al Engine" onClose={onClose} ancho={980}>
       {error && <div className="aviso error">{error}</div>}
       <div className="motor-fila">
         <input className="campo" placeholder="Buscar por título o carpeta" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ flex: 1 }} />

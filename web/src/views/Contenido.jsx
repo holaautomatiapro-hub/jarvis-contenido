@@ -17,7 +17,7 @@ const VISTAS = [
   { id: 'biblioteca', label: 'Biblioteca', icon: 'book' },
   { id: 'deposito', label: 'Depósito', icon: 'box' },
   { id: 'ideas', label: 'Ideas', icon: 'bulb' },
-  { id: 'rotacion', label: 'Rotación', icon: 'refresh' },
+  { id: 'rotacion', label: 'Reel AI Engine', icon: 'bolt' },
 ];
 const vistaGuardada = () => { try { const v = localStorage.getItem('contenido_vista'); return VISTAS.some((x) => x.id === v) ? v : 'calendario'; } catch { return 'calendario'; } };
 
