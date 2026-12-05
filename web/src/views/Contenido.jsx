@@ -14,7 +14,7 @@ import Rotacion from './contenido/Rotacion.jsx';
 const VISTAS = [
   { id: 'calendario', label: 'Calendario', icon: 'calendar' },
   { id: 'biblioteca', label: 'Biblioteca', icon: 'book' },
-  { id: 'rotacion', label: 'Reel AI Engine', icon: 'bolt' },
+  { id: 'rotacion', label: 'Engine', icon: 'bolt' },
 ];
 const vistaGuardada = () => { try { const v = localStorage.getItem('contenido_vista'); return VISTAS.some((x) => x.id === v) ? v : 'calendario'; } catch { return 'calendario'; } };
 

@@ -397,6 +397,15 @@ describe('Motor de reels', () => {
       assert.equal(mas.titulos.length, 7);
       assert.deepEqual(mas.titulos.slice(0, 4), ['Primero esto', '¿Funciona de verdad?', 'El orden importa', 'Mi título\npropio']);
       assert.deepEqual(mas.elegidos, [1, 2, 3]);
+      // Quitar uno que no gusta: se va con su vídeo (sin aprobar) y los de detrás suben un número
+      const sin2 = motor.actualizar(p.id, { quitarTitulo: 2 });
+      assert.equal(sin2.clips[0].titulos.length, 6);
+      assert.equal(sin2.clips[0].titulos[1], 'El orden importa');
+      assert.deepEqual(sin2.clips[0].elegidos, [1, 2]);
+      assert.deepEqual(sin2.versiones.map((v) => [v.titulo, v.nombre]), [[1, 'V01-T1'], [2, 'V01-T2']]);
+      assert.equal(sin2.nuevas, 0, 'los vídeos que quedan siguen con su título');
+      assert.equal(sin2.clips[0].captions[1].split('\n')[0], 'Primero esto, segundo aquello.', 'el gancho se va con su título');
+      assert.throws(() => motor.actualizar(p.id, { quitarTitulo: 40 }), /ya no existe/);
       assert.equal(jarvis.leerPieza(vs[0].pieza.id).caption, 'Te cuento algo en pocos pasos\n\n«Resultado: funciona.»\n\nComenta PALABRA 👇');
       assert.equal(jarvis.leerPieza(vs[2].pieza.id).caption.split('\n')[0], 'Primero esto, segundo aquello.');
       // Volver a los cortes vacía los títulos (son otra cosa)

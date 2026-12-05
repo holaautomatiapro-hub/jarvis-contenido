@@ -52,7 +52,7 @@ function Avatar() {
 
 export const TABS = [
   { id: 'inicio', label: 'Inicio', icon: 'home', desc: 'Lo imprescindible de hoy, de un vistazo.' },
-  { id: 'contenido', label: 'Contenido', icon: 'layers', desc: 'El calendario, la biblioteca y el Reel AI Engine.' },
+  { id: 'contenido', label: 'Reel AI Engine', icon: 'layers', desc: 'El calendario, la biblioteca y el motor que publica solo.' },
   { id: 'estrategia', label: 'Estrategia', icon: 'target', desc: 'Qué publicar cada semana y por qué.' },
   { id: 'laboratorio', label: 'Laboratorio', icon: 'flask', desc: 'El Motor de reels: graba una vez y publica todo el mes.' },
   { id: 'chat', label: 'Chat', icon: 'voice', desc: 'Habla con JARVIS, tu asistente.' },

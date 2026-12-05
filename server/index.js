@@ -389,7 +389,7 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
     app.patch('/api/rotacion/fondo/:id', h((req) => rotacion.cambiarFondo(req.params.id, req.body || {}), true));
     app.delete('/api/rotacion/fondo/:id', h((req) => rotacion.quitarFondo(req.params.id), true));
     app.post('/api/rotacion/ingerir', h(() => rotacion.ingerir(), true));
-    app.post('/api/rotacion/planificar', h((req) => rotacion.planificar(req.body?.fecha ? String(req.body.fecha) : rotacion.sumar(rotacion.dia(), 1), { rehacer: Boolean(req.body?.rehacer), completar: Boolean(req.body?.completar) }), true));
+    app.post('/api/rotacion/planificar', h((req) => { const f = req.body?.fecha ? String(req.body.fecha) : rotacion.sumar(rotacion.dia(), 1); return req.body?.completar ? rotacion.completarYRepartir(f) : rotacion.planificar(f, { rehacer: Boolean(req.body?.rehacer) }); }, true));
   }
 
   if (motorReels) {

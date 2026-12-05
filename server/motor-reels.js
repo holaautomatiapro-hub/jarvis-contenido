@@ -815,7 +815,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
       });
     }
     // El vídeo entero: añadir un título escrito a mano (aunque JARVIS no haya propuesto ninguno) y marcar cuáles se montan
-    if (p.entero && ('anadirTitulo' in cambios || 'elegidos' in cambios)) {
+    if (p.entero && ('anadirTitulo' in cambios || 'elegidos' in cambios || 'quitarTitulo' in cambios)) {
       if (p.modo !== 'cortes') throw new MotorError('Los títulos son del modo «Cortes de un mismo vídeo»');
       let c = (set.clips || p.clips)[0] || null;
       if ('anadirTitulo' in cambios) {
@@ -826,6 +826,21 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
         const fin = p.palabras.length ? p.palabras[p.palabras.length - 1][1] : 0;
         c ||= { id: 1, tipo: 'entero', idea: '', tramos: [[0, Math.max(0, p.palabras.length - 1)]], trozos: null, duracion: +fin.toFixed(1), tiempos: [[0, fin]], titulos: [], ganchos: [], gancho: '', aperturas: null, elegidos: [], inicio: null, cita: null, aviso: null };
         c = { ...c, titulos: [...c.titulos, t], ganchos: [...(c.ganchos || []), c.ganchos?.[0] || ''], aperturas: c.aperturas ? [...c.aperturas, null] : null, elegidos: [...(c.elegidos || []), c.titulos.length + 1] };
+      }
+      // Quitar un título que no te gusta: se va con su vídeo si aún no lo has aprobado; los de detrás suben un número
+      if ('quitarTitulo' in cambios) {
+        const k = Math.round(Number(cambios.quitarTitulo));
+        if (!c || !(k >= 1 && k <= c.titulos.length)) throw new MotorError('Ese título ya no existe');
+        if (enMarcha.has(`v${p.id}`)) throw new MotorError('Espera a que terminen de montarse los vídeos');
+        const suyas = rows(db.prepare('SELECT * FROM motor_versiones WHERE proyecto_id = ? AND clip = ? AND titulo = ?'), p.id, c.id, k);
+        if (suyas.some((v) => v.estado === 'aprobada')) throw new MotorError('Ese título ya tiene un vídeo aprobado (está en la cola): quítalo desde Contenido.');
+        for (const v of suyas) { quitarVersion(v); db.prepare('DELETE FROM motor_versiones WHERE id = ?').run(v.id); }
+        for (const v of rows(db.prepare('SELECT * FROM motor_versiones WHERE proyecto_id = ? AND clip = ? AND titulo > ? ORDER BY titulo'), p.id, c.id, k)) {
+          db.prepare('UPDATE motor_versiones SET titulo = ?, nombre = ? WHERE id = ?').run(v.titulo - 1, nombreCorte(p, { ...v, titulo: v.titulo - 1 }), v.id);
+        }
+        const fuera = (l) => (Array.isArray(l) ? l.filter((_, i) => i !== k - 1) : l);
+        c = { ...c, titulos: fuera(c.titulos), ganchos: fuera(c.ganchos), aperturas: fuera(c.aperturas), elegidos: (c.elegidos || []).filter((x) => x !== k).map((x) => (x > k ? x - 1 : x)) };
+        c.gancho = c.ganchos?.[0] || c.gancho;
       }
       if ('elegidos' in cambios) {
         if (!c) throw new MotorError('Aún no hay títulos');
