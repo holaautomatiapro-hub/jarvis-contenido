@@ -355,6 +355,23 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
 - Si antes lo hacía otro asistente (p. ej. Grok), quítale esa tarea antes de ponerla en marcha para no publicar dos
   veces.
 
+### El panel de control (arriba del todo en Rotación)
+
+Cuenta todo lo que sale en tu Instagram, lo programe la rotación, Grok o tú (lo que JARVIS ve al sincronizar Instagram,
+más lo que ha publicado él y aún no ha llegado en la sincronización):
+
+- **Publicadas hoy** frente a las del día, cuántas quedan por salir, la próxima y las que han fallado.
+- **Este mes** frente al objetivo (por defecto, las del día × los días del mes; se cambia en Ajustes → Objetivo del
+  mes), si vas por delante o por detrás del ritmo y en cuánto acabarías siguiendo así.
+- **Media de reproducciones** del mes frente al mes pasado y los últimos 7 días frente a los 7 anteriores. No cuenta lo
+  publicado hace menos de 24 h, que aún está subiendo.
+- **Reproducciones del mes**, **mañana** (cuántas hay ya programadas y cuántas faltan), seguidores nuevos, historias y
+  el cupo de publicaciones de Meta.
+- **Pulso diario** de los últimos 14 días, **las mejores horas** (media de reproducciones según la hora a la que salió),
+  **lo que más se ha visto** del mes y, si algo ha fallado hoy, la lista con su motivo y el botón «Reintentar»; si no, las
+  más flojas (candidatas a sacar de la rotación o a cambiarles el gancho).
+- Las métricas se actualizan con la sincronización de Instagram (cada 6 h) o con «Actualizar métricas».
+
 ## La Oficina (la primera pestaña)
 
 La primera pestaña de The Content Office (antes «Inicio») es solo la oficina. Cada parte del sistema es un personaje: JARVIS (el chat), Publi (publica en Instagram), Roto (la rotación), Moto (el

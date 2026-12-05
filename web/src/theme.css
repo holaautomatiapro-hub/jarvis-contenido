@@ -2487,6 +2487,66 @@ button.est-boton:hover { background: color-mix(in srgb, var(--cat) 30%, transpar
 .rot-cifras b { font-size: 24px; line-height: 1.1; }
 .rot-cifras b small { font-size: 13px; color: var(--muted); font-weight: 500; }
 .rot-cifras span { font-size: 11.5px; color: var(--muted); }
+/* Panel de control de la rotación */
+.rpan { display: flex; flex-direction: column; gap: 14px; }
+.rpan > .panel-head { margin-bottom: 0; align-items: flex-start; }
+.rpan-titulo { display: flex; flex-direction: column; gap: 2px; }
+.rpan-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.rpan-kpi { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border-soft); background: var(--panel-2); min-width: 0; }
+.rpan-kpi-tit { font-size: 11.5px; color: var(--muted); font-weight: 600; letter-spacing: .02em; }
+.rpan-kpi > b { font-size: 30px; line-height: 1.05; font-weight: 800; letter-spacing: -.02em; color: var(--text); font-variant-numeric: tabular-nums; }
+.rpan-kpi > b small { font-size: 14px; color: var(--muted); font-weight: 600; margin-left: 2px; }
+.rpan-kpi > small { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+.rpan-kpi em { font-style: normal; font-weight: 600; }
+.rpan-kpi.k-bien > b { color: var(--verde-texto); }
+.rpan-kpi.k-mal { border-color: color-mix(in srgb, var(--red) 35%, transparent); }
+.rpan-kpi.k-aviso { border-color: color-mix(in srgb, var(--orange) 35%, transparent); }
+.rpan .verde { color: var(--verde-texto); }
+.rpan .rojo { color: var(--rojo-texto); }
+.rpan .ambar { color: var(--ambar-texto); }
+.rpan-barra { position: relative; height: 6px; border-radius: 99px; background: var(--hondo); overflow: visible; margin: 2px 0; }
+.rpan-barra i { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: var(--accent-2); }
+.rpan-kpi.k-bien .rpan-barra i { background: var(--green); }
+.rpan-barra em { position: absolute; top: -3px; width: 2px; height: 12px; border-radius: 2px; background: var(--text); transform: translateX(-1px); }
+.rpan-fila { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 10px; }
+.rpan-caja { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border-soft); background: color-mix(in srgb, var(--hondo) 35%, transparent); min-width: 0; }
+.rpan-caja .panel-head { margin-bottom: 8px; }
+.rpan-pulso { position: relative; }
+.rpan-pulso-zona { position: relative; height: 150px; display: flex; gap: 6px; align-items: flex-end; border-bottom: 1px solid var(--border); padding-top: 18px; }
+.rpan-col { flex: 1; height: 100%; display: flex; align-items: flex-end; justify-content: center; min-width: 0; cursor: default; }
+.rpan-bar { position: relative; display: block; width: min(100%, 30px); border-radius: 4px 4px 0 0; background: var(--accent-2); opacity: .85; transition: opacity .15s; }
+.rpan-bar.llena { background: var(--green); }
+.rpan-bar.sobre, .rpan-bar.hoy { opacity: 1; }
+.rpan-bar em { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 3px; font-style: normal; font-size: 11px; font-weight: 700; color: var(--text); }
+.rpan-meta { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--muted); pointer-events: none; z-index: 1; }
+.rpan-dias { display: flex; gap: 6px; margin-top: 5px; }
+.rpan-dias span { flex: 1; text-align: center; font-size: 10.5px; color: var(--muted); min-width: 0; overflow: hidden; }
+.rpan-dias span.hoy { color: var(--text); font-weight: 700; }
+.rpan-tip { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; gap: 1px; padding: 7px 10px; border-radius: 8px; background: var(--panel-3); border: 1px solid var(--border); font-size: 11.5px; color: var(--text-2); white-space: nowrap; pointer-events: none; box-shadow: 0 6px 18px var(--sombra); z-index: 2; }
+.rpan-tip b { display: block; color: var(--text); }
+.rpan-tip b::first-letter { text-transform: uppercase; }
+.rpan-franjas { display: flex; flex-direction: column; gap: 6px; }
+.rpan-franjas > div { display: grid; grid-template-columns: 62px minmax(0, 1fr) 64px; gap: 8px; align-items: center; font-size: 12px; color: var(--text-2); }
+.rpan-franjas > div b { text-align: right; font-variant-numeric: tabular-nums; }
+.rpan-franja-bar { height: 10px; border-radius: 99px; background: var(--hondo); overflow: hidden; }
+.rpan-franja-bar i { display: block; height: 100%; border-radius: 99px; background: var(--accent-2); opacity: .75; }
+.rpan-franjas > div.mejor { color: var(--text); font-weight: 700; }
+.rpan-franjas > div.mejor .rpan-franja-bar i { background: var(--green); opacity: 1; }
+.rpan-lista { display: flex; flex-direction: column; gap: 4px; }
+.rpan-item { display: grid; grid-template-columns: 16px 32px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 5px 6px; border-radius: 8px; color: var(--text); text-decoration: none; }
+.rpan-item:hover { background: color-mix(in srgb, var(--tinta) 5%, transparent); }
+.rpan-pos { font-size: 11px; color: var(--muted); font-weight: 700; text-align: center; }
+.rpan-mini { width: 32px; height: 44px; border-radius: 6px; background: var(--hondo) center / cover; display: grid; place-items: center; color: var(--muted); }
+.rpan-item-txt { display: flex; flex-direction: column; min-width: 0; font-size: 12.5px; }
+.rpan-item-txt > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rpan-item-txt small { font-size: 11px; }
+.rpan-item > b { font-size: 13px; font-variant-numeric: tabular-nums; }
+.rpan-fallos { display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow: auto; }
+.rpan-fallos > div { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 2px 8px; font-size: 12.5px; }
+.rpan-fallos > div b { font-family: var(--mono); font-size: 12px; }
+.rpan-fallos > div small { grid-column: 2; font-size: 11.5px; }
+@media (max-width: 1100px) { .rpan-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rpan-fila { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) { .rpan-kpi > b { font-size: 24px; } .rpan-pulso-zona, .rpan-dias { gap: 3px; } .rpan-dias span { font-size: 9px; } .rpan-kpis { gap: 8px; } .rpan-kpi { padding: 10px 11px; } .rpan > .panel-head { flex-direction: column; } }
 .rot-dos { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 14px; align-items: start; }
 .rot-lado { display: flex; flex-direction: column; gap: 14px; }
 .rot-plan { display: flex; flex-direction: column; gap: 4px; }

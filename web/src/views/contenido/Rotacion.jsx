@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { api, useRecurso } from '../../lib/api.js';
 import { Modal, urlMiniatura } from './comun.jsx';
+import PanelRotacion from './PanelRotacion.jsx';
 
 // Rotación: muchas publicaciones al día reciclando tu contenido, sola cada noche. Entran las stories del día y lo que
 // añadas de la biblioteca; cada noche se prepara el día siguiente (lo nuevo, todo lo publicado hoy en otro orden y lo
@@ -35,17 +36,16 @@ export default function Rotacion() {
 
   return (
     <div className="rot">
+      <PanelRotacion onAviso={setAviso} />
       <div className="panel panel-pad rot-cabecera">
         <div className="rot-estado">
           <button className={`rot-interruptor${a.activa ? ' on' : ''}`} onClick={() => hacer(() => api('/api/rotacion/ajustes', { method: 'PUT', body: { activa: !a.activa } }), a.activa ? 'Rotación en pausa: no se preparan días nuevos (lo ya programado sigue saliendo).' : 'Rotación en marcha: cada noche a las ' + a.ingesta + ' trae las stories y prepara el día siguiente.')}>
             <i /><span>{a.activa ? 'En marcha' : 'En pausa'}</span>
           </button>
           <div className="rot-cifras">
-            <div><b>{d.hoy.publicadas}<small>/{d.hoy.plan.length || a.porDia}</small></b><span>publicadas hoy</span></div>
-            <div><b>{d.hoy.proxima || '—'}</b><span>la próxima</span></div>
+            <div><b>{d.hoy.plan.length || '—'}</b><span>de la rotación hoy</span></div>
             <div><b>{d.manana.plan.length || '—'}</b><span>{d.manana.plan.length ? 'listas para mañana' : `mañana se prepara a las ${a.ingesta}`}</span></div>
             <div><b>{d.fondo.activos}</b><span>en el fondo{d.fondo.sinTipo ? ` · ${d.fondo.sinTipo} sin tipo` : ''}</span></div>
-            {d.cupo?.total ? <div><b>{d.cupo.usado}<small>/{d.cupo.total}</small></b><span>cupo de Meta (24 h)</span></div> : null}
           </div>
         </div>
         <div className="motor-fila">
@@ -132,6 +132,7 @@ function Ajustes({ a, tipos, hacer }) {
         <label className="lab-campo"><span className="label">Desde</span><input className="campo" type="time" value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} /></label>
         <label className="lab-campo"><span className="label">Hasta</span><input className="campo" type="time" value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} /></label>
         <label className="lab-campo"><span className="label">Cada noche a las</span><input className="campo" type="time" value={f.ingesta} onChange={(e) => setF({ ...f, ingesta: e.target.value })} /></label>
+        <label className="lab-campo lab-ancho"><span className="label">Objetivo del mes (0 = {f.porDia} al día × los días del mes)</span><input className="campo" type="number" min={0} max={5000} value={f.objetivoMes || 0} onChange={(e) => setF({ ...f, objetivoMes: Number(e.target.value) })} /></label>
       </div>
       <div className="label motor-sub">Audio del banco</div>
       <div className="rot-audios-tipo">
