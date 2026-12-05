@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { api, useRecurso } from '../../lib/api.js';
 import { subirArchivo, urlMiniatura } from '../contenido/comun.jsx';
+import { SeccionCaption, SeccionSubtitulos, SeccionTitulos } from './MotorEstilo.jsx';
 
 // Motor de reels: grabas una vez (el cuerpo del guion y varios hooks) y salen muchas versiones para publicarlas como
 // reels de prueba todo el mes. 1 el bruto · 2 los cuerpos · 3 los hooks · 4 las versiones · y la cola en el calendario.
@@ -43,7 +44,7 @@ export default function Motor() {
       <div className="panel panel-pad motor-hero">
         <div>
           <h2>Graba una vez. <em>Publica todo el mes.</em></h2>
-          <p className="ayuda">Con hooks: cada hook con 5 cuerpos distintos (5 × 5 = 25 reels). Sin hooks: JARVIS saca los clips de tu vídeo largo con 3 títulos cada uno. Todo se revisa y se reparte en el calendario como reels de prueba.</p>
+          <p className="ayuda">Con hooks: cada hook con 5 cuerpos distintos (5 × 5 = 25 reels). Con un solo vídeo: sale entero con un título distinto en cada versión, tus subtítulos y tu caption. Todo se revisa y se reparte en el calendario como reels de prueba.</p>
         </div>
         <div className="motor-proyecto">
           {proyectos.length > 0 && (
@@ -116,9 +117,8 @@ function Paso({ n, titulo, ayuda, children, extra = null }) {
 
 const MODOS = [
   { id: 'hooks', label: 'Hooks + cuerpos', icon: 'layers', ayuda: 'Grabaste el cuerpo del guion y varios hooks.' },
-  { id: 'cortes', label: 'Cortes de un mismo vídeo', icon: 'play', ayuda: 'Solo tienes un vídeo largo: JARVIS saca los clips y 3 títulos por clip.' },
+  { id: 'cortes', label: 'Un vídeo, muchos títulos', icon: 'play', ayuda: 'Un solo vídeo: sale entero, una versión por cada título que marques, con tus subtítulos y tu caption.' },
 ];
-const MONTAJES = { avance: 'Avance', desenlace: 'Desenlace primero', pregunta: 'Pregunta y respuesta diferida' };
 const CARA = { ok: ['No tapa la cara', 'ok'], tapa: ['Tapa la cara', 'mal'], 'sin comprobar': ['Cara sin comprobar', ''] };
 
 function Encuadre({ p, d, cambiar }) {
@@ -157,115 +157,6 @@ function Firma({ firma, hacer }) {
   );
 }
 
-function TablaClips({ p, cambiar }) {
-  const [abierto, setAbierto] = useState(null);
-  const tramo = ([a, b]) => `${mmss(a)}–${mmss(b)}`;
-  const guardarTitulo = (c, k, valor) => {
-    if (valor.trim() === c.titulos[k] || !valor.trim()) return;
-    cambiar({ clips: p.clips.map((x) => (x.id === c.id ? { ...x, titulos: x.titulos.map((t, i) => (i === k ? valor : t)) } : x)) });
-  };
-  return (
-    <div className="motor-tabla-wrap">
-      <table className="motor-tabla">
-        <thead><tr><th>Clip</th><th>Tramos</th><th>Dura</th><th>Idea</th><th>Títulos (T1 · T2 · T3)</th><th /></tr></thead>
-        <tbody>
-          {p.clips.map((c) => (
-            <tr key={c.id}>
-              <td><b>C{String(c.id).padStart(2, '0')}</b><small className="t-dim">{c.tipo === 'combo' ? 'Combo' : 'Corte'}</small></td>
-              <td className="motor-mono">{c.tiempos.map((t) => <div key={t[0]}>{tramo(t)}</div>)}</td>
-              <td className="motor-mono">{mmss(c.duracion)}</td>
-              <td>
-                {c.idea}
-                {c.aviso && <small className="motor-err">{c.aviso}</small>}
-                <button className="chip motor-ver-caption" onClick={() => setAbierto(abierto === c.id ? null : c.id)}><Icon name="doc" />{abierto === c.id ? 'Ocultar caption' : 'Caption'}</button>
-                {abierto === c.id && <pre className="motor-caption">{c.caption}</pre>}
-              </td>
-              <td className="motor-titulos">
-                {c.titulos.map((t, k) => (
-                  <label key={`${c.id}-${k}-${t}`}><span>T{k + 1}</span><textarea className="campo" rows={2} defaultValue={t} maxLength={90} onBlur={(e) => guardarTitulo(c, k, e.target.value)} /></label>
-                ))}
-              </td>
-              <td><button className="icon-btn" title="Quitar este clip" onClick={() => cambiar({ clips: p.clips.filter((x) => x.id !== c.id) })}><Icon name="x" size={14} /></button></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-// El vídeo entero: una fila por versión, con su título y su gancho (lo único que cambia)
-function TablaVariantes({ p, cambiar }) {
-  const c = p.clips[0];
-  const [abierto, setAbierto] = useState(null);
-  const elegidos = new Set(c.elegidos || []);
-  const marcar = (k) => cambiar({ elegidos: elegidos.has(k) ? [...elegidos].filter((x) => x !== k) : [...elegidos, k] });
-  const hechos = new Set(p.versiones.map((v) => v.titulo));
-  const guardar = (campo, k, valor) => {
-    const lista = campo === 'titulos' ? c.titulos : c.ganchos;
-    if (!valor.trim() || valor.trim() === lista[k]) return;
-    cambiar({ clips: [{ ...c, [campo]: lista.map((x, i) => (i === k ? valor : x)) }] });
-  };
-  return (
-    <>
-      <div className="motor-entero-info">
-        <span><b>{c.idea}</b><small className="t-dim">El vídeo entero{c.duracion ? ` · ${mmss(c.duracion)}` : ""}{c.cita ? <> · Cita: «{c.cita}»</> : null}</small></span>
-        {c.aviso && <small className="motor-err">{c.aviso}</small>}
-        {p.apertura && (c.inicio ? (
-          <div className="motor-quitado">
-            <span>Se quita el arranque: <s>«{c.inicio.quitado}»</s> · después del gancho, el vídeo empieza en <b>«{c.inicio.empieza}…»</b> ({mmss(c.inicio.tiempo)})</span>
-            <button className="chip" onClick={() => cambiar({ clips: [{ ...c, inicio: null }] })}>Mantener el arranque original</button>
-          </div>
-        ) : c.aperturas && <small className="t-dim">El vídeo empieza desde el principio, sin quitar nada.</small>)}
-      </div>
-      <div className="motor-tabla-wrap">
-        <table className="motor-tabla">
-          <thead><tr><th className="motor-marcar"><input type="checkbox" title="Marcar todos" checked={elegidos.size === c.titulos.length} onChange={(e) => cambiar({ elegidos: e.target.checked ? c.titulos.map((_, k) => k + 1) : [] })} /></th><th>Versión</th>{p.apertura && <th>Gancho del propio vídeo</th>}<th>Título (encima del vídeo)</th><th>Gancho (1.ª frase del caption)</th></tr></thead>
-          <tbody>
-            {c.titulos.map((t, k) => (
-              <tr key={`${k}-${t}-${c.ganchos[k]}`} className={elegidos.has(k + 1) ? 'motor-elegido' : ''}>
-                <td className="motor-marcar"><input type="checkbox" checked={elegidos.has(k + 1)} onChange={() => marcar(k + 1)} title="Montar un vídeo con este título" /></td>
-                <td>
-                  <b>T{k + 1}</b>{hechos.has(k + 1) && <small className="t-dim motor-hecho">montado</small>}
-                  <button className="icon-btn motor-quitar-titulo" title="Quitar este título" onClick={() => window.confirm(`¿Quitar «${t.replace(/\s*\n\s*/g, ' ')}»?${hechos.has(k + 1) ? ' Su vídeo, si aún no lo has aprobado, se borra también.' : ''}`) && cambiar({ quitarTitulo: k + 1 })}><Icon name="trash" size={14} /></button>
-                </td>
-                {p.apertura && (
-                  <td className="motor-apertura">
-                    {c.aperturas?.[k] ? (() => {
-                      const a = c.aperturas[k];
-                      const quitar = (v) => cambiar({ clips: [{ ...c, aperturas: c.aperturas.map((x, i) => (i === k ? v : x)) }] });
-                      return (
-                        <>
-                          {a.montaje && <em className={`motor-montaje ${a.montaje}`}>{MONTAJES[a.montaje]}</em>}
-                          <span>«{a.texto}»</span>
-                          <small className="t-dim">{mmss(a.tiempos[0])}–{mmss(a.tiempos[1])} · {a.duracion.toFixed(1)} s · {a.quitar ? 'sale de su sitio (no se oye dos veces)' : 'se queda también en su sitio (al volver a oírse, hace de recompensa)'}</small>
-                          {a.concreto && <small><b>Concreto:</b> {a.concreto}</small>}
-                          {a.encaje && <small className="motor-encaje">{a.encaje}</small>}
-                          {a.aviso && <small className="motor-err">{a.aviso}</small>}
-                          <div className="motor-fila">
-                            <button className="chip" onClick={() => quitar({ quitar: !a.quitar })}>{a.quitar ? 'Dejarlo también en su sitio' : 'Quitarlo de su sitio'}</button>
-                            <button className="chip" onClick={() => quitar(null)}><Icon name="x" />Sin gancho</button>
-                          </div>
-                        </>
-                      );
-                    })() : <small className="t-dim">{c.aperturas ? 'Sin gancho: empieza directamente en el vídeo' : 'Vuelve a sacar los títulos para elegir los ganchos'}</small>}
-                  </td>
-                )}
-                <td className="motor-titulos"><textarea className="campo" rows={2} defaultValue={t} maxLength={90} onBlur={(e) => guardar('titulos', k, e.target.value)} /></td>
-                <td className="motor-titulos">
-                  <textarea className="campo" rows={2} defaultValue={c.ganchos[k]} maxLength={300} placeholder="Opcional: la primera frase del caption" onBlur={(e) => guardar('ganchos', k, e.target.value)} />
-                  <button className="chip motor-ver-caption" onClick={() => setAbierto(abierto === k ? null : k)}><Icon name="doc" />{abierto === k ? 'Ocultar caption' : 'Caption completa'}</button>
-                  {abierto === k && <pre className="motor-caption">{c.captions?.[k]}</pre>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </>
-  );
-}
-
 // Escribir un título a mano (se añade a la lista ya marcado)
 function NuevoTitulo({ cambiar, primero = false }) {
   const [t, setT] = useState('');
@@ -280,10 +171,7 @@ function NuevoTitulo({ cambiar, primero = false }) {
 
 function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
   const [caption, setCaption] = useState(p.caption || '');
-  const [indicaciones, setIndicaciones] = useState(p.indicaciones || '');
-  const [alturaTitulo, setAlturaTitulo] = useState(p.titulo_y);
   useEffect(() => { setCaption(p.caption || ''); }, [p.caption]);
-  useEffect(() => { setAlturaTitulo(p.titulo_y); }, [p.titulo_y]);
   const esCta = useMemo(() => new Set(p.cta), [p.cta]);
   const cortes = p.modo === 'cortes';
   const transcribiendo = p.estado === 'transcribiendo';
@@ -356,53 +244,18 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
       </Paso>
 
       {cortes ? (
-        <>
-          <Paso
-            n="2"
-            titulo={p.entero ? `Las versiones${p.clips[0] ? ` (${p.clips[0].titulos.length})` : ''}` : `Los clips${p.clips.length ? ` (${p.clips.length})` : ''}`}
-            ayuda={p.entero
-              ? (p.apertura
-                ? 'Cada versión empieza con un gancho distinto sacado del propio vídeo (2-6 s, que se entienda solo, deje algo abierto y sea concreto), montado como avance, desenlace primero o pregunta con la respuesta diferida. Se quita el arranque de presentación y el vídeo sigue en la primera frase que hace avanzar. Cambian también el título y el gancho del caption.'
-                : 'El vídeo sale entero, tal cual, sin cortar. Al transcribirlo, JARVIS te propone títulos distintos; los editas, añades los tuyos y marcas con cuáles quieres vídeo: sale uno por título.')
-              : 'JARVIS saca todos los que dé el vídeo: cortes (un tramo seguido) y combos (varios tramos del mismo vídeo), que se entiendan solos, con 3 títulos disruptivos cada uno. Quita silencios, muletillas y repeticiones.'}
-          >
-            <div className="seg seg-ancho motor-modos">
-              <button type="button" className={!p.entero ? 'on' : ''} onClick={() => p.entero && (!p.clips.length || window.confirm('Se quitan los títulos que hay ahora. ¿Seguro?')) && cambiar({ entero: false })}><Icon name="layers" />Clips cortados del vídeo</button>
-              <button type="button" className={p.entero ? 'on' : ''} onClick={() => !p.entero && (!p.clips.length || window.confirm('Se quitan los clips que hay ahora. ¿Seguro?')) && cambiar({ entero: true })}><Icon name="play" />El vídeo entero, sin cortar</button>
-            </div>
-            <div className="motor-fila motor-sacar">
-              {p.entero && (
-                <label className="motor-cuantas motor-con-apertura" title="Cada versión empieza con un gancho sacado del propio vídeo; se quita la presentación">
-                  <input type="checkbox" checked={p.apertura} onChange={(e) => cambiar({ apertura: e.target.checked })} />Gancho del propio vídeo en cada versión
-                </label>
-              )}
-              {p.entero && (
-                <label className="motor-cuantas">Títulos que propone
-                  <input className="campo" type="number" min={2} max={10} value={p.variantes} onChange={(e) => { const n = Number(e.target.value); if (n >= 2 && n <= 10) cambiar({ variantes: n }); }} />
-                </label>
-              )}
-              <input className="campo" value={indicaciones} maxLength={600} placeholder="Opcional: «céntrate en lo de los precios», «nada de la parte del final»…" onChange={(e) => setIndicaciones(e.target.value)} onBlur={() => indicaciones !== (p.indicaciones || '') && cambiar({ indicaciones })} />
-              <button className="btn" disabled={!p.palabras || sacando || !d.jarvis} onClick={() => hacer(() => api(`/api/motor/proyectos/${p.id}/clips`, { method: 'POST' }), p.entero ? 'JARVIS está escribiendo los títulos: tarda un par de minutos.' : 'JARVIS está leyendo la transcripción y eligiendo los clips: tarda un par de minutos.')}>
-                <Icon name="sparkle" size={14} />{sacando ? (p.entero ? 'Escribiendo los títulos…' : 'Sacando los clips…') : p.entero ? (p.clips[0]?.titulos.length ? `Proponer ${p.variantes} más` : `Proponer ${p.variantes} títulos`) : p.clips.length ? 'Volver a sacarlos' : 'Sacar los clips con JARVIS'}
-              </button>
-            </div>
-            {p.entero && sacando && <div className="aviso">JARVIS está leyendo la transcripción y escribiendo {p.variantes} títulos distintos…</div>}
-            {p.clips.length > 0 ? (p.entero ? <TablaVariantes p={p} cambiar={cambiar} /> : <TablaClips p={p} cambiar={cambiar} />) : <div className="vacio">{p.entero ? (p.palabras ? (sacando ? 'En un momento salen aquí.' : 'Aún no hay títulos: pide que JARVIS los proponga o escríbelos tú.') : 'Transcribe el vídeo y JARVIS te propone los títulos solo (o escríbelos tú abajo).') : p.palabras ? 'Aún no hay clips.' : 'Primero transcribe el vídeo.'}</div>}
-            {p.entero && p.bruto && <NuevoTitulo cambiar={cambiar} primero={!p.clips[0]?.titulos.length} />}
-            {p.entero && p.clips[0]?.titulos.length > 0 && <small className="t-dim">Marca los títulos con los que quieres vídeo y pulsa «Montar» abajo: sale un vídeo por título. Puedes editar cualquier título antes de montarlo.</small>}
-          </Paso>
-          <Paso n="3" titulo="El título, los subtítulos y el caption" ayuda="Título: como los textos de Instagram, en negro sobre una caja blanca por línea, arriba (a la altura de la frente). Caption: el gancho con un dato del vídeo, una cita literal y tu cierre.">
-            <label className="lab-check motor-subs"><input type="checkbox" checked={p.subtitulos} disabled={!p.palabras} onChange={(e) => cambiar({ subtitulos: e.target.checked })} /><span><b>Subtítulos</b><small className="t-dim">{p.palabras ? 'Lo que dices, en frases cortas, en blanco con borde negro en la parte de abajo. Opcional.' : 'Para ponerlos hace falta transcribir el vídeo.'}</small></span></label>
-            <div className="motor-fila">
-              <label className="lab-campo motor-altura"><span className="label">Altura del título (px desde arriba)</span>
-                <input className="campo" type="number" min={80} max={600} step={10} value={alturaTitulo} onChange={(e) => setAlturaTitulo(e.target.value)} onBlur={() => Number(alturaTitulo) !== p.titulo_y && cambiar({ titulo_y: Number(alturaTitulo) })} />
-              </label>
-              <small className="t-dim">Por defecto {d.titulo.y}. El bloque nunca baja del {Math.round(d.titulo.limite * 100)} % del alto; si un título no cabe, se hace más pequeño.</small>
-            </div>
-            <Firma firma={d.firma} hacer={hacer} />
-            {!d.firma.cierre && <small className="motor-err">Escribe tu cierre (presentación + «Comenta … 👇») para que vaya en todos los captions.</small>}
-          </Paso>
-        </>
+        p.entero ? (
+          <>
+            <SeccionTitulos p={p} d={d} cambiar={cambiar} hacer={hacer} Paso={Paso} NuevoTitulo={NuevoTitulo} />
+            <SeccionSubtitulos p={p} cambiar={cambiar} Paso={Paso} />
+            <SeccionCaption p={p} d={d} cambiar={cambiar} hacer={hacer} Paso={Paso} Firma={Firma} />
+          </>
+        ) : (
+          <div className="panel panel-pad aviso">
+            Esta grabación es de la versión anterior (clips cortados del vídeo). Ahora el Motor monta el vídeo entero con distintos títulos.
+            <button className="btn" onClick={() => window.confirm('Se quitan los clips que hay ahora (los vídeos ya montados se quedan). ¿Seguro?') && cambiar({ entero: true })}>Pasar al vídeo entero</button>
+          </div>
+        )
       ) : (
         <>
           <Paso n="2" titulo="Los cuerpos" ayuda="Los saca el motor solo: el mismo guion montado de 5 maneras. Elige cuáles usar.">
@@ -468,7 +321,7 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
 
       {p.versiones.length > 0 && (
         <Paso
-          n={cortes ? '4' : '5'}
+          n="5"
           titulo={`Los vídeos (${p.versiones.length})`}
           ayuda="Cada uno está revisado: que se abre, que dura lo que debe y que el título no tapa la cara. Los que apruebas pasan a la cola; los que descartas se borran."
           extra={porRevisar > 0 && <button className="btn" onClick={() => hacer(() => api(`/api/motor/proyectos/${p.id}/aprobar`, { method: 'POST' }), (r) => `${r.aprobadas} aprobados: ya están en la cola.`)}><Icon name="check" size={14} />Aprobar los {porRevisar}</button>}
