@@ -283,8 +283,12 @@ Graba una vez y publica todo el mes: de una grabación salen muchos reels de pru
    mismo vídeo), que se entiendan solos. Cada tramo se limpia por dentro: silencios, muletillas («eh», «em») y palabras
    repetidas. Nunca mezcla vídeos distintos.
 3. **Tres títulos por clip** (T1, T2, T3), disruptivos, editables en la tabla. El vídeo es idéntico; solo cambia el título:
-   Instrument Serif en negro, un solo bloque blanco (46 px de margen a los lados, 30 arriba y abajo) que empieza a 270 px
-   (se puede cambiar) y con el texto al 76 % del ancho. Nunca baja del 31 % del alto; si no cabe, se encoge.
+   como los textos de Instagram: Instrument Serif en negro, a 64 px (sobre 1080), con una caja blanca redondeada por línea,
+   que empieza a 290 px (se puede cambiar). Lo largo se parte en líneas equilibradas (como mucho el 86 % del ancho). Nunca
+   baja del 31 % del alto; si no cabe, se encoge.
+   **Subtítulos (opcionales):** lo que se dice, en frases cortas (hasta 4 palabras o 22 letras, se corta en las pausas y
+   en los signos), en blanco con borde negro en la parte de abajo, al tiempo exacto del vídeo montado (también con el
+   gancho delante o con tramos quitados). Se dibujan con el navegador y ffmpeg los pone encima.
 4. **Caption** (la misma para las 3 versiones de un clip): el gancho con un dato del vídeo, una cita literal entre « » (se
    saca de las palabras del vídeo, nunca inventada) y tu cierre, que se escribe una vez en «Cierre del caption». Si el
    gancho trae un número que no se dice en el vídeo, se avisa.
@@ -294,10 +298,12 @@ Graba una vez y publica todo el mes: de una grabación salen muchos reels de pru
    de cada clip y avisa si el título tapa los ojos o la boca («Tapa la cara»): cambia la altura del título y vuelve a
    montarlo, o descártalo.
 
-**El vídeo entero, sin cortar** (dentro de «Cortes de un mismo vídeo»): el vídeo sale tal cual, sin cortes ni limpieza, en
-2 a 10 versiones (5 por defecto). En cada una solo cambian el título de encima y el gancho del caption; la cita literal y
-tu cierre son los mismos. JARVIS escribe los títulos y los ganchos (editables en la tabla) y los archivos se llaman
-`V01-T1.mp4`, `V01-T2.mp4`…
+**El vídeo entero, sin cortar** (dentro de «Cortes de un mismo vídeo»): el vídeo sale tal cual, sin cortes ni limpieza. En
+cuanto se transcribe, JARVIS propone solo 10 títulos distintos (de 2 a 10, «Títulos que propone»), cada uno con su gancho
+del caption. En la tabla los editas, **añades los tuyos a mano** («Añadir título», también antes de que JARVIS proponga
+nada) y **marcas con cuáles quieres vídeo**: «Montar» saca un vídeo por título marcado. «Proponer 10 más» añade títulos
+nuevos detrás sin tocar los de antes ni sus vídeos. La cita literal y tu cierre son los mismos en todos y los archivos se
+llaman `V01-T1.mp4`, `V01-T2.mp4`…
 
 Con **«Gancho del propio vídeo en cada versión»**, cada versión empieza con un fragmento del propio vídeo que hace de
 gancho, y se quita el arranque original («Hola, soy…»): después del gancho, el vídeo sigue en la primera frase que hace

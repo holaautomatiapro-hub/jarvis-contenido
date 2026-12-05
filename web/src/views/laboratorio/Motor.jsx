@@ -198,6 +198,9 @@ function TablaClips({ p, cambiar }) {
 function TablaVariantes({ p, cambiar }) {
   const c = p.clips[0];
   const [abierto, setAbierto] = useState(null);
+  const elegidos = new Set(c.elegidos || []);
+  const marcar = (k) => cambiar({ elegidos: elegidos.has(k) ? [...elegidos].filter((x) => x !== k) : [...elegidos, k] });
+  const hechos = new Set(p.versiones.map((v) => v.titulo));
   const guardar = (campo, k, valor) => {
     const lista = campo === 'titulos' ? c.titulos : c.ganchos;
     if (!valor.trim() || valor.trim() === lista[k]) return;
@@ -206,7 +209,7 @@ function TablaVariantes({ p, cambiar }) {
   return (
     <>
       <div className="motor-entero-info">
-        <span><b>{c.idea}</b><small className="t-dim">El vídeo entero · {mmss(c.duracion)}{c.cita ? <> · Cita: «{c.cita}»</> : null}</small></span>
+        <span><b>{c.idea}</b><small className="t-dim">El vídeo entero{c.duracion ? ` · ${mmss(c.duracion)}` : ""}{c.cita ? <> · Cita: «{c.cita}»</> : null}</small></span>
         {c.aviso && <small className="motor-err">{c.aviso}</small>}
         {p.apertura && (c.inicio ? (
           <div className="motor-quitado">
@@ -217,11 +220,12 @@ function TablaVariantes({ p, cambiar }) {
       </div>
       <div className="motor-tabla-wrap">
         <table className="motor-tabla">
-          <thead><tr><th>Versión</th>{p.apertura && <th>Gancho del propio vídeo</th>}<th>Título (encima del vídeo)</th><th>Gancho (1.ª frase del caption)</th></tr></thead>
+          <thead><tr><th className="motor-marcar"><input type="checkbox" title="Marcar todos" checked={elegidos.size === c.titulos.length} onChange={(e) => cambiar({ elegidos: e.target.checked ? c.titulos.map((_, k) => k + 1) : [] })} /></th><th>Versión</th>{p.apertura && <th>Gancho del propio vídeo</th>}<th>Título (encima del vídeo)</th><th>Gancho (1.ª frase del caption)</th></tr></thead>
           <tbody>
             {c.titulos.map((t, k) => (
-              <tr key={`${k}-${t}-${c.ganchos[k]}`}>
-                <td><b>T{k + 1}</b></td>
+              <tr key={`${k}-${t}-${c.ganchos[k]}`} className={elegidos.has(k + 1) ? 'motor-elegido' : ''}>
+                <td className="motor-marcar"><input type="checkbox" checked={elegidos.has(k + 1)} onChange={() => marcar(k + 1)} title="Montar un vídeo con este título" /></td>
+                <td><b>T{k + 1}</b>{hechos.has(k + 1) && <small className="t-dim motor-hecho">montado</small>}</td>
                 {p.apertura && (
                   <td className="motor-apertura">
                     {c.aperturas?.[k] ? (() => {
@@ -246,7 +250,7 @@ function TablaVariantes({ p, cambiar }) {
                 )}
                 <td className="motor-titulos"><textarea className="campo" rows={2} defaultValue={t} maxLength={90} onBlur={(e) => guardar('titulos', k, e.target.value)} /></td>
                 <td className="motor-titulos">
-                  <textarea className="campo" rows={2} defaultValue={c.ganchos[k]} maxLength={300} onBlur={(e) => guardar('ganchos', k, e.target.value)} />
+                  <textarea className="campo" rows={2} defaultValue={c.ganchos[k]} maxLength={300} placeholder="Opcional: la primera frase del caption" onBlur={(e) => guardar('ganchos', k, e.target.value)} />
                   <button className="chip motor-ver-caption" onClick={() => setAbierto(abierto === k ? null : k)}><Icon name="doc" />{abierto === k ? 'Ocultar caption' : 'Caption completa'}</button>
                   {abierto === k && <pre className="motor-caption">{c.captions?.[k]}</pre>}
                 </td>
@@ -256,6 +260,18 @@ function TablaVariantes({ p, cambiar }) {
         </table>
       </div>
     </>
+  );
+}
+
+// Escribir un título a mano (se añade a la lista ya marcado)
+function NuevoTitulo({ cambiar, primero = false }) {
+  const [t, setT] = useState('');
+  const anadir = async () => { if (t.trim() && await cambiar({ anadirTitulo: t })) setT(''); };
+  return (
+    <div className="motor-nuevo-titulo">
+      <textarea className="campo" rows={2} maxLength={90} value={t} placeholder={primero ? 'Escribe tu primer título (Intro para saltar de línea; si no, se parte solo)' : 'Escribe otro título a mano…'} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) anadir(); }} />
+      <button className="btn btn-sec" disabled={!t.trim()} onClick={anadir}><Icon name="plus" size={14} />Añadir título</button>
+    </div>
   );
 }
 
@@ -344,7 +360,7 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
             ayuda={p.entero
               ? (p.apertura
                 ? 'Cada versión empieza con un gancho distinto sacado del propio vídeo (2-6 s, que se entienda solo, deje algo abierto y sea concreto), montado como avance, desenlace primero o pregunta con la respuesta diferida. Se quita el arranque de presentación y el vídeo sigue en la primera frase que hace avanzar. Cambian también el título y el gancho del caption.'
-                : 'El vídeo sale entero, tal cual, sin cortar ni limpiar. En cada versión solo cambian el título de encima y el gancho del caption (la cita y tu cierre son los mismos).')
+                : 'El vídeo sale entero, tal cual, sin cortar. Al transcribirlo, JARVIS te propone títulos distintos; los editas, añades los tuyos y marcas con cuáles quieres vídeo: sale uno por título.')
               : 'JARVIS saca todos los que dé el vídeo: cortes (un tramo seguido) y combos (varios tramos del mismo vídeo), que se entiendan solos, con 3 títulos disruptivos cada uno. Quita silencios, muletillas y repeticiones.'}
           >
             <div className="seg seg-ancho motor-modos">
@@ -358,23 +374,27 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
                 </label>
               )}
               {p.entero && (
-                <label className="motor-cuantas">Versiones
+                <label className="motor-cuantas">Títulos que propone
                   <input className="campo" type="number" min={2} max={10} value={p.variantes} onChange={(e) => { const n = Number(e.target.value); if (n >= 2 && n <= 10) cambiar({ variantes: n }); }} />
                 </label>
               )}
               <input className="campo" value={indicaciones} maxLength={600} placeholder="Opcional: «céntrate en lo de los precios», «nada de la parte del final»…" onChange={(e) => setIndicaciones(e.target.value)} onBlur={() => indicaciones !== (p.indicaciones || '') && cambiar({ indicaciones })} />
-              <button className="btn" disabled={!p.palabras || sacando || !d.jarvis} onClick={() => hacer(() => api(`/api/motor/proyectos/${p.id}/clips`, { method: 'POST' }), 'JARVIS está leyendo la transcripción y eligiendo los clips: tarda un par de minutos.')}>
-                <Icon name="sparkle" size={14} />{sacando ? (p.entero ? 'Escribiendo los títulos…' : 'Sacando los clips…') : p.clips.length ? 'Volver a sacarlos' : p.entero ? 'Sacar los títulos con JARVIS' : 'Sacar los clips con JARVIS'}
+              <button className="btn" disabled={!p.palabras || sacando || !d.jarvis} onClick={() => hacer(() => api(`/api/motor/proyectos/${p.id}/clips`, { method: 'POST' }), p.entero ? 'JARVIS está escribiendo los títulos: tarda un par de minutos.' : 'JARVIS está leyendo la transcripción y eligiendo los clips: tarda un par de minutos.')}>
+                <Icon name="sparkle" size={14} />{sacando ? (p.entero ? 'Escribiendo los títulos…' : 'Sacando los clips…') : p.entero ? (p.clips[0]?.titulos.length ? `Proponer ${p.variantes} más` : `Proponer ${p.variantes} títulos`) : p.clips.length ? 'Volver a sacarlos' : 'Sacar los clips con JARVIS'}
               </button>
             </div>
-            {p.clips.length > 0 ? (p.entero ? <TablaVariantes p={p} cambiar={cambiar} /> : <TablaClips p={p} cambiar={cambiar} />) : <div className="vacio">{p.palabras ? (p.entero ? 'Aún no hay títulos.' : 'Aún no hay clips.') : 'Primero transcribe el vídeo.'}</div>}
+            {p.entero && sacando && <div className="aviso">JARVIS está leyendo la transcripción y escribiendo {p.variantes} títulos distintos…</div>}
+            {p.clips.length > 0 ? (p.entero ? <TablaVariantes p={p} cambiar={cambiar} /> : <TablaClips p={p} cambiar={cambiar} />) : <div className="vacio">{p.entero ? (p.palabras ? (sacando ? 'En un momento salen aquí.' : 'Aún no hay títulos: pide que JARVIS los proponga o escríbelos tú.') : 'Transcribe el vídeo y JARVIS te propone los títulos solo (o escríbelos tú abajo).') : p.palabras ? 'Aún no hay clips.' : 'Primero transcribe el vídeo.'}</div>}
+            {p.entero && p.bruto && <NuevoTitulo cambiar={cambiar} primero={!p.clips[0]?.titulos.length} />}
+            {p.entero && p.clips[0]?.titulos.length > 0 && <small className="t-dim">Marca los títulos con los que quieres vídeo y pulsa «Montar» abajo: sale un vídeo por título. Puedes editar cualquier título antes de montarlo.</small>}
           </Paso>
-          <Paso n="3" titulo="El título y el caption" ayuda="Título: Instrument Serif en negro, un solo bloque blanco a la altura de la frente. Caption: el gancho con un dato del vídeo, una cita literal y tu cierre.">
+          <Paso n="3" titulo="El título, los subtítulos y el caption" ayuda="Título: como los textos de Instagram, en negro sobre una caja blanca por línea, arriba (a la altura de la frente). Caption: el gancho con un dato del vídeo, una cita literal y tu cierre.">
+            <label className="lab-check motor-subs"><input type="checkbox" checked={p.subtitulos} disabled={!p.palabras} onChange={(e) => cambiar({ subtitulos: e.target.checked })} /><span><b>Subtítulos</b><small className="t-dim">{p.palabras ? 'Lo que dices, en frases cortas, en blanco con borde negro en la parte de abajo. Opcional.' : 'Para ponerlos hace falta transcribir el vídeo.'}</small></span></label>
             <div className="motor-fila">
               <label className="lab-campo motor-altura"><span className="label">Altura del título (px desde arriba)</span>
                 <input className="campo" type="number" min={80} max={600} step={10} value={alturaTitulo} onChange={(e) => setAlturaTitulo(e.target.value)} onBlur={() => Number(alturaTitulo) !== p.titulo_y && cambiar({ titulo_y: Number(alturaTitulo) })} />
               </label>
-              <small className="t-dim">Por defecto 270. El bloque nunca baja del {Math.round(d.titulo.limite * 100)} % del alto; si un título no cabe, se hace más pequeño.</small>
+              <small className="t-dim">Por defecto {d.titulo.y}. El bloque nunca baja del {Math.round(d.titulo.limite * 100)} % del alto; si un título no cabe, se hace más pequeño.</small>
             </div>
             <Firma firma={d.firma} hacer={hacer} />
             {!d.firma.cierre && <small className="motor-err">Escribe tu cierre (presentación + «Comenta … 👇») para que vaya en todos los captions.</small>}
@@ -431,7 +451,7 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
         <div className="motor-cuenta">
           {cortes ? (
             p.entero
-              ? <><div><b>1</b><small>vídeo entero</small></div><span>×</span><div><b>{p.clips[0]?.titulos.length || p.variantes}</b><small>títulos</small></div><span>=</span></>
+              ? <><div><b>1</b><small>vídeo entero</small></div><span>×</span><div><b>{p.clips[0]?.elegidos?.length || 0}</b><small>títulos marcados</small></div><span>=</span></>
               : <><div><b>{p.clips.length}</b><small>clips</small></div><span>×</span><div><b>3</b><small>títulos</small></div><span>=</span></>
           ) : (
             <><div><b>{Math.max(1, p.hooks.length)}</b><small>{p.hooks.length ? 'hooks' : 'sin hook'}</small></div><span>×</span><div><b>{usables}</b><small>cuerpos</small></div><span>=</span></>
