@@ -9,7 +9,7 @@ import { createVault } from '../server/vault.js';
 import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
-import { frases, montarCuerpos, tramos, planCola, argsRender, createMotor, limpiarTramo, validarClips, lineasTitulo, leerCaptions, createTitulador, TITULO, validarApertura, promptVariantes, promptGanchos, validarGanchos, validarInicio, riesgoMeta, trozosSubtitulos, listaSubtitulos } from '../server/motor-reels.js';
+import { frases, montarCuerpos, tramos, planCola, argsRender, createMotor, limpiarTramo, validarClips, lineasTitulo, leerCaptions, createTitulador, TITULO, validarApertura, promptVariantes, promptGanchos, validarGanchos, promptTitulosGanchos, leerTitulosGanchos, validarInicio, riesgoMeta, trozosSubtitulos, listaSubtitulos } from '../server/motor-reels.js';
 import { ALTO_TITULO, cuadrosSubtitulos, estiloSubs, estiloTitulo, marcadoSubtitulo } from '../web/src/lib/estiloReel.js';
 
 // Un guion de 6 frases (la última, la llamada a la acción), con el tiempo de cada palabra
@@ -348,7 +348,7 @@ describe('Motor de reels', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
-  test('el vídeo entero sin cortar: N versiones que solo cambian el título y el gancho', { timeout: 180_000 }, async () => {
+  test('el vídeo entero: eliges cuántos títulos, cada título es un vídeo, cada vídeo se edita y al validarlo eliges a dónde va', { timeout: 240_000 }, async () => {
     const ff = await rutaFfmpeg();
     const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-entero-'));
     try {
@@ -359,8 +359,9 @@ describe('Motor de reels', () => {
       spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=360x640:rate=30:duration=10', '-f', 'lavfi', '-i', 'sine=duration=10', '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', r]);
       const bruto = await archivos.guardar(createReadStream(r), { nombre: 'v.mp4', mime: 'video/mp4' });
       const subtitulados = [];
+      const dibujados = [];
       const titulador = {
-        dibujar: async ({ estilo, salida }) => { const y = estilo.y; spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:s=900x200', '-vf', 'format=rgba,pad=1080:1920:90:270:color=black@0', '-frames:v', '1', salida]); return { fs: 100, x: 90, y, w: 900, h: 200, texto: 821 }; },
+        dibujar: async ({ texto, estilo, salida }) => { dibujados.push(texto); const y = estilo.y; spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:s=900x200', '-vf', 'format=rgba,pad=1080:1920:90:270:color=black@0', '-frames:v', '1', salida]); return { fs: 100, x: 90, y, w: 900, h: 200, texto: 821 }; },
         subtitulos: async ({ cuadros: trozos, estilo, dir: d }) => {
           subtitulados.push(trozos);
           assert.equal(estilo.animacion, 'karaoke');
@@ -381,74 +382,129 @@ describe('Motor de reels', () => {
           { titulo: 'El orden importa', gancho: 'Primero esto, segundo aquello.' },
         ] });
       };
-      const motor = createMotor({ db, jarvis, archivos, redactar, titulador, dirRevision: path.join(dir, 'rev'), env: { ELEVENLABS_API_KEY: 'x' }, transcribirImpl: async (_b, { alPalabras }) => { alPalabras(PALABRAS); return ''; } });
+      const enEngine = [];
+      const marcadas = [];
+      const rotacion = { anadirDeBiblioteca: (o) => { enEngine.push(o); return { anadidas: o.piezas.length }; } };
+      const publicadorIg = { estado: () => ({ disponible: true }), marcar: (id, si) => marcadas.push([id, si]), publicarAhora: () => {} };
+      const motor = createMotor({ db, jarvis, archivos, redactar, titulador, rotacion, publicadorIg, dirRevision: path.join(dir, 'rev'), env: { ELEVENLABS_API_KEY: 'x' }, transcribirImpl: async (_b, { alPalabras }) => { alPalabras(PALABRAS); return ''; } });
       const esperar = async (fn) => { for (let i = 0; i < 900 && !fn(); i++) await new Promise((ok) => setTimeout(ok, 100)); assert.ok(fn(), 'se ha quedado a medias'); };
       motor.ponerFirma({ quien: 'Jose', cierre: 'Comenta PALABRA 👇' });
       const p = motor.crear({ nombre: 'Entero', modo: 'cortes' });
-      motor.actualizar(p.id, { bruto, entero: true, variantes: 3, subtitulos: true, subEstilo: { animacion: 'karaoke', color: '#ffff00' } });
+      assert.deepEqual([p.n_titulos, p.titulos_mismos], [3, true], 'por defecto: 3 títulos, los mismos en cada gancho');
+      motor.actualizar(p.id, { bruto, entero: true, nTitulos: 3, subtitulos: true, subEstilo: { animacion: 'karaoke', color: '#ffff00' } });
+      assert.throws(() => motor.actualizar(p.id, { nTitulos: 11 }), /De 1 a 10/);
       assert.equal(motor.proyecto(p.id).sub_estilo.color, '#ffff00');
       assert.equal(motor.crear({ nombre: 'Otra', modo: 'cortes' }).sub_estilo.animacion, 'karaoke', 'las grabaciones nuevas empiezan con el último estilo');
       motor.transcribir(p.id);
-      // En cuanto está transcrito, JARVIS propone los títulos solo
+      await esperar(() => motor.proyecto(p.id).palabras > 0 && !motor.proyecto(p.id).trabajando);
+      assert.equal(motor.proyecto(p.id).clips.length, 0, 'los títulos no salen solos: primero eliges cuántos');
+      motor.sacarClips(p.id);
       await esperar(() => motor.proyecto(p.id).clips.length && !motor.proyecto(p.id).trabajando);
       const x = motor.proyecto(p.id);
       assert.match(pedido, /se va a publicar en 3 versiones.*ENTERO y sin cortar/s);
-      assert.equal(x.clips.length, 1);
       const c = x.clips[0];
       assert.equal(c.tipo, 'entero');
-      assert.deepEqual(c.titulos, ['Primero esto', '¿Funciona de verdad?', 'El orden importa']);
+      assert.deepEqual(c.listas[0].map((it) => it.t), ['Primero esto', '¿Funciona de verdad?', 'El orden importa']);
       assert.match(c.aviso, /\(3\)/, 'el «3» del gancho no se dice en el vídeo');
-      assert.deepEqual(c.captions, ['Te cuento algo en 3 pasos\n\n«Resultado: funciona.»\n\nComenta PALABRA 👇', 'Resultado: funciona.\n\n«Resultado: funciona.»\n\nComenta PALABRA 👇', 'Primero esto, segundo aquello.\n\n«Resultado: funciona.»\n\nComenta PALABRA 👇']);
-      assert.equal(x.total, 0, 'ninguno marcado todavía');
-      assert.throws(() => motor.crearVersiones(p.id), /Marca los títulos/);
-      // Uno escrito a mano: se añade detrás, ya marcado, con el gancho del primero
-      const conMio = motor.actualizar(p.id, { anadirTitulo: 'Mi título\\npropio' }).clips[0];
-      assert.deepEqual([conMio.titulos[3], conMio.ganchos[3], conMio.elegidos], ['Mi título\npropio', 'Te cuento algo en 3 pasos', [4]]);
-      assert.equal(motor.actualizar(p.id, { elegidos: [1, 2, 3, 99] }).total, 3);
-      // Corregir un gancho (el del dato que no está)
-      const c4 = motor.proyecto(p.id).clips[0];
-      motor.actualizar(p.id, { clips: [{ ...c4, ganchos: ['Te cuento algo en pocos pasos', ...c4.ganchos.slice(1)] }] });
-      assert.throws(() => motor.actualizar(p.id, { clips: [{ ...c4, titulos: ['solo uno'] }] }), /sus 4 títulos/);
-      // El caption de la versión 3 escrito por JARVIS con su título y lo que se dice; el resto no cambia
-      motor.escribirCaptions(p.id, { titulos: [3] });
+      assert.equal(c.listas[0][1].base, 'Resultado: funciona.\n\n«Resultado: funciona.»', 'el caption de partida: su frase y la cita (el cierre va al montar)');
+      assert.equal(x.total, 3, 'cada título es un vídeo');
+      // Añadir uno a mano, cambiarlo y quitarlo
+      let y = motor.actualizar(p.id, { anadirTitulo: 'Mi título\\npropio' });
+      assert.deepEqual([y.clips[0].listas[0][3].t, y.total], ['Mi título\npropio', 4]);
+      y = motor.actualizar(p.id, { titulo: { g: 0, k: 4, texto: 'Otro mío' } });
+      assert.equal(y.clips[0].listas[0][3].t, 'Otro mío');
+      assert.throws(() => motor.actualizar(p.id, { titulo: { g: 0, k: 4, texto: ' ' } }), /no puede quedar vacío/);
+      assert.equal(motor.actualizar(p.id, { quitarTitulo: { g: 0, k: 4 } }).total, 3);
+      assert.throws(() => motor.actualizar(p.id, { quitarTitulo: 40 }), /ya no existe/);
+      // El caption del 1 a mano y el del 3 escrito por JARVIS
+      motor.actualizar(p.id, { captionTitulo: { g: 0, k: 1, texto: 'Mi caption' } });
+      motor.escribirCaptions(p.id, { items: [{ g: 0, k: 3 }] });
       assert.throws(() => motor.escribirCaptions(p.id), /ya está escribiendo/);
       await esperar(() => !motor.proyecto(p.id).escribiendo);
       assert.match(pedidoCaption, /Título 1: El orden importa/);
       assert.match(pedidoCaption, /Comenta PALABRA/, 'sabe cuál es tu cierre para no repetirlo');
       const cc = motor.proyecto(p.id).clips[0];
-      assert.equal(cc.captions[2], '¿Lo haces en este orden?\n\nPrimero esto, luego aquello.\n\nComenta PALABRA 👇');
-      assert.match(cc.captions[0], /^Te cuento algo en pocos pasos/);
-      // A mano también: se guarda el texto y va con tu cierre
-      motor.actualizar(p.id, { clips: [{ ...cc, textos: ['Mi caption', ...cc.textos.slice(1)] }] });
-      assert.equal(motor.proyecto(p.id).clips[0].captions[0], 'Mi caption\n\nComenta PALABRA 👇');
+      assert.equal(cc.listas[0][2].cap, '¿Lo haces en este orden?\n\nPrimero esto, luego aquello.');
+      assert.equal(cc.listas[0][0].base, 'Mi caption');
 
       motor.crearVersiones(p.id);
       await esperar(() => !motor.proyecto(p.id).trabajando);
-      const vs = motor.proyecto(p.id).versiones;
+      let vs = motor.proyecto(p.id).versiones;
       assert.deepEqual(vs.map((v) => [v.nombre, v.estado]), [['V01-T1', 'lista'], ['V01-T2', 'lista'], ['V01-T3', 'lista']], vs.map((v) => v.error).join(' | '));
       for (const v of vs) assert.ok(Math.abs(v.revision.duracion - 10) < 0.2, `el vídeo entero, sin cortar (${v.revision.duracion} s)`);
-      assert.ok(subtitulados.length === 3 && subtitulados[0].some((x) => x.palabras?.length && x.activa >= 0), 'con subtítulos (karaoke: una imagen por palabra)');
-      assert.equal(motor.proyecto(p.id).nuevas, 0);
-      // Pedir más títulos: se añaden detrás y los de antes (y sus vídeos) no cambian
-      motor.sacarClips(p.id);
-      await esperar(() => !motor.proyecto(p.id).trabajando);
-      const mas = motor.proyecto(p.id).clips[0];
-      assert.equal(mas.titulos.length, 7);
-      assert.deepEqual(mas.titulos.slice(0, 4), ['Primero esto', '¿Funciona de verdad?', 'El orden importa', 'Mi título\npropio']);
-      assert.deepEqual(mas.elegidos, [1, 2, 3]);
-      // Quitar uno que no gusta: se va con su vídeo (sin aprobar) y los de detrás suben un número
-      const sin2 = motor.actualizar(p.id, { quitarTitulo: 2 });
-      assert.equal(sin2.clips[0].titulos.length, 6);
-      assert.equal(sin2.clips[0].titulos[1], 'El orden importa');
-      assert.deepEqual(sin2.clips[0].elegidos, [1, 2]);
-      assert.deepEqual(sin2.versiones.map((v) => [v.titulo, v.nombre]), [[1, 'V01-T1'], [2, 'V01-T2']]);
-      assert.equal(sin2.nuevas, 0, 'los vídeos que quedan siguen con su título');
-      assert.equal(sin2.clips[0].captions[1].split('\n')[0], '¿Lo haces en este orden?', 'el caption se va con su título');
-      assert.throws(() => motor.actualizar(p.id, { quitarTitulo: 40 }), /ya no existe/);
+      assert.ok(subtitulados.length === 3 && subtitulados[0].some((s) => s.palabras?.length && s.activa >= 0), 'con subtítulos (karaoke: una imagen por palabra)');
+      assert.deepEqual([vs[0].receta.titulo, vs[0].receta.caption, vs[0].receta.gancho], ['Primero esto', 'Mi caption\n\nComenta PALABRA 👇', null], 'cada vídeo guarda su receta');
       assert.equal(jarvis.leerPieza(vs[0].pieza.id).caption, 'Mi caption\n\nComenta PALABRA 👇');
       assert.equal(jarvis.leerPieza(vs[2].pieza.id).caption.split('\n')[0], '¿Lo haces en este orden?');
+      assert.equal(motor.proyecto(p.id).nuevas, 0);
+      // Quitar un título: se va con su vídeo (sin validar) y los de detrás suben un número sin volver a montarse
+      const sin2 = motor.actualizar(p.id, { quitarTitulo: 2 });
+      assert.deepEqual(sin2.versiones.map((v) => [v.titulo, v.nombre, v.receta.titulo]), [[1, 'V01-T1', 'Primero esto'], [2, 'V01-T2', 'El orden importa']]);
+      assert.equal(sin2.nuevas, 0);
+
+      // Editar un vídeo: solo el caption no lo vuelve a montar; el título y los subtítulos sí (y solo ese)
+      const [v1, v2] = sin2.versiones;
+      motor.editarVersion(v1.id, { caption: 'Caption nuevo' });
+      assert.equal(motor.proyecto(p.id).versiones[0].estado, 'lista');
+      assert.equal(jarvis.leerPieza(v1.pieza.id).caption, 'Caption nuevo');
+      const n = dibujados.length;
+      motor.editarVersion(v1.id, { titulo: 'Un título\\nnuevo', subtitulos: false, gancho: { tramo: [11, 12], quitar: true } });
+      assert.equal(motor.proyecto(p.id).versiones[0].estado, 'pendiente');
+      assert.throws(() => motor.editarVersion(v2.id, { titulo: 'x' }), /Espera/);
+      await esperar(() => !motor.proyecto(p.id).trabajando);
+      vs = motor.proyecto(p.id).versiones;
+      assert.equal(vs[0].estado, 'lista', vs[0].error);
+      assert.deepEqual([vs[0].receta.titulo, vs[0].receta.subtitulos, vs[0].receta.gancho.texto, vs[0].receta.caption], ['Un título\nnuevo', false, 'Resultado: funciona.', 'Caption nuevo']);
+      assert.equal(dibujados.length, n + 1, 'solo se vuelve a montar ese vídeo');
+      assert.equal(subtitulados.length, 3, 'sin subtítulos');
+      assert.ok(Math.abs(vs[0].revision.duracion - 10) < 0.5, `gancho sacado de su sitio: dura lo mismo (${vs[0].revision.duracion} s)`);
+      assert.throws(() => motor.editarVersion(v2.id, { encuadre: 'doble' }), /vídeo de arriba/);
+
+      // Validar: a la biblioteca, al Reel AI Engine o programado por ti (feed o reel de prueba)
+      assert.throws(() => motor.aprobar(v1.id, { destino: 'programar', fecha: '2027-01-10', hora: '25:00' }), /la hora/);
+      assert.throws(() => motor.aprobar(v1.id, { destino: 'otro' }), /qué hacer/);
+      motor.aprobar(v1.id, { destino: 'engine' });
+      assert.deepEqual(enEngine, [{ piezas: [vs[0].pieza.id], tipo: 'grabado' }], 'el vídeo vuelto a montar');
+      motor.aprobar(v2.id, { destino: 'programar', fecha: '2027-01-10', hora: '10:00', prueba: 'manual' });
+      const pz = jarvis.leerPieza(v2.pieza.id);
+      assert.deepEqual([pz.fecha, pz.hora, pz.ig_prueba, pz.estado], ['2027-01-10', '10:00', 'manual', 'listo']);
+      assert.deepEqual(marcadas, [[v2.pieza.id, true]]);
+      vs = motor.proyecto(p.id).versiones;
+      assert.deepEqual(vs.map((v) => [v.estado, v.destino.tipo]), [['aprobada', 'engine'], ['aprobada', 'programar']]);
+      assert.throws(() => motor.aprobarTodas(p.id, { destino: 'ahora' }), /vídeo a vídeo/);
+      // Cambiar de idea: de vuelta a la biblioteca
+      motor.aprobar(v1.id, { destino: 'biblioteca' });
+      assert.equal(motor.proyecto(p.id).versiones[0].destino.tipo, 'biblioteca');
+
+      // Generar de nuevo: los títulos se sustituyen y los vídeos validados se quedan (fuera de la lista)
+      motor.sacarClips(p.id);
+      await esperar(() => !motor.proyecto(p.id).trabajando);
+      const otra = motor.proyecto(p.id);
+      assert.equal(otra.clips[0].listas[0].length, 3);
+      assert.deepEqual(otra.versiones.map((v) => [v.clip, v.estado]), [[0, 'aprobada'], [0, 'aprobada']]);
+      assert.equal(otra.nuevas, 3);
       // Volver a los cortes vacía los títulos (son otra cosa)
       assert.equal(motor.actualizar(p.id, { entero: false }).clips.length, 0);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test('las grabaciones de antes (títulos marcados) pasan solas a una lista por entrada', () => {
+    const db = openDb(':memory:');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-migrar-'));
+    try {
+      const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+      const motor = createMotor({ db, jarvis, archivos: createArchivos({ dir: path.join(dir, 'c') }) });
+      const p = motor.crear({ nombre: 'Antigua', modo: 'cortes' });
+      const viejo = { id: 1, tipo: 'entero', tramos: [[0, 14]], duracion: 9.5, tiempos: [[0, 9.5]], titulos: ['Uno', 'Dos', 'Tres'], ganchos: ['L1', 'L2', 'L3'], gancho: 'L1', textos: ['', 'Cap 2', ''], elegidos: [3, 1], ganchosVid: [{ tramo: [4, 5], texto: 'Primero esto.' }], elegidosG: [[2]], inicio: null, cita: null };
+      db.prepare('UPDATE motor_proyectos SET entero = 1, numero = 4, clips = ?, palabras = ? WHERE id = ?').run(JSON.stringify([viejo]), JSON.stringify(PALABRAS), p.id);
+      db.prepare("INSERT INTO motor_versiones (proyecto_id, hook, cuerpo, clip, titulo, nombre, estado) VALUES (?, -1, 'clip', 1, 1, 'V04-T1', 'lista')").run(p.id);
+      db.prepare("INSERT INTO motor_versiones (proyecto_id, hook, cuerpo, clip, titulo, nombre, estado) VALUES (?, 1, 'clip', 1, 2, 'V04-G1-T2', 'lista')").run(p.id);
+      const x = motor.proyecto(p.id);
+      assert.deepEqual(x.clips[0].listas.map((l) => l.map((it) => it.t)), [['Tres', 'Uno'], ['Dos']]);
+      assert.equal(x.clips[0].listas[0][0].linea, 'L3');
+      assert.equal(x.clips[0].elegidos, undefined);
+      assert.deepEqual(x.versiones.map((v) => v.nombre).sort(), ['V04-G1-T1', 'V04-T2'], 'los vídeos ya montados siguen con su título');
+      assert.equal(motor.proyecto(p.id).clips[0].listas.length, 2, 'se guarda una vez');
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
@@ -488,55 +544,7 @@ describe('Motor de reels', () => {
     assert.equal(validarInicio(27, HISTORIA, 16), null, 'no puede quitar más de un tercio del vídeo');
   });
 
-  test('con gancho: se quita la presentación, el gancho va delante y, si toca, sale de su sitio', { timeout: 180_000 }, async () => {
-    const ff = await rutaFfmpeg();
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-apertura-'));
-    try {
-      const db = openDb(':memory:');
-      const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
-      const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
-      const r = path.join(dir, 'v.mp4');
-      spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=360x640:rate=30:duration=16', '-f', 'lavfi', '-i', 'sine=duration=16', '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', r]);
-      const bruto = await archivos.guardar(createReadStream(r), { nombre: 'v.mp4', mime: 'video/mp4' });
-      const titulador = { dibujar: async ({ estilo, salida }) => { const y = estilo.y; spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:s=900x200', '-vf', 'format=rgba,pad=1080:1920:90:270:color=black@0', '-frames:v', '1', salida]); return { fs: 100, x: 90, y, w: 900, h: 200, texto: 821 }; }, cerrar: async () => {} };
-      const redactar = async ({ prompt }) => {
-        if (/herramienta Read/.test(prompt)) return '{"tapa": false, "motivo": "ok"}';
-        return JSON.stringify({ idea: 'x', empieza_en: 3, cita: [3, 8], variantes: [
-          { titulo: 'De tres días a diez minutos', gancho: 'Un cliente tardaba tres días.', apertura: [17, 22], montaje: 'pregunta', quitar: true, concreto: 'diez minutos', encaje: 'Abre la pregunta y el vídeo cuenta cómo se llegó' },
-          { titulo: 'Lo que lo cambió todo', gancho: 'Diez minutos.', apertura: [23, 26], montaje: 'desenlace', quitar: false },
-          { titulo: '¿Tienes sobrepeso?', gancho: 'El problema no es tu contenido.', apertura: [17, 22], montaje: 'avance', quitar: false },
-        ] });
-      };
-      const motor = createMotor({ db, jarvis, archivos, redactar, titulador, dirRevision: path.join(dir, 'rev'), env: { ELEVENLABS_API_KEY: 'x' }, transcribirImpl: async (_b, { alPalabras }) => { alPalabras(HISTORIA); return ''; } });
-      const esperar = async (fn) => { for (let i = 0; i < 900 && !fn(); i++) await new Promise((ok) => setTimeout(ok, 100)); assert.ok(fn(), 'se ha quedado a medias'); };
-      const p = motor.crear({ nombre: 'Con gancho', modo: 'cortes' });
-      motor.actualizar(p.id, { bruto, entero: true, variantes: 3, apertura: true });
-      motor.transcribir(p.id);
-      await esperar(() => motor.proyecto(p.id).clips.length && !motor.proyecto(p.id).trabajando);
-      motor.actualizar(p.id, { elegidos: [1, 2, 3] });
-      const c = motor.proyecto(p.id).clips[0];
-      assert.equal(c.inicio.quitado, 'Hola, soy Jose.');
-      assert.deepEqual([c.aperturas[0].montaje, c.aperturas[0].quitar, c.aperturas[0].concreto], ['pregunta', true, 'diez minutos']);
-      assert.equal(c.aperturas[1], null, '«Y eso cambió todo» no se entiende solo');
-      assert.match(c.aviso, /T2: empieza por «Y»/);
-      assert.match(c.aviso, /Revisa T3: puede ser «tú \+ condición personal»/);
-
-      motor.crearVersiones(p.id);
-      await esperar(() => !motor.proyecto(p.id).trabajando);
-      const [v1, v2, v3] = motor.proyecto(p.id).versiones;
-      assert.equal(v1.estado, 'lista', v1.error);
-      const sinPresentacion = 16 - 1.54;
-      const dAp = c.aperturas[0].duracion;
-      assert.ok(Math.abs(v1.revision.duracion - sinPresentacion) < 0.3, `pregunta sacada de su sitio: dura lo mismo que el vídeo sin la presentación (${v1.revision.duracion} s)`);
-      assert.ok(Math.abs(v2.revision.duracion - sinPresentacion) < 0.3, `sin gancho: el vídeo sin la presentación (${v2.revision.duracion} s)`);
-      assert.ok(Math.abs(v3.revision.duracion - (sinPresentacion + dAp)) < 0.3, `avance que se queda en su sitio: se oye dos veces (${v3.revision.duracion} s)`);
-      // Desde la tabla: dejar el fragmento en su sitio, quitar un gancho o mantener la presentación
-      const e = motor.actualizar(p.id, { clips: [{ ...c, aperturas: [{ quitar: false }, undefined, null], inicio: null }] }).clips[0];
-      assert.deepEqual([e.aperturas[0].quitar, e.aperturas[0].texto, e.aperturas[2], e.inicio], [false, '¿Sabes cuánto tarda ahora? Diez minutos.', null, null]);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-  });
-
-  test('ganchos × títulos: frases largas del propio vídeo, se alargan o acortan y cada una sale con los títulos que marques', { timeout: 240_000 }, async () => {
+  test('ganchos × títulos: los ganchos salen del vídeo (con IA o elegidos en la transcripción) y cada uno lleva sus títulos', { timeout: 240_000 }, async () => {
     // El prompt y la validación: frases completas de 3 a 12,5 s, sin pisarse
     const pr = promptGanchos({ palabras: HISTORIA, n: 2, ya: ['Diez minutos.'] });
     for (const r of [/de 4 a 12 segundos/, /se entienda sola/, /«Diez minutos\.»/, /"empieza_en"/, /"desenlace"/, /tú \+ condición personal/]) assert.match(pr, r);
@@ -552,6 +560,11 @@ describe('Motor de reels', () => {
     assert.equal(vg.fallos.length, 1);
     assert.match(vg.fallos[0], /empieza por «Y»/);
     assert.throws(() => validarGanchos('nada', HISTORIA, 16), /formato esperado/);
+    // Los títulos pensados para cada gancho
+    const pt = promptTitulosGanchos({ palabras: HISTORIA, n: 2, ganchos: ['Diez minutos.', 'Es la bienvenida.'] });
+    for (const r of [/Escribe 2 títulos/, /Gancho 1: «Diez minutos\.»/, /Gancho 2: «Es la bienvenida\.»/, /2 grupos/]) assert.match(pt, r);
+    assert.deepEqual(leerTitulosGanchos('{"ganchos":[{"titulos":[{"titulo":"A (x)","gancho":"a"}]},{"titulos":[{"titulo":"B\\\\nC","gancho":"b"}]}]}', 2), [[{ t: 'A', linea: 'a' }], [{ t: 'B\nC', linea: 'b' }]]);
+    assert.equal(leerTitulosGanchos('{"ganchos":[{"titulos":[]}]}', 1), null);
 
     const ff = await rutaFfmpeg();
     const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-ganchos-'));
@@ -564,67 +577,89 @@ describe('Motor de reels', () => {
       const bruto = await archivos.guardar(createReadStream(r), { nombre: 'v.mp4', mime: 'video/mp4' });
       const titulador = { dibujar: async ({ estilo, salida }) => { const y = estilo.y; spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:s=900x200', '-vf', 'format=rgba,pad=1080:1920:90:270:color=black@0', '-frames:v', '1', salida]); return { fs: 100, x: 90, y, w: 900, h: 200, texto: 821 }; }, cerrar: async () => {} };
       let pedidos = 0;
+      let porGancho = 0;
       const redactar = async ({ prompt }) => {
         if (/herramienta Read/.test(prompt)) return '{"tapa": false, "motivo": "ok"}';
+        if (/Responde SOLO con este JSON \(\d+ grupos?/.test(prompt)) {
+          porGancho++;
+          const n = (prompt.match(/^Gancho \d+:/gm) || []).length;
+          return JSON.stringify({ ganchos: Array.from({ length: n }, (_, i) => ({ titulos: [{ titulo: `Para el gancho ${porGancho}.${i + 1}`, gancho: 'Diez minutos.' }, { titulo: 'Sobra', gancho: 'x' }] })) });
+        }
         if (/empieza con un GANCHO/.test(prompt)) { pedidos++; return resp; }
         return JSON.stringify({ idea: 'x', cita: [3, 8], variantes: [
           { titulo: 'De tres días a diez minutos', gancho: 'Un cliente tardaba tres días.' },
           { titulo: 'Lo que lo cambió todo', gancho: 'Diez minutos.' },
-          { titulo: 'La bienvenida', gancho: 'Es la bienvenida.' },
         ] });
       };
       const motor = createMotor({ db, jarvis, archivos, redactar, titulador, dirRevision: path.join(dir, 'rev'), env: { ELEVENLABS_API_KEY: 'x' }, transcribirImpl: async (_b, { alPalabras }) => { alPalabras(HISTORIA); return ''; } });
       const esperar = async (fn) => { for (let i = 0; i < 900 && !fn(); i++) await new Promise((ok) => setTimeout(ok, 100)); assert.ok(fn(), 'se ha quedado a medias'); };
       const p = motor.crear({ nombre: 'Ganchos', modo: 'cortes' });
-      assert.equal(motor.actualizar(p.id, { bruto, variantes: 3, apertura: true, nGanchos: 3 }).apertura, false, 'con varios ganchos se deja el gancho por título');
+      motor.actualizar(p.id, { bruto, nTitulos: 1, nGanchos: 3, titulosMismos: false });
       assert.throws(() => motor.actualizar(p.id, { nGanchos: 7 }), /De 1 a 6/);
       motor.transcribir(p.id);
+      await esperar(() => motor.proyecto(p.id).palabras > 0 && !motor.proyecto(p.id).trabajando);
+      motor.sacarClips(p.id);
       await esperar(() => motor.proyecto(p.id).clips[0]?.ganchosVid && !motor.proyecto(p.id).trabajando);
       let pr2 = motor.proyecto(p.id);
       let c = pr2.clips[0];
       assert.equal(pedidos, 1);
+      assert.equal(porGancho, 1, 'los títulos de los dos ganchos en una sola llamada');
       assert.equal(c.ganchosVid.length, 2);
       assert.deepEqual([c.ganchosVid[0].antes, c.ganchosVid[0].despues], ['bienvenida.', 'Diez']);
       assert.equal(c.inicio.quitado, 'Hola, soy Jose.');
+      assert.deepEqual(c.listas.map((l) => l.map((it) => it.t)), [['De tres días a diez minutos'], ['Para el gancho 1.1'], ['Para el gancho 1.2']], 'distintos en cada gancho, tantos como pediste');
+      assert.equal(pr2.total, 3);
 
-      // Qué títulos con cada entrada: sin gancho T1; gancho 1 T1 y T2; gancho 2 T3
-      motor.actualizar(p.id, { elegidosGancho: { g: 0, titulos: [1] } });
-      motor.actualizar(p.id, { elegidosGancho: { g: 1, titulos: [2, 1, 9] } });
-      pr2 = motor.actualizar(p.id, { elegidosGancho: { g: 2, titulos: [3] } });
-      assert.deepEqual(pr2.clips[0].elegidosG, [[1, 2], [3]]);
+      // Títulos dentro de un gancho: añadir y quitar (los de detrás suben)
+      motor.actualizar(p.id, { anadirTitulo: { g: 2, texto: 'Otro del 2' } });
+      motor.actualizar(p.id, { anadirTitulo: { g: 2, texto: 'Y otro más' } });
+      pr2 = motor.actualizar(p.id, { quitarTitulo: { g: 2, k: 2 } });
+      assert.deepEqual(pr2.clips[0].listas[2].map((it) => it.t), ['Para el gancho 1.2', 'Y otro más']);
       assert.equal(pr2.total, 4);
-      assert.throws(() => motor.actualizar(p.id, { elegidosGancho: { g: 3, titulos: [1] } }), /ya no existe/);
+      assert.throws(() => motor.actualizar(p.id, { anadirTitulo: { g: 3, texto: 'x' } }), /ya no existe/);
 
-      // Acortar el gancho 1 por el final (hasta «días.») y dejar que el 2 se quede también en su sitio
+      // Cambiar el gancho 1 en la transcripción (más corto, hasta «días.») y dejar el 2 también en su sitio
       pr2 = motor.actualizar(p.id, { cambiarGancho: { g: 1, tramo: [12, 16] } });
       assert.equal(pr2.clips[0].ganchosVid[0].texto, 'Un cliente tardaba tres días.');
       assert.equal(pr2.clips[0].ganchosVid[0].despues, '¿Sabes');
       motor.actualizar(p.id, { cambiarGancho: { g: 2, quitar: false } });
       assert.throws(() => motor.actualizar(p.id, { cambiarGancho: { g: 1, tramo: [12, 99] } }), /El gancho/);
+      assert.throws(() => motor.actualizar(p.id, { cambiarGancho: { g: 3 } }), /Elige el trozo/);
 
       motor.crearVersiones(p.id);
       await esperar(() => !motor.proyecto(p.id).trabajando);
       const vs = motor.proyecto(p.id).versiones;
-      assert.deepEqual(vs.map((v) => v.etiqueta).sort(), ['V01-G1-T1', 'V01-G1-T2', 'V01-G2-T3', 'V01-T1']);
+      assert.deepEqual(vs.map((v) => v.etiqueta).sort(), ['V01-G1-T1', 'V01-G2-T1', 'V01-G2-T2', 'V01-T1']);
       for (const v of vs) assert.equal(v.estado, 'lista', v.error);
       const dur = (e) => vs.find((v) => v.etiqueta === e).revision.duracion;
       const sinPresentacion = 16 - 1.54;
       assert.ok(Math.abs(dur('V01-T1') - 16) < 0.3, `sin gancho: el vídeo tal cual (${dur('V01-T1')} s)`);
       assert.ok(Math.abs(dur('V01-G1-T1') - (sinPresentacion + 2)) < 0.4, `gancho 1 delante, sin la presentación (${dur('V01-G1-T1')} s)`);
-      assert.ok(Math.abs(dur('V01-G2-T3') - (sinPresentacion + 3.2)) < 0.4, `gancho 2 delante y también en su sitio (${dur('V01-G2-T3')} s)`);
+      assert.ok(Math.abs(dur('V01-G2-T2') - (sinPresentacion + 3.2)) < 0.4, `gancho 2 delante y también en su sitio (${dur('V01-G2-T2')} s)`);
+      assert.equal(vs.find((v) => v.etiqueta === 'V01-G2-T2').receta.titulo, 'Y otro más');
 
-      // Quitar el gancho 1: se van sus vídeos y el 2 pasa a ser el 1
+      // Quitar el gancho 1: se van sus vídeos y el 2 pasa a ser el 1 (con sus títulos)
       pr2 = motor.actualizar(p.id, { quitarGancho: 1 });
       assert.equal(pr2.clips[0].ganchosVid.length, 1);
-      assert.deepEqual(pr2.clips[0].elegidosG, [[3]]);
-      assert.deepEqual(pr2.versiones.map((v) => v.etiqueta).sort(), ['V01-G1-T3', 'V01-T1']);
+      assert.deepEqual(pr2.clips[0].listas.map((l) => l.length), [1, 2]);
+      assert.deepEqual(pr2.versiones.map((v) => v.etiqueta).sort(), ['V01-G1-T1', 'V01-G1-T2', 'V01-T1']);
       assert.equal(pr2.nuevas, 0);
+      assert.equal(pr2.n_ganchos, 2);
 
-      // Buscar el gancho que falta
+      // Buscar con IA el gancho que falta: nunca uno que ya está, y con sus títulos
+      motor.actualizar(p.id, { nGanchos: 3 });
       motor.sacarGanchos(p.id);
       await esperar(() => !motor.proyecto(p.id).buscandoGanchos);
-      assert.deepEqual(motor.proyecto(p.id).clips[0].ganchosVid.map((g) => g.texto), ['Diez minutos. Y eso cambió todo.', 'Un cliente tardaba tres días. ¿Sabes cuánto tarda ahora?'], 'nunca repite uno que ya está');
+      pr2 = motor.proyecto(p.id);
+      assert.deepEqual(pr2.clips[0].ganchosVid.map((g) => g.texto), ['Diez minutos. Y eso cambió todo.', 'Un cliente tardaba tres días. ¿Sabes cuánto tarda ahora?'], 'nunca repite uno que ya está');
+      assert.deepEqual(pr2.clips[0].listas[2].map((it) => it.t), ['Para el gancho 2.1']);
       assert.equal(pedidos, 2);
+      // Uno elegido a mano en la transcripción, por encima de los que pediste: cuenta, con los títulos de sin gancho si son los mismos
+      motor.actualizar(p.id, { titulosMismos: true });
+      pr2 = motor.actualizar(p.id, { cambiarGancho: { g: 3, tramo: [3, 8] } });
+      assert.equal(pr2.clips[0].ganchosVid[2].texto, 'El problema no es tu contenido.');
+      assert.deepEqual(pr2.clips[0].listas[3].map((it) => it.t), ['De tres días a diez minutos']);
+      assert.equal(pr2.n_ganchos, 4);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

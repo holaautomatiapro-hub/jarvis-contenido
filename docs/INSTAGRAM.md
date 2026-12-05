@@ -277,6 +277,10 @@ Graba una vez y publica todo el mes: de una grabación salen muchos reels de pru
 4. **El texto del pie:** el mismo para todos o, si lo marcas, JARVIS escribe uno distinto para cada versión (con la misma
    llamada a la acción).
 
+**Tus grabaciones:** arriba del todo están todas las grabaciones guardadas (con su miniatura, la fecha, cuántos vídeos
+tiene y cuántos has validado). «Nueva grabación» empieza otra y, para volver a una anterior, la tocas: sigue donde la
+dejaste. El nombre se cambia en el paso 1.
+
 **Un vídeo, muchos títulos** (solo tienes un vídeo hablando a cámara). El vídeo sale entero, tal cual, y cambia el título
 de cada versión. La página va en **5 pasos en pestañas** (arriba, de izquierda a derecha): solo se ve el paso abierto y
 al pie tienes «Anterior» / «Siguiente». Cada pestaña dice cómo va (transcrito, cuántos títulos, cuántos vídeos por montar)
@@ -284,46 +288,66 @@ y se acuerda del paso en el que te quedaste en cada grabación:
 
 1. **El vídeo:** lo subes y se transcribe con el tiempo de cada palabra. Eliges el tipo de edición (talking head, doble
    pantalla u horizontal).
-2. **Los títulos:** en cuanto se transcribe, JARVIS propone 10 títulos distintos (de 2 a 10, «Títulos que propone»). Los
-   editas, **añades los tuyos** («Añadir título»), quitas los que no te gustan (papelera) y **marcas con cuáles quieres
-   vídeo**: «Montar» saca uno por título marcado. «Proponer 10 más» añade títulos detrás sin tocar los de antes.
+2. **Los títulos:** antes de que JARVIS escriba nada eliges:
+   - **¿Cuántos títulos?** (de 1 a 10; con ganchos, por gancho).
+   - **¿Empezar con ganchos?** Uno de los arranques es siempre **sin gancho** (el vídeo tal cual); los demás empiezan
+     con una frase del propio vídeo (por ejemplo, «2 ganchos + el vídeo tal cual»).
+   - Con ganchos, **los títulos de cada gancho:** «Los mismos en todos» o «Distintos en cada gancho» (JARVIS escribe
+     unos pensados para lo que abre cada gancho).
+
+   Y pulsas **«Generar los títulos»** («Generar de nuevo» los sustituye; los vídeos ya validados no se tocan).
+   Debajo salen **los vídeos que salen**: una tarjeta por arranque (sin gancho, gancho 1, gancho 2…) con sus títulos.
+   **Cada título es un vídeo.** En cada tarjeta puedes **editar** el título (se guarda al salir del cuadro), **añadir**
+   otros («Añadir un título…»), **quitarlo** (papelera; si ya tenía vídeo sin validar, se va con él) y verlo con el
+   **ojo** (vista previa: tu vídeo con el gancho, el título y los subtítulos encima, tal y como saldrá).
+   **Los ganchos:** «Cambiar en la transcripción» abre todo lo que dices; tocas la primera palabra y la última (o
+   arrastras) para elegir el trozo, lo escuchas con «Escuchar» y lo usas. Así lo alargas, lo acortas o eliges otro
+   distinto (lo subrayado ya es otro de tus ganchos). «Otro con IA» le pide a JARVIS uno nuevo en su lugar. También
+   eliges si sale de su sitio (que no se oiga dos veces) o lo quitas con la papelera. Si falta un gancho, lo eliges tú
+   en la transcripción o «Buscar con IA».
    **El estilo:** tipografía (10 libres: Instrument Serif, Inter, Montserrat, Poppins, Archivo Black, Anton, Bebas Neue,
    Oswald, Playfair Display y DM Serif Display), color de la letra, caja detrás (sí o no, y de qué color) y tamaño. De
    serie, como los textos de Instagram: Instrument Serif en negro sobre una caja blanca por línea, a 64 px, a 290 px de
-   arriba («Como Instagram» lo deja así). **Arrastra el título** en la vista previa para moverlo (o «Centrar», «Arriba»,
-   «Abajo»). Cada título tiene su propia vista previa sobre un fotograma de tu vídeo. El bloque nunca pasa de 305 px de
-   alto: si no cabe, se encoge.
-   **Ganchos de inicio** (de 1 a 6): cuántos arranques distintos quieres. Uno es siempre **sin gancho** (el vídeo tal
-   cual); los demás empiezan con una frase del propio vídeo. Con 2 o más, JARVIS busca los ganchos al proponer los títulos
-   (o con «Buscar ganchos») y debajo aparecen **los vídeos que salen**: cada arranque con sus títulos, y tú marcas qué
-   títulos van con cada uno (por ejemplo, Gancho 1 con T1, T2 y T3; Gancho 2 con T1 y T4). Cada gancho es una frase
-   completa algo larga (de 4 a 12 s): te enseña la frase con la que empieza el vídeo y la **alargas o acortas palabra a
-   palabra** por el principio y por el final («+ palabra» añade la de al lado, «−» quita una). También eliges si sale de
-   su sitio (que no se oiga dos veces) o lo quitas con la papelera. Archivos `V01-T1.mp4` (sin gancho) y
-   `V01-G1-T2.mp4` (gancho 1 con el título 2).
+   arriba («Negro sobre blanco» lo deja así). **Arrastra el título** en la vista previa para moverlo (o «Centrar»,
+   «Arriba», «Abajo»). La vista previa respeta el tipo de edición (también horizontal y doble pantalla). El bloque nunca
+   pasa de 305 px de alto: si no cabe, se encoge. Archivos `V01-T1.mp4` (sin gancho) y `V01-G1-T2.mp4` (gancho 1,
+   título 2).
 3. **Los subtítulos (opcionales):** lo que dices, en frases cortas (hasta 4 palabras o 22 letras, se corta en las pausas
    y en los signos), al tiempo exacto del vídeo montado. Eliges tipografía, color de letra y de borde, MAYÚSCULAS, tamaño,
    altura (arrástralos arriba o abajo o usa «Arriba», «Centro», «Abajo», «Muy abajo») y el **movimiento**: fijos, con
    rebote al entrar, karaoke (la palabra que dices se ilumina en tu color) o palabra a palabra. «Ver 10 segundos»
    reproduce el principio de tu vídeo con los subtítulos y el título encima.
-4. **El caption** de cada versión: lo escribes tú o pulsas **«Escribir con IA»** (en uno) o **«Escribir todos con IA»**, y
-   JARVIS lo escribe a partir de su título y de lo que dices en el vídeo (una primera línea que engancha con ese título y
-   2-4 frases con lo que cuentas, nada inventado, sin hashtags). Al final va siempre tu cierre, que escribes una vez.
-   Si no escribes nada, el caption es el gancho de la versión, una cita literal del vídeo entre « » y tu cierre.
-5. **Los vídeos:** cuántos salen («Montar») y, debajo, los ya montados para revisarlos, aprobarlos o descartarlos.
+4. **El caption** de cada vídeo (agrupados por arranque): lo escribes tú o pulsas **«Escribir con IA»** (en uno) o
+   **«Escribir todos con IA»**, y JARVIS lo escribe a partir de su título y de lo que dices en el vídeo (una primera
+   línea que engancha con ese título y 2-4 frases con lo que cuentas, nada inventado, sin hashtags). Al final va siempre
+   tu cierre, que escribes una vez. Si no escribes nada, el caption es la frase de ese título, una cita literal del vídeo
+   entre « » y tu cierre.
+5. **Los vídeos:** cuántos salen («Montar») y, debajo, los ya montados. En cada uno:
+   - **Verlo** (también «En grande», con su caption) y **descargarlo**.
+   - **Editarlo:** título, gancho (ninguno, otro de tus ganchos o un trozo que eliges en la transcripción, y si sale de
+     su sitio), estilo del título, subtítulos (sí o no y su estilo), tipo de edición y caption, con vista previa. Se
+     vuelve a montar solo ese vídeo (si solo cambias el caption, no hace falta montarlo).
+   - **Eliminarlo** (papelera).
+   - **Validarlo** («lo veo bien») y elegir qué se hace con él: **guardarlo en la biblioteca** (listo, sin fecha),
+     **mandarlo al Reel AI Engine** (entra en la rotación y el Engine lo programa cuando haga falta), **programarlo tú**
+     (día y hora) o **publicarlo ahora**. Si lo publicas o programas, eliges **dónde sale:** en el feed, como reel de
+     prueba que pasas tú al feed o como reel de prueba automático. Luego se ve su estado (en la biblioteca, en el
+     Engine, programado, publicado con enlace) y lo puedes cambiar con «Cambiar destino».
+   «Validar los N» valida todos los que están por revisar a la vez (a la biblioteca o al Engine).
 
 Las vistas previas son las mismas páginas con las que el servidor dibuja los textos del vídeo (con el navegador; ffmpeg
 los pone encima), así que el vídeo sale como lo ves. El estilo se guarda en cada grabación y las nuevas empiezan con el
 último que usaste. Archivos `V01-T1.mp4`, `V01-T2.mp4`… (1080×1920, 30 fps, H.264 alta calidad, AAC). Cada vídeo montado se puede ver
-**en grande** (botón «En grande»), con su caption y el botón de aprobar.
+**en grande** (botón «En grande»), con su caption y el botón de validar.
 
 **Revisión** de cada archivo: que se abre, que es 1080×1920, que dura lo que debe y que el título cabe donde lo pusiste.
 Además JARVIS mira 3 fotogramas y avisa si el título tapa los ojos o la boca («Tapa la cara»): muévelo y vuelve a
-montarlo, o descártalo.
+montarlo (editarlo), o elimínalo.
 
-(Las grabaciones antiguas de «clips cortados del vídeo» se pueden pasar al vídeo entero con un botón.)
+(Las grabaciones antiguas de «clips cortados del vídeo» se pueden pasar al vídeo entero con un botón. Las de la versión
+anterior, con títulos marcados, pasan solas a una lista de títulos por arranque: los vídeos ya montados se quedan.)
 
-Con gancho (paso 2, «Ganchos de inicio»), la versión empieza con un fragmento del propio vídeo que hace de
+Con gancho (paso 2, «¿Empezar con ganchos?»), la versión empieza con un fragmento del propio vídeo que hace de
 gancho, y se quita el arranque original («Hola, soy…»): después del gancho, el vídeo sigue en la primera frase que hace
 avanzar lo que cuentas (se puede mantener el arranque con un botón).
 
@@ -351,10 +375,9 @@ gancho. El que no cumple se descarta y esa versión empieza directamente en el v
 **En los dos modos:**
 - **Tipo de edición:** talking head (a pantalla completa), doble pantalla (arriba un vídeo, como tu pantalla o un b-roll,
   y abajo tú) u horizontal (entero sobre un fondo difuminado).
-- **Las versiones** van a Contenido (carpeta `Motor/<nombre>`) para aprobarlas o descartarlas.
-- **Cola y calendario:** cuántos al día y a qué horas; de prueba (la pasas tú o automático) o normal; y si JARVIS las
-  publica solo. «Programar» reparte las aprobadas desde mañana sin pisar horas ocupadas. Arriba ves la cola, lo programado
-  y lo publicado, hasta qué día estás cubierto y cuántas te faltan para 30 días.
+- **Las versiones** van a Contenido (carpeta `Motor/<nombre>`); las validas o las eliminas desde el paso 5.
+- Ya no hay panel lateral de cola: lo que validas va a la biblioteca, al Reel AI Engine (que lo programa) o lo programas
+  tú. (La cola antigua sigue disponible por la API, `/api/motor/cola`.)
 
 ## Reel AI Engine (Contenido → Reel AI Engine)
 
