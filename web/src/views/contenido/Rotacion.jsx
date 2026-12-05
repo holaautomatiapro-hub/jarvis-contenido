@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { api, useRecurso } from '../../lib/api.js';
 import { Modal, urlMiniatura } from './comun.jsx';
@@ -57,7 +57,6 @@ export default function Rotacion() {
         {!a.activa && <small className="t-dim">Antes de ponerlo en marcha, quita la programación que hace Grok para no publicar dos veces.</small>}
         {!d.instagram?.disponible && <small className="motor-err">{d.instagram?.motivo || 'Conecta Instagram para que se publiquen solas.'}</small>}
         {!a.cierre && <small className="motor-err">Falta tu cierre del caption (en Ajustes): sin él, los captions salen sin tu llamada a la acción.</small>}
-        {!d.audios.length && <small className="motor-err">El banco de audios está vacío: los vídeos que llevan audio saldrán con el suyo.</small>}
       </div>
       {aviso && <div className={`aviso ${aviso.tipo}`}>{aviso.texto}</div>}
 
@@ -103,45 +102,12 @@ export default function Rotacion() {
             </div>
             <small className="t-dim">Todo lo publicado un día se vuelve a publicar al siguiente, en otro orden y con otro caption.{d.fondo.pendientes ? ` ${d.fondo.pendientes} esperan hueco para mañana.` : ''}</small>
           </div>
-          <Aprendizaje ap={d.aprendizaje} ver={setVerFondo} />
           <Ajustes a={d.ajustes} tipos={d.tipos} hacer={hacer} />
-          <Audios lista={d.audios} hacer={hacer} />
-          {d.registro.length > 0 && (
-            <div className="panel panel-pad">
-              <div className="panel-head"><span className="label">Lo último que ha hecho</span></div>
-              <div className="rot-registro">{d.registro.slice(0, 8).map((r) => <div key={r.id}><small className="t-dim">{new Date(r.fecha).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small><span className={r.que === 'error' ? 'motor-err' : ''}>{r.detalle}</span></div>)}</div>
-            </div>
-          )}
         </div>
       </div>
 
       {verFondo && <Fondo tipo={verFondo} tipos={d.tipos} onClose={() => { setVerFondo(null); recargar(); }} />}
       {anadiendo && <AnadirBiblioteca tipos={d.tipos} onClose={() => setAnadiendo(false)} onHecho={(r) => { setAnadiendo(false); setAviso({ tipo: 'ok', texto: `${r.anadidas} piezas añadidas al Engine.` }); recargar(); }} />}
-    </div>
-  );
-}
-
-const x100 = (r) => (r == null ? '' : `×${String(r).replace('.', ',')}`);
-const franjaTxt = (f) => `${String(f.desde).padStart(2, '0')}–${String(f.hasta).padStart(2, '0')} h`;
-
-function Aprendizaje({ ap, ver }) {
-  if (!ap) return null;
-  return (
-    <div className="panel panel-pad">
-      <div className="panel-head"><span className="label">Lo que va aprendiendo</span>{!ap.activa && <small className="t-dim">Apagado (en Ajustes)</small>}</div>
-      {!ap.activa ? <small className="t-dim">Se republica todo cada día, sin mirar las reproducciones.</small>
-        : !ap.activo ? <small className="t-dim">Aún mirando: empieza a decidir cuando tenga {ap.reglas.minMedidas} publicaciones del Engine medidas (le faltan {ap.faltan}). Mide cada una 24 h después de salir, con las reproducciones que trae Instagram.</small>
-        : (
-          <>
-            <div className="rot-tipos">
-              <button className="rot-tipo" style={{ '--c': 'var(--green)' }} onClick={() => ver('nivel:top')}><b>{ap.top}</b><span>Van muy bien</span><small>salen siempre y delante</small></button>
-              <button className="rot-tipo" style={{ '--c': 'var(--red)' }} onClick={() => ver('nivel:floja')}><b>{ap.flojas}</b><span>Flojas</span><small>{ap.descansando ? `${ap.descansando} descansando ahora` : `descansan ${ap.reglas.descanso} días tras salir`}</small></button>
-              <button className="rot-tipo" style={{ '--c': 'var(--muted)' }} onClick={() => ver('nivel:sin-datos')}><b>{ap.sinDatos}</b><span>Sin medir</span><small>cuentan como normales</small></button>
-              <div className="rot-tipo" style={{ '--c': 'var(--accent-2)' }}><b>{ap.mejoresHoras[0] ? franjaTxt(ap.mejoresHoras[0]) : '—'}</b><span>La mejor hora</span><small>{ap.mejoresHoras[0] ? `${x100(ap.mejoresHoras[0].valor)} frente a la media${ap.mejoresHoras[1] ? ` · luego ${franjaTxt(ap.mejoresHoras[1])}` : ''}` : 'aún sin datos por horas'}</small></div>
-            </div>
-            <small className="t-dim">Mediana del fondo: {Number(ap.base).toLocaleString('es-ES')} reproducciones por publicación ({ap.medidas} medidas). «Van muy bien» = {x100(ap.reglas.top)} o más; «flojas» = {x100(ap.reglas.floja)} o menos (medidas al menos {ap.reglas.minFloja} veces). Si no hay con qué llenar el día, las flojas salen igual.</small>
-          </>
-        )}
     </div>
   );
 }
@@ -173,40 +139,7 @@ function Ajustes({ a, tipos, hacer }) {
   );
 }
 
-function Audios({ lista, hacer }) {
-  const ref = useRef(null);
-  const [subiendo, setSubiendo] = useState(false);
-  const subir = async (files) => {
-    setSubiendo(true);
-    for (const f of [...files]) {
-      await hacer(async () => {
-        const r = await fetch(`/api/rotacion/audios?nombre=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: f });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.error || `No se pudo subir «${f.name}»`);
-        return j;
-      });
-    }
-    setSubiendo(false);
-    if (ref.current) ref.current.value = '';
-  };
-  return (
-    <div className="panel panel-pad">
-      <div className="panel-head"><span className="label">Banco de audios ({lista.length})</span><button className="btn btn-sec" disabled={subiendo} onClick={() => ref.current?.click()}><Icon name="plus" size={14} />{subiendo ? 'Subiendo…' : 'Subir audios'}</button></div>
-      <input ref={ref} type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg" multiple hidden onChange={(e) => e.target.files?.length && subir(e.target.files)} />
-      <small className="t-dim">Van rotando. Por la API no se puede usar la música de Instagram: sube audios propios o libres de derechos (una canción con derechos puede dejar el reel sin sonido).</small>
-      <div className="rot-lista-audios">
-        {lista.map((x) => (
-          <div key={x.nombre}>
-            <span title={x.nombre}>{x.nombre}</span>
-            <audio src={`/api/rotacion/audios/${encodeURIComponent(x.nombre)}`} controls preload="none" />
-            <button className="icon-btn" title="Quitar" onClick={() => window.confirm(`¿Quitar «${x.nombre}»?`) && hacer(() => api(`/api/rotacion/audios/${encodeURIComponent(x.nombre)}`, { method: 'DELETE' }))}><Icon name="x" size={14} /></button>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
+const x100 = (r) => (r == null ? '' : `×${String(r).replace('.', ',')}`);
 const NIVELES = { top: 'Van muy bien', floja: 'Flojas', 'sin-datos': 'Sin medir', descansando: 'Descansando' };
 function Fondo({ tipo: cual, tipos, onClose }) {
   const nivel = String(cual).startsWith('nivel:') ? cual.slice(6) : null;

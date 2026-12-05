@@ -64,25 +64,6 @@ export function Pulso({ datos, porDia }) {
   );
 }
 
-function Franjas({ lista }) {
-  const con = lista.filter((f) => f.media != null);
-  if (!con.length) return <div className="vacio">Cuando haya reproducciones de los últimos 30 días verás aquí a qué horas funciona mejor.</div>;
-  const max = Math.max(...con.map((f) => f.media));
-  const mejor = con.reduce((a, f) => (f.media > a.media ? f : a), con[0]);
-  return (
-    <div className="rpan-franjas">
-      {lista.map((f) => (
-        <div key={f.desde} className={f === mejor ? 'mejor' : ''} title={`${f.publicaciones} publicaciones`}>
-          <span>{String(f.desde).padStart(2, '0')}–{String(f.hasta).padStart(2, '0')} h</span>
-          <span className="rpan-franja-bar"><i style={{ width: f.media != null ? `${(f.media / max) * 100}%` : 0 }} /></span>
-          <b>{f.media != null ? num(f.media) : '—'}</b>
-        </div>
-      ))}
-      <small className="t-dim">Media de reproducciones por publicación según la hora a la que salió (últimos 30 días).</small>
-    </div>
-  );
-}
-
 export function Lista({ items, vacio }) {
   if (!items.length) return <div className="vacio">{vacio}</div>;
   return (
@@ -151,39 +132,14 @@ export default function PanelRotacion({ onAviso }) {
           : <Kpi titulo="Media diaria (mes)" valor={num(mes.mediaDiaria)} de={d.porDia} sub={<small>Publicaciones al día sin contar hoy</small>} />}
       </div>
 
-      <div className="rpan-fila">
+      {hoy.fallidas.length > 0 && (
         <div className="rpan-caja">
-          <div className="panel-head"><span className="label">Pulso diario · 14 días</span><small className="t-dim">línea = objetivo de {d.porDia}/día · verde = cumplido</small></div>
-          <Pulso datos={d.pulso} porDia={d.porDia} />
+          <div className="panel-head"><span className="label rojo">Han fallado hoy ({hoy.fallidas.length})</span><button className="btn" onClick={reintentar}><Icon name="refresh" size={14} />Reintentar</button></div>
+          <div className="rpan-fallos">
+            {hoy.fallidas.map((f) => <div key={f.id}><b>{f.hora || '—'}</b><span>{f.titulo}</span><small className="rojo">{f.error || 'Sin motivo'}</small></div>)}
+          </div>
         </div>
-        <div className="rpan-caja">
-          <div className="panel-head"><span className="label">Las mejores horas</span></div>
-          <Franjas lista={d.franjas} />
-        </div>
-      </div>
-
-      <div className="rpan-fila">
-        <div className="rpan-caja">
-          <div className="panel-head"><span className="label">Lo que más se ha visto este mes</span></div>
-          <Lista items={d.mejores} vacio="Aún no hay reproducciones de este mes." />
-        </div>
-        <div className="rpan-caja">
-          {hoy.fallidas.length > 0 ? (
-            <>
-              <div className="panel-head"><span className="label rojo">Han fallado hoy ({hoy.fallidas.length})</span><button className="btn" onClick={reintentar}><Icon name="refresh" size={14} />Reintentar</button></div>
-              <div className="rpan-fallos">
-                {hoy.fallidas.map((f) => <div key={f.id}><b>{f.hora || '—'}</b><span>{f.titulo}</span><small className="rojo">{f.error || 'Sin motivo'}</small></div>)}
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="panel-head"><span className="label">Las más flojas (ya con 24 h)</span></div>
-              <Lista items={d.peores} vacio="Sin datos suficientes todavía." />
-              {d.peores.length > 0 && <small className="t-dim">Candidatas a sacar del Engine o a cambiarles el gancho.</small>}
-            </>
-          )}
-        </div>
-      </div>
+      )}
     </div>
   );
 }
