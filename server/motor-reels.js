@@ -396,6 +396,22 @@ ${transcripcion.slice(0, 6000)}
 Cambia el arranque y el enfoque en cada uno (un dato, una pregunta, un error común, un resultado, un contraste). Solo datos que se digan en el vídeo, nada inventado y sin textos entre paréntesis. Español de España, cercano.
 Responde SOLO con un JSON: {"captions":["…","…"]}`;
 }
+export function promptCaptionTitulos({ titulos, transcripcion, cierre = '', quien = '' }) {
+  return `Escribe el caption de Instagram de ${titulos.length === 1 ? 'un reel' : `${titulos.length} versiones del mismo reel`}${quien ? ` de ${quien}` : ''}. El vídeo es el mismo; cada versión lleva encima un título distinto y su caption tiene que ir con ese título.
+
+${titulos.map((t, i) => `Título ${i + 1}: ${String(t).replace(/\s*\n\s*/g, ' ')}`).join('\n')}
+
+Lo que se dice en el vídeo:
+${String(transcripcion).slice(0, 8000)}
+
+Cada caption:
+- Empieza con una primera línea que engancha y sigue la idea de su título (sin repetirlo palabra por palabra).
+- Después, 2-4 frases cortas con lo que se cuenta en el vídeo: datos, ejemplos o frases que se dicen de verdad. Nada inventado.
+- Frases cortas, saltos de línea, español de España, cercano. Sin hashtags y sin textos entre paréntesis.
+- Sin llamada a la acción ni despedida: al final se añade siempre este cierre${cierre ? `:\n${cierre}` : '.'}
+
+Responde SOLO con un JSON: {"captions":["…"]} (${titulos.length}, en el mismo orden que los títulos).`;
+}
 export function leerCaptions(respuesta, n) {
   const t = String(respuesta || '');
   try {
@@ -679,7 +695,8 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
     return firma();
   }
   // t: el número de título (en el vídeo entero, cada versión lleva su propio gancho)
-  const captionClip = (c, t = 1) => [c.ganchos?.[t - 1] || c.gancho, c.cita ? `«${c.cita}»` : '', firma().cierre].map((x) => String(x || '').trim()).filter(Boolean).join('\n\n');
+  // Con caption escrito (a mano o por JARVIS) para esa versión: ese texto y tu cierre; si no, gancho + cita + cierre
+  const captionClip = (c, t = 1) => (String(c.textos?.[t - 1] || '').trim() ? [c.textos[t - 1], firma().cierre] : [c.ganchos?.[t - 1] || c.gancho, c.cita ? `«${c.cita}»` : '', firma().cierre]).map((x) => String(x || '').trim()).filter(Boolean).join('\n\n');
 
   // ---------- Proyectos ----------
   function crear({ nombre, modo } = {}) {
@@ -754,7 +771,8 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
           return nuevo && typeof nuevo.quitar === 'boolean' ? { ...a, quitar: nuevo.quitar } : a;
         }) : undefined;
         const inicio = 'inicio' in c && c.inicio === null ? null : o.inicio;
-        return { ...o, titulos, gancho: ganchos ? ganchos[0] : 'gancho' in c ? sinParentesis(c.gancho).slice(0, 300) : o.gancho, ...(ganchos ? { ganchos } : {}), ...(aperturas ? { aperturas } : {}), ...(o.tipo === 'entero' ? { inicio } : {}), cita: 'cita' in c ? String(c.cita || '').replace(/^[«"“]+|[»"”]+$/g, '').trim().slice(0, 400) || null : o.cita };
+        const textos = Array.isArray(c.textos) ? c.textos.slice(0, titulos.length).map((x) => sinParentesis(String(x || '')).slice(0, 2200)) : o.textos;
+        return { ...o, ...(textos ? { textos } : {}), titulos, gancho: ganchos ? ganchos[0] : 'gancho' in c ? sinParentesis(c.gancho).slice(0, 300) : o.gancho, ...(ganchos ? { ganchos } : {}), ...(aperturas ? { aperturas } : {}), ...(o.tipo === 'entero' ? { inicio } : {}), cita: 'cita' in c ? String(c.cita || '').replace(/^[«"“]+|[»"”]+$/g, '').trim().slice(0, 400) || null : o.cita };
       });
     }
     // El vídeo entero: añadir un título escrito a mano (aunque JARVIS no haya propuesto ninguno) y marcar cuáles se montan
@@ -782,7 +800,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
           db.prepare('UPDATE motor_versiones SET titulo = ?, nombre = ? WHERE id = ?').run(v.titulo - 1, nombreCorte(p, { ...v, titulo: v.titulo - 1 }), v.id);
         }
         const fuera = (l) => (Array.isArray(l) ? l.filter((_, i) => i !== k - 1) : l);
-        c = { ...c, titulos: fuera(c.titulos), ganchos: fuera(c.ganchos), aperturas: fuera(c.aperturas), elegidos: (c.elegidos || []).filter((x) => x !== k).map((x) => (x > k ? x - 1 : x)) };
+        c = { ...c, titulos: fuera(c.titulos), ganchos: fuera(c.ganchos), ...(c.textos ? { textos: fuera(c.textos) } : {}), aperturas: fuera(c.aperturas), elegidos: (c.elegidos || []).filter((x) => x !== k).map((x) => (x > k ? x - 1 : x)) };
         c.gancho = c.ganchos?.[0] || c.gancho;
       }
       if ('elegidos' in cambios) {
@@ -889,6 +907,41 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
       } catch (e) {
         guardar(p.id, { estado: 'listo', error: e.publico ? e.message : `JARVIS no ha podido sacar los clips: ${e.message}` });
       } finally { enMarcha.delete(`c${p.id}`); alCambiar(); }
+    })();
+    return proyecto(p.id);
+  }
+
+  // El caption de cada versión escrito por JARVIS a partir de su título y de lo que se dice en el vídeo (tu cierre se
+  // pone después, igual en todos). t: los números de título (1, 2…); sin ellos, todos.
+  function escribirCaptions(id, { titulos } = {}) {
+    const p = leer(id);
+    const c = p.clips[0];
+    if (!p.entero || !c?.titulos?.length) throw new MotorError('Primero escribe o propón los títulos');
+    if (!p.palabras.length) throw new MotorError('Primero transcribe el vídeo');
+    if (!redactar) throw new MotorError('JARVIS (Claude Code) no está disponible para escribir los captions');
+    if (enMarcha.has(`e${p.id}`)) throw new MotorError('JARVIS ya está escribiendo los captions');
+    const ks = [...new Set((Array.isArray(titulos) && titulos.length ? titulos : c.titulos.map((_, i) => i + 1)).map(Number))].filter((k) => k >= 1 && k <= c.titulos.length);
+    if (!ks.length) throw new MotorError('Ese título ya no existe');
+    enMarcha.add(`e${p.id}`);
+    guardar(p.id, { error: null });
+    alCambiar();
+    (async () => {
+      try {
+        const lista = ks.map((k) => c.titulos[k - 1]);
+        const r = await redactar({ prompt: promptCaptionTitulos({ titulos: lista, transcripcion: p.palabras.map((w) => w[2]).join(' '), cierre: firma().cierre, quien: firma().quien }), limiteMs: 6 * 60_000 });
+        const textos = leerCaptions(r, ks.length);
+        if (!textos) throw new MotorError('JARVIS no ha devuelto los captions: vuelve a intentarlo');
+        const ahora = leer(p.id).clips[0];
+        if (!ahora) return;
+        const nuevos = ahora.titulos.map((t, i) => {
+          const j = ks.indexOf(i + 1);
+          return j >= 0 && c.titulos[i] === t ? textos[j] : (ahora.textos?.[i] || '');
+        });
+        guardar(p.id, { clips: [{ ...ahora, textos: nuevos }, ...leer(p.id).clips.slice(1)] });
+        log(`Motor: «${p.nombre}», ${ks.length} captions escritos`);
+      } catch (e) {
+        guardar(p.id, { error: e.publico ? e.message : `JARVIS no ha podido escribir los captions: ${e.message}` });
+      } finally { enMarcha.delete(`e${p.id}`); alCambiar(); }
     })();
     return proyecto(p.id);
   }
@@ -1229,6 +1282,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
       nuevas: todas.filter((c) => !hechas.has(c.clave)).length,
       versiones,
       trabajando: ['v', 't', 'c'].some((k) => enMarcha.has(`${k}${p.id}`)),
+      escribiendo: enMarcha.has(`e${p.id}`),
     };
   }
   function estado() {
@@ -1237,7 +1291,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, env = p
   }
 
   // Para La Oficina: lo que está en marcha (t = transcribiendo, c = sacando clips, v = montando)
-  const actividad = () => [...enMarcha].map((k) => ({ que: { t: 'transcribiendo', c: 'sacando clips', v: 'montando vídeos' }[k[0]], proyecto: (() => { try { return leer(k.slice(1)).nombre; } catch { return null; } })() }));
+  const actividad = () => [...enMarcha].map((k) => ({ que: { t: 'transcribiendo', c: 'sacando clips', v: 'montando vídeos', e: 'escribiendo captions' }[k[0]], proyecto: (() => { try { return leer(k.slice(1)).nombre; } catch { return null; } })() }));
 
-  return { actividad, estado, crear, actualizar, borrar, transcribir, sacarClips, crearVersiones, aprobar, aprobarTodas, descartar, cola, ponerCola, programar, resumenCola, proyecto, firma, ponerFirma };
+  return { actividad, estado, crear, actualizar, borrar, transcribir, sacarClips, escribirCaptions, crearVersiones, aprobar, aprobarTodas, descartar, cola, ponerCola, programar, resumenCola, proyecto, firma, ponerFirma };
 }

@@ -2777,3 +2777,12 @@ a.ini-kpi:hover { transform: translateY(-2px); box-shadow: 0 18px 40px var(--som
   .me-editor { grid-template-columns: minmax(0, 1fr); }
   .me-titulos, .me-captions { grid-template-columns: minmax(0, 1fr); }
 }
+.motor-video { position: relative; }
+.motor-grande-btn { position: absolute; top: 8px; right: 8px; display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 999px; border: 0; background: rgba(0,0,0,.6); color: #fff; font: 600 11.5px/1 inherit; cursor: pointer; }
+.motor-grande-btn:hover { background: rgba(0,0,0,.8); }
+.motor-grande { position: fixed; inset: 0; z-index: 1000; background: rgba(8,6,16,.82); display: grid; place-items: center; padding: 16px; }
+.motor-grande-caja { display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 32px); width: min(520px, 100%); overflow: auto; }
+.motor-grande-caja video { width: 100%; max-height: calc(100vh - 120px); aspect-ratio: 9 / 16; object-fit: contain; background: #000; border-radius: 14px; }
+.motor-grande-pie { display: flex; align-items: center; gap: 8px; color: #fff; }
+.motor-grande-pie b { margin-right: auto; }
+.motor-grande-caja .motor-caption { background: var(--panel); color: var(--text); }

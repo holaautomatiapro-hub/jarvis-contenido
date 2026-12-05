@@ -296,12 +296,15 @@ de cada versión. La página tiene cuatro partes:
    altura (arrástralos arriba o abajo o usa «Arriba», «Centro», «Abajo», «Muy abajo») y el **movimiento**: fijos, con
    rebote al entrar, karaoke (la palabra que dices se ilumina en tu color) o palabra a palabra. «Ver 10 segundos»
    reproduce el principio de tu vídeo con los subtítulos y el título encima.
-4. **El caption** de cada versión: su gancho (la primera frase, editable), una cita literal del vídeo entre « » (nunca
-   inventada) y tu cierre, que escribes una vez.
+4. **El caption** de cada versión: lo escribes tú o pulsas **«Escribir con IA»** (en uno) o **«Escribir todos con IA»**, y
+   JARVIS lo escribe a partir de su título y de lo que dices en el vídeo (una primera línea que engancha con ese título y
+   2-4 frases con lo que cuentas, nada inventado, sin hashtags). Al final va siempre tu cierre, que escribes una vez.
+   Si no escribes nada, el caption es el gancho de la versión, una cita literal del vídeo entre « » y tu cierre.
 
 Las vistas previas son las mismas páginas con las que el servidor dibuja los textos del vídeo (con el navegador; ffmpeg
 los pone encima), así que el vídeo sale como lo ves. El estilo se guarda en cada grabación y las nuevas empiezan con el
-último que usaste. Archivos `V01-T1.mp4`, `V01-T2.mp4`… (1080×1920, 30 fps, H.264 alta calidad, AAC).
+último que usaste. Archivos `V01-T1.mp4`, `V01-T2.mp4`… (1080×1920, 30 fps, H.264 alta calidad, AAC). Cada vídeo montado se puede ver
+**en grande** (botón «En grande»), con su caption y el botón de aprobar.
 
 **Revisión** de cada archivo: que se abre, que es 1080×1920, que dura lo que debe y que el título cabe donde lo pusiste.
 Además JARVIS mira 3 fotogramas y avisa si el título tapa los ojos o la boca («Tapa la cara»): muévelo y vuelve a

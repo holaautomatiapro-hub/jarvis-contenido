@@ -146,9 +146,6 @@ function Firma({ firma, hacer }) {
   const cambiado = f.quien !== firma.quien || f.cierre !== firma.cierre;
   return (
     <div className="motor-firma">
-      <label className="lab-campo"><span className="label">Quién habla</span>
-        <input className="campo" value={f.quien} maxLength={60} placeholder="Tu nombre" onChange={(e) => setF({ ...f, quien: e.target.value })} />
-      </label>
       <label className="lab-campo lab-ancho"><span className="label">Cierre del caption (igual en todos)</span>
         <textarea className="campo" rows={3} value={f.cierre} maxLength={1200} placeholder={'Soy … y creamos … para …\nComenta PALABRA y te cuento cómo funciona 👇'} onChange={(e) => setF({ ...f, cierre: e.target.value })} />
       </label>
@@ -343,10 +340,17 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
 function Version({ v, hacer }) {
   const r = v.revision;
   const cara = r?.cara ? CARA[r.cara] : null;
+  const [grande, setGrande] = useState(false);
   return (
     <div className={`motor-version ${v.estado}`}>
+      {grande && <Grande v={v} cerrar={() => setGrande(false)} hacer={hacer} />}
       <div className="motor-video">
-        {v.pieza?.archivo ? <video src={v.pieza.archivo.url} poster={urlMiniatura(v.pieza.archivo) || undefined} preload="none" controls playsInline /> : <div className="motor-sin">{v.estado === 'error' ? <Icon name="x" size={20} /> : <span className="motor-spin" />}</div>}
+        {v.pieza?.archivo ? (
+          <>
+            <video src={v.pieza.archivo.url} poster={urlMiniatura(v.pieza.archivo) || undefined} preload="none" controls playsInline />
+            <button type="button" className="motor-grande-btn" title="Verlo en grande" onClick={() => setGrande(true)}><Icon name="eye" size={14} />En grande</button>
+          </>
+        ) : <div className="motor-sin">{v.estado === 'error' ? <Icon name="x" size={20} /> : <span className="motor-spin" />}</div>}
       </div>
       <b>{v.etiqueta}</b>
       <small className={`motor-estado ${v.estado}`}>
@@ -359,6 +363,28 @@ function Version({ v, hacer }) {
         {v.estado === 'lista' && <button className="btn" onClick={() => hacer(() => api(`/api/motor/versiones/${v.id}/aprobar`, { method: 'POST' }))}>Aprobar</button>}
         {v.estado !== 'montando' && !(v.estado === 'aprobada' && v.pieza?.fecha) && <button className="btn btn-sec" onClick={() => hacer(() => api(`/api/motor/versiones/${v.id}`, { method: 'DELETE' }))}>Descartar</button>}
         {v.pieza?.archivo && <a className="icon-btn" href={v.pieza.archivo.url} download={v.pieza.archivo.nombre} title={`Descargar ${v.pieza.archivo.nombre}`}><Icon name="publish" size={14} style={{ transform: 'rotate(180deg)' }} /></a>}
+      </div>
+    </div>
+  );
+}
+
+// El vídeo montado a pantalla casi completa (Esc o clic fuera para cerrar)
+function Grande({ v, cerrar, hacer }) {
+  useEffect(() => {
+    const tecla = (e) => { if (e.key === 'Escape') cerrar(); };
+    window.addEventListener('keydown', tecla);
+    return () => window.removeEventListener('keydown', tecla);
+  }, []);
+  return (
+    <div className="motor-grande" onClick={cerrar} role="dialog" aria-label={`Vídeo ${v.etiqueta}`}>
+      <div className="motor-grande-caja" onClick={(e) => e.stopPropagation()}>
+        <video src={v.pieza.archivo.url} poster={urlMiniatura(v.pieza.archivo) || undefined} controls autoPlay playsInline />
+        <div className="motor-grande-pie">
+          <b>{v.etiqueta}</b>
+          {v.estado === 'lista' && <button className="btn" onClick={async () => { if (await hacer(() => api(`/api/motor/versiones/${v.id}/aprobar`, { method: 'POST' }))) cerrar(); }}>Aprobar</button>}
+          <button className="btn btn-sec" onClick={cerrar}><Icon name="x" size={14} />Cerrar</button>
+        </div>
+        {v.caption && <pre className="motor-caption">{v.caption}</pre>}
       </div>
     </div>
   );
