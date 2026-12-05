@@ -77,7 +77,7 @@ export default function Rotacion() {
                   <b className="rot-hora">{x.hora}</b>
                   <Mini a={x.pieza?.archivo || x.fondo?.archivo} />
                   <div className="rot-txt">
-                    <Chip tipo={x.tipo} tipos={d.tipos} />
+                    <span className="rot-chips"><Chip tipo={x.tipo} tipos={d.tipos} />{x.fondo?.nivel === 'top' && <span className="rot-nivel top" title={`Va ×${String(x.fondo.ratio).replace('.', ',')} frente a la media`}>★ de las que mejor van</span>}</span>
                     <small>{x.error || x.pieza?.ig_error || (x.pieza?.caption || '').split('\n')[0] || x.fondo?.descripcion || ''}</small>
                   </div>
                   <span className="rot-est">
@@ -103,6 +103,7 @@ export default function Rotacion() {
             </div>
             <small className="t-dim">Todo lo publicado un día se vuelve a publicar al siguiente, en otro orden y con otro caption.{d.fondo.pendientes ? ` ${d.fondo.pendientes} esperan hueco para mañana.` : ''}</small>
           </div>
+          <Aprendizaje ap={d.aprendizaje} ver={setVerFondo} />
           <Ajustes a={d.ajustes} tipos={d.tipos} hacer={hacer} />
           <Audios lista={d.audios} hacer={hacer} />
           {d.registro.length > 0 && (
@@ -116,6 +117,31 @@ export default function Rotacion() {
 
       {verFondo && <Fondo tipo={verFondo} tipos={d.tipos} onClose={() => { setVerFondo(null); recargar(); }} />}
       {anadiendo && <AnadirBiblioteca tipos={d.tipos} onClose={() => setAnadiendo(false)} onHecho={(r) => { setAnadiendo(false); setAviso({ tipo: 'ok', texto: `${r.anadidas} piezas añadidas a la rotación.` }); recargar(); }} />}
+    </div>
+  );
+}
+
+const x100 = (r) => (r == null ? '' : `×${String(r).replace('.', ',')}`);
+const franjaTxt = (f) => `${String(f.desde).padStart(2, '0')}–${String(f.hasta).padStart(2, '0')} h`;
+
+function Aprendizaje({ ap, ver }) {
+  if (!ap) return null;
+  return (
+    <div className="panel panel-pad">
+      <div className="panel-head"><span className="label">Lo que va aprendiendo</span>{!ap.activa && <small className="t-dim">Apagado (en Ajustes)</small>}</div>
+      {!ap.activa ? <small className="t-dim">Se republica todo cada día, sin mirar las reproducciones.</small>
+        : !ap.activo ? <small className="t-dim">Aún mirando: empieza a decidir cuando tenga {ap.reglas.minMedidas} publicaciones de la rotación medidas (le faltan {ap.faltan}). Mide cada una 24 h después de salir, con las reproducciones que trae Instagram.</small>
+        : (
+          <>
+            <div className="rot-tipos">
+              <button className="rot-tipo" style={{ '--c': 'var(--green)' }} onClick={() => ver('nivel:top')}><b>{ap.top}</b><span>Van muy bien</span><small>salen siempre y delante</small></button>
+              <button className="rot-tipo" style={{ '--c': 'var(--red)' }} onClick={() => ver('nivel:floja')}><b>{ap.flojas}</b><span>Flojas</span><small>{ap.descansando ? `${ap.descansando} descansando ahora` : `descansan ${ap.reglas.descanso} días tras salir`}</small></button>
+              <button className="rot-tipo" style={{ '--c': 'var(--muted)' }} onClick={() => ver('nivel:sin-datos')}><b>{ap.sinDatos}</b><span>Sin medir</span><small>cuentan como normales</small></button>
+              <div className="rot-tipo" style={{ '--c': 'var(--accent-2)' }}><b>{ap.mejoresHoras[0] ? franjaTxt(ap.mejoresHoras[0]) : '—'}</b><span>La mejor hora</span><small>{ap.mejoresHoras[0] ? `${x100(ap.mejoresHoras[0].valor)} frente a la media${ap.mejoresHoras[1] ? ` · luego ${franjaTxt(ap.mejoresHoras[1])}` : ''}` : 'aún sin datos por horas'}</small></div>
+            </div>
+            <small className="t-dim">Mediana del fondo: {Number(ap.base).toLocaleString('es-ES')} reproducciones por publicación ({ap.medidas} medidas). «Van muy bien» = {x100(ap.reglas.top)} o más; «flojas» = {x100(ap.reglas.floja)} o menos (medidas al menos {ap.reglas.minFloja} veces). Si no hay con qué llenar el día, las flojas salen igual.</small>
+          </>
+        )}
     </div>
   );
 }
@@ -134,6 +160,7 @@ function Ajustes({ a, tipos, hacer }) {
         <label className="lab-campo"><span className="label">Cada noche a las</span><input className="campo" type="time" value={f.ingesta} onChange={(e) => setF({ ...f, ingesta: e.target.value })} /></label>
         <label className="lab-campo lab-ancho"><span className="label">Objetivo del mes (0 = {f.porDia} al día × los días del mes)</span><input className="campo" type="number" min={0} max={5000} value={f.objetivoMes || 0} onChange={(e) => setF({ ...f, objetivoMes: Number(e.target.value) })} /></label>
       </div>
+      <label className="lab-check rot-aprender"><input type="checkbox" checked={f.aprender !== false} onChange={(e) => setF({ ...f, aprender: e.target.checked })} /><span><b>Aprender de los resultados</b><small className="t-dim">Repite delante lo que más se ve, deja descansar lo flojo y pone lo mejor a las mejores horas. Apagado, se republica todo cada día.</small></span></label>
       <div className="label motor-sub">Audio del banco</div>
       <div className="rot-audios-tipo">
         {tipos.map((t) => <label key={t.id} className="lab-check"><input type="checkbox" checked={Boolean(f.conAudio[t.id])} onChange={(e) => setF({ ...f, conAudio: { ...f.conAudio, [t.id]: e.target.checked } })} />{t.nombre}</label>)}
@@ -180,11 +207,14 @@ function Audios({ lista, hacer }) {
   );
 }
 
-function Fondo({ tipo, tipos, onClose }) {
-  const [lista, recargar] = useRecurso(`/api/rotacion/fondo?tipo=${tipo}`, null);
+const NIVELES = { top: 'Van muy bien', floja: 'Flojas', 'sin-datos': 'Sin medir', descansando: 'Descansando' };
+function Fondo({ tipo: cual, tipos, onClose }) {
+  const nivel = String(cual).startsWith('nivel:') ? cual.slice(6) : null;
+  const tipo = nivel ? null : cual;
+  const [lista, recargar] = useRecurso(nivel ? `/api/rotacion/fondo?nivel=${nivel}` : `/api/rotacion/fondo?tipo=${tipo}`, null);
   const [error, setError] = useState(null);
   const hacer = async (fn) => { setError(null); try { await fn(); recargar(); } catch (e) { setError(e.message); } };
-  const nombre = tipo === 'sin' ? 'Sin tipo' : tipos.find((t) => t.id === tipo)?.nombre;
+  const nombre = nivel ? NIVELES[nivel] : tipo === 'sin' ? 'Sin tipo' : tipos.find((t) => t.id === tipo)?.nombre;
   const items = lista?.fondo || [];
   return (
     <Modal titulo={`El fondo · ${nombre} (${items.length})`} onClose={onClose} ancho={980}>
@@ -198,6 +228,7 @@ function Fondo({ tipo, tipos, onClose }) {
               <small title={x.descripcion || ''}>{x.descripcion || x.archivo?.nombre}</small>
               {x.error && <small className="motor-err">{x.error}</small>}
               <small className="t-dim">{x.veces ? `Publicada ${x.veces} ${x.veces === 1 ? 'vez' : 'veces'} · última ${x.ultima}` : 'Aún no ha salido'}{x.pendiente ? ' · espera hueco' : ''}</small>
+              {x.medida > 0 && <small className={`rot-nivel ${x.nivel || ''}`}>{x.nivel === 'top' ? '★ ' : ''}{Number(x.media).toLocaleString('es-ES')} de media ({x.medida} {x.medida === 1 ? 'vez' : 'veces'}){x.ratio != null ? ` · ${x100(x.ratio)}` : ''}{x.descansaHasta ? ` · descansa hasta el ${new Date(`${x.descansaHasta}T12:00:00`).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}` : ''}</small>}
               <select className="campo" value={x.tipo || ''} onChange={(e) => hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'PATCH', body: { tipo: e.target.value || null } }))}>
                 <option value="">Sin tipo</option>
                 {tipos.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}

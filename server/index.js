@@ -382,7 +382,7 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
       res.sendFile(f, { headers: { 'Cache-Control': 'private, max-age=3600' } });
     });
     app.delete('/api/rotacion/audios/:nombre', h((req) => rotacion.borrarAudio(req.params.nombre), true));
-    app.get('/api/rotacion/fondo', h((req) => ({ fondo: rotacion.fondo({ tipo: req.query.tipo ? String(req.query.tipo) : null }) })));
+    app.get('/api/rotacion/fondo', h((req) => ({ fondo: rotacion.fondo({ tipo: req.query.tipo ? String(req.query.tipo) : null, nivel: req.query.nivel ? String(req.query.nivel) : null }) })));
     app.get('/api/rotacion/candidatas', h(() => ({ piezas: rotacion.candidatas() })));
     app.post('/api/rotacion/fondo', h((req) => rotacion.anadirDeBiblioteca(req.body || {}), true));
     app.post('/api/rotacion/fondo/clasificar', h((req) => rotacion.clasificarEnFondo(Array.isArray(req.body?.ids) ? req.body.ids : []), true));

@@ -354,6 +354,17 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
   último que ha hecho. Con «En pausa» no prepara días nuevos (lo ya programado sigue saliendo).
 - Si antes lo hacía otro asistente (p. ej. Grok), quítale esa tarea antes de ponerla en marcha para no publicar dos
   veces.
+- **Aprender de los resultados** (Ajustes, encendido por defecto): mide cada publicación de la rotación 24 h después de
+  salir, con las reproducciones que trae Instagram. Cada pieza del fondo tiene su media (de sus últimas 5 salidas) frente
+  a la mediana del fondo:
+  - las que van ×1,3 o más («van muy bien») salen siempre y van delante, aunque no salieran el día anterior;
+  - las que van ×0,6 o menos, medidas al menos 2 veces («flojas»), descansan 3 días entre salida y salida (si no hay
+    con qué llenar el día, salen igual);
+  - las mejores piezas van a las franjas horarias que mejor funcionan en tu cuenta (últimos 30 días), sin dejar de
+    alternar los tipos.
+  Hasta que no hay 10 publicaciones medidas no cambia nada. El cuadro «Lo que va aprendiendo» enseña cuántas van muy
+  bien, cuántas son flojas (y cuántas descansan), las que aún no se han medido y la mejor hora; al pulsar se ven cuáles
+  son. Apagado, se republica todo cada día como antes.
 
 ### El panel de control (arriba del todo en Rotación)
 
