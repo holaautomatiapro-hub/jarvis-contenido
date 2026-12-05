@@ -2737,6 +2737,7 @@ a.ini-kpi:hover { transform: translateY(-2px); box-shadow: 0 18px 40px var(--som
 .me-lienzo.encuadre-ajustar .me-video { object-fit: contain; }
 .me-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .me-escala { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; transform-origin: 0 0; pointer-events: none; }
+.me-capa { color-scheme: light; }
 .me-capa, .me-mover { position: absolute; inset: 0; width: 1080px; height: 1920px; border: 0; background: transparent; pointer-events: none; }
 .me-agarre { position: absolute; inset: 0; pointer-events: auto; cursor: grab; }
 .me-agarre:active { cursor: grabbing; }
