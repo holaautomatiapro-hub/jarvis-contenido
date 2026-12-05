@@ -2567,6 +2567,14 @@ button.est-boton:hover { background: color-mix(in srgb, var(--cat) 30%, transpar
 .rot-tipo b { font-size: 22px; line-height: 1.1; color: var(--c); }
 .rot-tipo span { font-size: 12.5px; font-weight: 600; }
 .rot-tipo small { font-size: 11px; color: var(--muted); }
+.rot-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.rot-nivel { align-self: flex-start; font-size: 10.5px; font-weight: 600; color: var(--muted); }
+.rot-chips .rot-nivel.top, .rot-ficha .rot-nivel.top { color: var(--verde-texto); }
+.rot-ficha .rot-nivel.floja { color: var(--rojo-texto); }
+.rot-aprender { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 4px; }
+.rot-aprender span { display: flex; flex-direction: column; gap: 2px; }
+.rot-aprender small { font-size: 11.5px; line-height: 1.35; }
+div.rot-tipo { cursor: default; }
 .rot-ajustes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .rot-audios-tipo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 10px; margin-bottom: 10px; }
 .rot-lado textarea { width: 100%; resize: vertical; }

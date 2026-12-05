@@ -34,13 +34,18 @@ export const TIPOS = [
   { id: 'cta', nombre: 'CTA', audio: true },
 ];
 const TIPO = Object.fromEntries(TIPOS.map((t) => [t.id, t]));
-export const AJUSTES = { activa: false, porDia: 30, desde: '07:00', hasta: '22:00', ingesta: '23:00', cierre: '', conAudio: Object.fromEntries(TIPOS.map((t) => [t.id, t.audio])), segundosFoto: 7, objetivoMes: 0 };
+export const AJUSTES = { activa: false, porDia: 30, desde: '07:00', hasta: '22:00', ingesta: '23:00', cierre: '', conAudio: Object.fromEntries(TIPOS.map((t) => [t.id, t.audio])), segundosFoto: 7, objetivoMes: 0, aprender: true };
 const AUDIO = /\.(mp3|m4a|aac|wav|ogg)$/i;
 const VIDEO = /^video\//;
 const IMAGEN = /^image\//;
 
 // ---------- Funciones puras (se prueban solas) ----------
 
+const DIA_MS = 86_400_000;
+const diaLocal = (iso) => new Date(iso).toLocaleDateString('sv-SE');
+const sumarDia = (f, n) => { const d = new Date(`${f}T12:00:00`); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
+// Franjas horarias para medir qué horas funcionan mejor
+export const FRANJAS = [[6, 9], [9, 12], [12, 15], [15, 18], [18, 21], [21, 24]];
 const aMin = (h) => { const [a, b] = String(h).split(':').map(Number); return a * 60 + b; };
 const aHora = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 // Las horas del día: n huecos repartidos de «desde» a «hasta» (los dos incluidos)
@@ -79,24 +84,118 @@ export function alternar(items, semilla) {
   return out;
 }
 
+// ---------- Aprender de los resultados ----------
+// Con las reproducciones de lo que ya ha salido (solo lo que lleva 24 h o más, que ya ha cogido sus vistas):
+//  - cada pieza del fondo tiene su media (de sus últimas 5 salidas) frente a la mediana del fondo (ratio);
+//  - las que van muy por encima (×1,3 o más) salen siempre y van delante; las que van muy por debajo (×0,6 o menos,
+//    medidas al menos 2 veces) descansan 3 días entre salida y salida (salen igual si no hay con qué llenar el día);
+//  - las mejores piezas van a las horas que mejor funcionan en tu cuenta.
+// Hasta que no hay al menos 10 salidas medidas, no cambia nada.
+export const APRENDER = { minMedidas: 10, top: 1.3, floja: 0.6, minFloja: 2, descanso: 3, ultimas: 5, minFranja: 3 };
+const mediana = (l) => { if (!l.length) return null; const o = [...l].sort((a, b) => a - b); const m = Math.floor(o.length / 2); return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2; };
+
+// medidas: [{ fondo_id, views, fecha (ISO de la publicación) }]
+export function rendimiento({ medidas = [], ahora = new Date() }) {
+  const maduras = medidas.filter((x) => x.views != null && x.fecha && ahora - new Date(x.fecha) >= 86_400_000)
+    .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+  const grupos = new Map();
+  for (const x of maduras) {
+    const g = grupos.get(x.fondo_id) || [];
+    if (g.length < APRENDER.ultimas) g.push(Number(x.views));
+    grupos.set(x.fondo_id, g);
+  }
+  const medias = new Map([...grupos].map(([id, g]) => [id, { media: Math.round(g.reduce((a, v) => a + v, 0) / g.length), n: g.length }]));
+  const base = mediana([...medias.values()].map((m) => m.media));
+  const activo = maduras.length >= APRENDER.minMedidas && base > 0;
+  const porFondo = new Map();
+  for (const [id, m] of medias) {
+    const ratio = base > 0 ? Math.round((m.media / base) * 100) / 100 : null;
+    const nivel = !activo || ratio == null ? 'normal' : ratio >= APRENDER.top ? 'top' : ratio <= APRENDER.floja && m.n >= APRENDER.minFloja ? 'floja' : 'normal';
+    porFondo.set(id, { ...m, ratio, nivel });
+  }
+  return { activo, base: base == null ? null : Math.round(base), medidas: maduras.length, porFondo };
+}
+
+// Cuánto rinde cada franja horaria frente a la media de la cuenta (últimos 30 días, ya maduras). null = sin datos.
+export function valorFranjas({ media = [], ahora = new Date() }) {
+  const desde = ahora - 30 * 86_400_000;
+  const l = media.filter((x) => x.views != null && x.fecha && new Date(x.fecha) >= desde && ahora - new Date(x.fecha) >= 86_400_000);
+  if (l.length < APRENDER.minMedidas) return FRANJAS.map(() => null);
+  const total = l.reduce((a, x) => a + x.views, 0) / l.length;
+  return FRANJAS.map(([a, b]) => {
+    const v = l.filter((x) => { const h = new Date(x.fecha).getHours(); return h >= a && h < b; }).map((x) => x.views);
+    return v.length >= APRENDER.minFranja && total > 0 ? Math.round((v.reduce((s, x) => s + x, 0) / v.length / total) * 100) / 100 : null;
+  });
+}
+const franjaDe = (hora) => FRANJAS.findIndex(([a, b]) => { const h = Number(String(hora).slice(0, 2)); return h >= a && h < b; });
+
 // Qué sale el día D: lo nuevo, lo pendiente de días anteriores y TODO lo publicado el día anterior; si no llega, lo
 // que lleva más tiempo sin salir. Lo que no cabe queda pendiente para el siguiente.
-// fondo: [{ id, tipo, veces, ultima, pendiente, activa }]; ayer: ids publicados (o programados) el día anterior
-export function elegir({ fondo, ayer = [], n }) {
+// fondo: [{ id, tipo, veces, ultima, pendiente, activa, nivel?, ratio? }]; ayer: ids publicados (o programados) el día anterior
+// Con aprender: lo que va muy bien sale siempre y delante, y lo que va muy flojo descansa (ver APRENDER).
+export function elegir({ fondo, ayer = [], n, aprender = false, fecha = null }) {
   const usable = fondo.filter((f) => f.activa && TIPO[f.tipo]);
-  const porId = new Map(usable.map((f) => [f.id, f]));
-  const nuevos = usable.filter((f) => !f.veces && !ayer.includes(f.id));
-  const pendientes = usable.filter((f) => f.veces && f.pendiente && !ayer.includes(f.id)).sort((a, b) => String(a.ultima).localeCompare(String(b.ultima)));
-  const deAyer = ayer.map((id) => porId.get(id)).filter(Boolean);
-  const orden = [...nuevos, ...pendientes, ...deAyer];
+  const limite = aprender && fecha ? sumarDia(fecha, -(APRENDER.descanso + 1)) : null;
+  const descansa = (f) => Boolean(limite && f.nivel === 'floja' && f.ultima && f.ultima > limite);
+  const enMarcha = usable.filter((f) => !descansa(f));
+  const porId = new Map(enMarcha.map((f) => [f.id, f]));
+  const mejorPrimero = (a, b) => (aprender ? (b.ratio ?? 1) - (a.ratio ?? 1) : 0);
+  const nuevos = enMarcha.filter((f) => !f.veces && !ayer.includes(f.id));
+  const pendientes = enMarcha.filter((f) => f.veces && f.pendiente && !ayer.includes(f.id)).sort((a, b) => String(a.ultima).localeCompare(String(b.ultima)));
+  const deAyer = ayer.map((id) => porId.get(id)).filter(Boolean).sort(mejorPrimero);
+  // Lo que va muy bien no espera: delante de todo (tras lo nuevo), aunque no saliera ayer
+  const top = aprender ? enMarcha.filter((f) => f.nivel === 'top' && f.veces && !ayer.includes(f.id) && !f.pendiente).sort(mejorPrimero) : [];
+  const orden = [...nuevos, ...top, ...pendientes, ...deAyer];
   const elegidos = orden.slice(0, n);
-  const sobran = orden.slice(n);
+  const sobran = orden.slice(n).filter((f) => !top.includes(f));
   if (elegidos.length < n) {
     const ya = new Set(elegidos.map((f) => f.id));
-    const resto = usable.filter((f) => !ya.has(f.id)).sort((a, b) => String(a.ultima || '').localeCompare(String(b.ultima || '')) || a.veces - b.veces || a.id - b.id);
+    const antiguo = (a, b) => String(a.ultima || '').localeCompare(String(b.ultima || '')) || a.veces - b.veces || a.id - b.id;
+    const resto = enMarcha.filter((f) => !ya.has(f.id)).sort((a, b) => mejorPrimero(a, b) || antiguo(a, b));
     elegidos.push(...resto.slice(0, n - elegidos.length));
+    // Si aun así falta, salen también las que descansaban (el día se llena igual)
+    if (elegidos.length < n) elegidos.push(...usable.filter(descansa).sort(antiguo).slice(0, n - elegidos.length));
   }
-  return { elegidos, pendientes: sobran.map((f) => f.id) };
+  return { elegidos, pendientes: sobran.map((f) => f.id), descansan: usable.filter((f) => descansa(f) && !elegidos.includes(f)).map((f) => f.id) };
+}
+
+// A qué hora sale cada una: sin datos, en el orden que alterna los tipos; aprendiendo, las mejores piezas en las
+// mejores franjas (y dentro de cada franja se vuelven a alternar los tipos)
+export function colocar({ items, horas, semilla, valores = null }) {
+  const orden = alternar(items, semilla);
+  const usar = orden.length < horas.length ? orden.map((_, i) => horas[orden.length === 1 ? 0 : Math.round((i * (horas.length - 1)) / (orden.length - 1))]) : horas.slice(0, orden.length);
+  if (!valores || !valores.some((v) => v != null)) return orden.map((item, i) => ({ item, hora: usar[i] }));
+  const valorHora = (h) => valores[franjaDe(h)] ?? 1;
+  const horasBuenas = usar.map((h, i) => ({ h, i })).sort((a, b) => valorHora(b.h) - valorHora(a.h) || a.i - b.i).map((x) => x.h);
+  const piezas = orden.map((item, i) => ({ item, i })).sort((a, b) => (b.item.ratio ?? 1) - (a.item.ratio ?? 1) || a.i - b.i).map((x) => x.item);
+  const asignadas = piezas.map((item, k) => ({ item, hora: horasBuenas[k] }));
+  // Dentro de cada franja (todas sus horas rinden igual) se alternan los tipos
+  const pares = [];
+  for (const fr of [...new Set(asignadas.map((x) => franjaDe(x.hora)))]) {
+    const grupo = asignadas.filter((x) => franjaDe(x.hora) === fr);
+    const hs = grupo.map((x) => x.hora).sort();
+    alternar(grupo.map((x) => x.item), `${semilla}-${fr}`).forEach((item, k) => pares.push({ item, hora: hs[k] }));
+  }
+  pares.sort((a, b) => a.hora.localeCompare(b.hora));
+  // Si aún quedan dos del mismo tipo seguidas, se cambia una por otra de su franja o, si no, por una que rinda parecido
+  const choques = (i) => [i - 1, i + 1].filter((k) => pares[k] && pares[k].item.tipo === pares[i].item.tipo).length;
+  const parecido = (a, b) => Math.abs((a.ratio ?? 1) - (b.ratio ?? 1)) <= 0.25;
+  const cambiar = (i, vecino) => {
+    const mismaFranja = (k) => franjaDe(pares[k].hora) === franjaDe(pares[i].hora);
+    const cands = pares.map((_, k) => k).filter((k) => k !== i && k !== vecino && pares[k].item.tipo !== pares[i].item.tipo && (mismaFranja(k) || parecido(pares[k].item, pares[i].item)))
+      .sort((x, y) => mismaFranja(y) - mismaFranja(x) || Math.abs(x - i) - Math.abs(y - i));
+    for (const k of cands) {
+      const antes = choques(i) + choques(k);
+      [pares[i].item, pares[k].item] = [pares[k].item, pares[i].item];
+      if (choques(i) + choques(k) < antes) return true;
+      [pares[i].item, pares[k].item] = [pares[k].item, pares[i].item];
+    }
+    return false;
+  };
+  for (let i = 1; i < pares.length; i++) {
+    if (pares[i].item.tipo === pares[i - 1].item.tipo) cambiar(i, i - 1) || cambiar(i - 1, i);
+  }
+  return pares;
 }
 
 export function promptTipo({ fotos, transcripcion = '' }) {
@@ -169,12 +268,8 @@ export function argsVideoAudio({ video, audio, duracion, salida }) {
 // Cuenta con lo que JARVIS ve en Instagram (ig_media, que se sincroniza cada pocas horas) y con lo que ha publicado él
 // mismo (por si la sincronización aún no ha pasado). Las medias de reproducciones dejan fuera lo publicado hace menos de
 // 24 h, que todavía está subiendo y bajaría la media sin motivo.
-const DIA_MS = 86_400_000;
-const diaLocal = (iso) => new Date(iso).toLocaleDateString('sv-SE');
-const sumarDia = (f, n) => { const d = new Date(`${f}T12:00:00`); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
 const mediaDe = (l) => (l.length ? Math.round(l.reduce((a, x) => a + x, 0) / l.length) : null);
 const variacion = (a, b) => (a == null || !b ? null : Math.round((a / b - 1) * 100));
-export const FRANJAS = [[6, 9], [9, 12], [12, 15], [15, 18], [18, 21], [21, 24]];
 
 export function resumenPanel({ media = [], piezas = [], historias = [], serie = [], porDia = 30, objetivoMes = 0, ahora = new Date() }) {
   const hoy = ahora.toLocaleDateString('sv-SE');
@@ -335,6 +430,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       if (!(s >= 3 && s <= 30)) throw new RotacionError('Una foto dura entre 3 y 30 segundos');
       n.segundosFoto = s;
     }
+    if ('aprender' in c) n.aprender = Boolean(c.aprender);
     if ('objetivoMes' in c) {
       const o = Math.round(Number(c.objetivoMes) || 0);
       if (!(o >= 0 && o <= 5000)) throw new RotacionError('El objetivo del mes va de 0 (automático) a 5000');
@@ -380,6 +476,15 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
 
   // ---------- El fondo ----------
   const conTipo = () => rows(db.prepare('SELECT * FROM rotacion_fondo')).map(fila);
+
+  // ---------- Lo aprendido: reproducciones de cada pieza del fondo y de cada franja horaria ----------
+  function aprendizaje() {
+    const leer = (sql, ...a) => { try { return rows(db.prepare(sql), ...a); } catch { return []; } };
+    const r = rendimiento({ medidas: leer('SELECT pl.fondo_id, m.views, m.fecha FROM rotacion_plan pl JOIN piezas p ON p.id = pl.pieza_id JOIN ig_media m ON m.id = p.ig_media_id WHERE m.views IS NOT NULL'), ahora: ahora() });
+    return { ...r, valores: valorFranjas({ media: leer('SELECT fecha, views FROM ig_media WHERE fecha >= ?', sumar(dia(), -32)), ahora: ahora() }) };
+  }
+  const descansaHasta = (f, ap) => (ap.activo && f.ultima && ap.porFondo.get(f.id)?.nivel === 'floja' ? sumar(f.ultima, APRENDER.descanso + 1) : null);
+  const conRendimiento = (f, ap) => { const r = ap?.porFondo.get(f.id); return r ? { ...f, media: r.media, medida: r.n, ratio: r.ratio, nivel: r.nivel } : { ...f, media: null, medida: 0, ratio: null, nivel: null }; };
   function anadir({ pieza_id, archivo, tipo = null, descripcion = null, story_id = null }) {
     const { lastInsertRowid } = db.prepare('INSERT OR IGNORE INTO rotacion_fondo (pieza_id, archivo, tipo, descripcion, story_id) VALUES (?, ?, ?, ?, ?)')
       .run(pieza_id || null, JSON.stringify(archivo), TIPO[tipo] ? tipo : null, descripcion, story_id);
@@ -423,10 +528,15 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     alCambiar();
     return { ok: true };
   }
-  function fondo({ tipo = null } = {}) {
+  function fondo({ tipo = null, nivel = null } = {}) {
     const ultimoPlan = new Map(rows(db.prepare('SELECT fondo_id, MAX(fecha) AS f FROM rotacion_plan GROUP BY fondo_id')).map((r) => [r.fondo_id, r.f]));
-    return conTipo().filter((f) => (tipo === 'sin' ? !f.tipo : tipo ? f.tipo === tipo : true)).sort((a, b) => b.id - a.id)
-      .map((f) => ({ ...f, transcripcion: undefined, proxima: ultimoPlan.get(f.id) || null }));
+    const ap = aprendizaje();
+    const hoy = dia();
+    return conTipo().filter((f) => (tipo === 'sin' ? !f.tipo : tipo ? f.tipo === tipo : true)).map((f) => {
+      const hasta = descansaHasta(f, ap);
+      return { ...conRendimiento(f, ap), transcripcion: undefined, proxima: ultimoPlan.get(f.id) || null, descansaHasta: hasta && hasta > hoy ? hasta : null };
+    }).filter((f) => (nivel === 'descansando' ? f.descansaHasta : nivel === 'sin-datos' ? !f.medida : nivel ? f.nivel === nivel : true))
+      .sort((a, b) => (nivel ? (b.ratio ?? 0) - (a.ratio ?? 0) : 0) || b.id - a.id);
   }
 
   // ---------- Clasificar (JARVIS mira la imagen o unos fotogramas y, si es vídeo, lo que se dice) ----------
@@ -554,13 +664,17 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       if (!horas.length) return { fecha, programadas: 0 };
       const ayer = [...new Set(planDe(sumar(fecha, -1)).filter((pl) => { const p = piezaDe(pl.pieza_id); return p && p.ig_estado !== 'error'; }).map((pl) => pl.fondo_id))];
       const usados = new Set(quedan.map((q) => q.fondo_id));
-      const { elegidos, pendientes } = elegir({ fondo: conTipo().filter((f) => !usados.has(f.id)), ayer, n: horas.length });
+      const ap = c.aprender ? aprendizaje() : null;
+      const aprende = Boolean(ap?.activo);
+      const { elegidos, pendientes, descansan } = elegir({ fondo: conTipo().filter((f) => !usados.has(f.id)).map((f) => conRendimiento(f, ap)), ayer, n: horas.length, aprender: aprende, fecha });
       if (!elegidos.length) throw new RotacionError('No hay nada en la rotación con su tipo: añade contenido o clasifícalo');
       db.prepare('UPDATE rotacion_fondo SET pendiente = 0').run();
       for (const id of pendientes) db.prepare('UPDATE rotacion_fondo SET pendiente = 1 WHERE id = ?').run(id);
-      const orden = alternar(elegidos, fecha);
-      // Si hay menos piezas que huecos, se reparten por todo el día (no todas por la mañana)
-      const usar = orden.length < horas.length ? orden.map((_, i) => horas[orden.length === 1 ? 0 : Math.round((i * (horas.length - 1)) / (orden.length - 1))]) : horas;
+      // Los tipos alternados y, si está aprendiendo, lo mejor a las mejores horas. Si hay menos piezas que huecos, se
+      // reparten por todo el día (no todas por la mañana)
+      const pares = colocar({ items: elegidos, horas, semilla: fecha, valores: aprende ? ap.valores : null });
+      const orden = pares.map((x) => x.item);
+      const usar = pares.map((x) => x.hora);
       // Captions: uno nuevo para cada publicación (una sola petición a JARVIS) + el cierre fijo
       let cuerpos = null;
       if (redactar) {
@@ -591,7 +705,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
         }
         alCambiar();
       }
-      apuntar('plan', `${fecha}: ${hechas} programadas${pendientes.length ? `, ${pendientes.length} pendientes para el día siguiente` : ''}${fallos.length ? ` · ${fallos.length} con error: ${fallos.slice(0, 3).join(' · ')}` : ''}${cuerpos ? '' : ' · sin captions nuevos (solo el cierre)'}`);
+      apuntar('plan', `${fecha}: ${hechas} programadas${pendientes.length ? `, ${pendientes.length} pendientes para el día siguiente` : ''}${fallos.length ? ` · ${fallos.length} con error: ${fallos.slice(0, 3).join(' · ')}` : ''}${cuerpos ? '' : ' · sin captions nuevos (solo el cierre)'}${aprende ? ` · aprendiendo: ${orden.filter((f) => f.nivel === 'top').length} de las que mejor van, ${descansan.length} flojas descansan` : ''}`);
       log(`Rotación: ${fecha}, ${hechas} programadas`);
       return { fecha, programadas: hechas, pendientes: pendientes.length, errores: fallos.slice(0, 10), captions: Boolean(cuerpos) };
     } finally {
@@ -654,11 +768,12 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   }
 
   // ---------- Lo que ve la página ----------
-  function verPlan(fecha) {
+  function verPlan(fecha, ap = aprendizaje()) {
     return planDe(fecha).map((pl) => {
       const f = leerFondo(pl.fondo_id);
+      const r = f ? ap.porFondo.get(f.id) : null;
       const p = piezaDe(pl.pieza_id);
-      return { id: pl.id, hora: p?.hora || pl.hora, tipo: f?.tipo || null, fondo: f ? { id: f.id, descripcion: f.descripcion, archivo: f.archivo } : null, pieza: p ? { id: p.id, titulo: p.titulo, caption: p.caption, archivo: p.archivos?.[0] || null, ig_estado: p.ig_estado || null, ig_error: p.ig_error || null, ig_permalink: p.ig_permalink || null } : null, error: pl.error };
+      return { id: pl.id, hora: p?.hora || pl.hora, tipo: f?.tipo || null, fondo: f ? { id: f.id, descripcion: f.descripcion, archivo: f.archivo, nivel: r?.nivel || null, ratio: r?.ratio ?? null } : null, pieza: p ? { id: p.id, titulo: p.titulo, caption: p.caption, archivo: p.archivos?.[0] || null, ig_estado: p.ig_estado || null, ig_error: p.ig_error || null, ig_permalink: p.ig_permalink || null } : null, error: pl.error };
     }).sort((a, b) => a.hora.localeCompare(b.hora));
   }
   async function estado() {
@@ -673,6 +788,13 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       tipos: TIPOS,
       huecos: huecos(c.desde, c.hasta, c.porDia),
       audios: audios(),
+      aprendizaje: (() => {
+        const ap = aprendizaje();
+        const hoyD = dia();
+        const l = todos.filter((f) => f.activa && f.tipo).map((f) => ({ ...conRendimiento(f, ap), hasta: descansaHasta(f, ap) }));
+        const mejores = FRANJAS.map(([a, b], i) => ({ desde: a, hasta: b, valor: ap.valores[i] })).filter((x) => x.valor != null).sort((a, b) => b.valor - a.valor).slice(0, 2);
+        return { activa: c.aprender, activo: ap.activo, base: ap.base, medidas: ap.medidas, faltan: Math.max(0, APRENDER.minMedidas - ap.medidas), top: l.filter((f) => f.nivel === 'top').length, flojas: l.filter((f) => f.nivel === 'floja').length, descansando: l.filter((f) => f.hasta && f.hasta > hoyD).length, sinDatos: l.filter((f) => !f.medida).length, mejoresHoras: mejores, reglas: APRENDER };
+      })(),
       fondo: { total: todos.length, activos: todos.filter((f) => f.activa && f.tipo).length, sinTipo: todos.filter((f) => !f.tipo).length, clasificando: clasificando.size, porTipo, pendientes: todos.filter((f) => f.pendiente).length },
       hoy: { fecha: hoy, plan: planHoy, publicadas: planHoy.filter((x) => x.pieza?.ig_estado === 'publicado').length, proxima: planHoy.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null },
       manana: { fecha: sumar(hoy, 1), plan: verPlan(sumar(hoy, 1)) },

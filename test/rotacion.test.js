@@ -9,7 +9,7 @@ import { createVault } from '../server/vault.js';
 import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
-import { huecos, alternar, elegir, leerTipo, leerCaptions, promptTipo, promptCaptions, argsFoto, argsVideoAudio, createRotacion, resumenPanel } from '../server/rotacion.js';
+import { huecos, alternar, elegir, leerTipo, leerCaptions, promptTipo, promptCaptions, argsFoto, argsVideoAudio, createRotacion, resumenPanel, rendimiento, valorFranjas, colocar } from '../server/rotacion.js';
 
 describe('Rotación', () => {
   test('30 publicaciones de 7:00 a 22:00, repartidas', () => {
@@ -206,4 +206,48 @@ test('panel de control: hoy, el mes frente al objetivo, reproducciones (sin las 
   assert.equal(r.peores[0].views, 1000);
   // Objetivo puesto a mano
   assert.equal(resumenPanel({ media, piezas, porDia: 30, objetivoMes: 600, ahora }).mes.objetivo, 600);
+});
+
+test('aprende: lo que va bien sale siempre y delante, lo flojo descansa y lo mejor va a las mejores horas', () => {
+  const ahora = new Date(2026, 11, 10, 23, 0);
+  const hace = (dias, h = 12) => new Date(2026, 11, 10 - dias, h).toISOString();
+  const m = (fondo_id, views, dias) => ({ fondo_id, views, fecha: hace(dias) });
+  const medidas = [m(1, 5000, 2), m(1, 6000, 3), m(2, 1000, 2), m(2, 800, 3), m(3, 3000, 2), m(3, 3100, 3), m(3, 2900, 4), m(4, 2800, 2), m(4, 3000, 3), m(5, 3200, 5), m(6, 400, 4),
+    { fondo_id: 2, views: 1, fecha: new Date(2026, 11, 10, 12).toISOString() }]; // de hoy: aún no cuenta
+  const r = rendimiento({ medidas, ahora });
+  assert.equal(r.activo, true);
+  assert.equal(r.medidas, 11);
+  assert.equal(r.base, 2950);
+  assert.equal(r.porFondo.get(1).nivel, 'top');
+  assert.equal(r.porFondo.get(2).nivel, 'floja');
+  assert.equal(r.porFondo.get(2).media, 900, 'la de hoy no entra');
+  assert.equal(r.porFondo.get(6).nivel, 'normal', 'con una sola medida no se la castiga');
+  assert.equal(rendimiento({ medidas: medidas.slice(0, 5), ahora }).activo, false, 'con pocas medidas no cambia nada');
+
+  const f = (id, o = {}) => { const x = r.porFondo.get(id); return { id, tipo: 'exito', veces: 2, ultima: '2026-12-01', pendiente: false, activa: true, nivel: x?.nivel || null, ratio: x?.ratio ?? null, ...o }; };
+  const fondo = [f(1, { ultima: '2026-12-08' }), f(2, { ultima: '2026-12-09' }), f(3, { ultima: '2026-12-09' }), f(4, { ultima: '2026-12-09' }), f(5), f(6), f(7, { veces: 0, ultima: null })];
+  const a = elegir({ fondo, ayer: [2, 3, 4], n: 4, aprender: true, fecha: '2026-12-10' });
+  assert.deepEqual(a.elegidos.map((x) => x.id), [7, 1, 3, 4], 'lo nuevo, la que mejor va (aunque no saliera ayer) y las de ayer');
+  assert.deepEqual(a.descansan, [2], 'la floja que salió ayer descansa');
+  const b = elegir({ fondo, ayer: [2, 3, 4], n: 3, aprender: true, fecha: '2026-12-10' });
+  assert.deepEqual(b.pendientes, [4], 'si no cabe, la que peor va de las de ayer espera');
+  const c = elegir({ fondo, ayer: [2, 3, 4], n: 8, aprender: true, fecha: '2026-12-10' });
+  assert.deepEqual(c.elegidos.map((x) => x.id), [7, 1, 3, 4, 5, 6, 2], 'si no hay con qué llenar el día, sale también la que descansa');
+  assert.ok(elegir({ fondo, ayer: [2, 3, 4], n: 4 }).elegidos.some((x) => x.id === 2), 'sin aprender, todo lo de ayer se republica');
+
+  // Las franjas: las de 18 a 21 h van el doble que el resto
+  const media = [];
+  for (let d = 2; d < 12; d++) for (const h of [8, 10, 13, 16, 19, 22]) media.push({ fecha: hace(d, h), views: h === 19 ? 4000 : 2000 });
+  const valores = valorFranjas({ media, ahora });
+  assert.equal(valores[4], 1.71);
+  assert.ok(valores[4] > valores[0]);
+  const items = [{ id: 'top', tipo: 'exito', ratio: 2 }, { id: 'a', tipo: 'cta', ratio: 1 }, { id: 'b', tipo: 'exito', ratio: 0.9 }, { id: 'c', tipo: 'reflexion', ratio: 1.1 }, { id: 'd', tipo: 'cta', ratio: 0.8 }, { id: 'e', tipo: 'personal', ratio: null }];
+  const horas = ['08:00', '10:00', '13:00', '16:00', '19:00', '22:00'];
+  const pares = colocar({ items, horas, semilla: '2026-12-11', valores });
+  assert.equal(pares.find((x) => x.item.id === 'top').hora, '19:00', 'la que mejor va, a la mejor hora');
+  assert.deepEqual(pares.map((x) => x.hora), horas);
+  assert.equal(new Set(pares.map((x) => x.item.id)).size, 6);
+  for (let i = 1; i < pares.length; i++) assert.notEqual(pares[i].item.tipo, pares[i - 1].item.tipo, 'los tipos siguen alternándose');
+  // Sin datos: el orden de siempre (tipos alternados)
+  assert.deepEqual(colocar({ items, horas, semilla: 's' }).map((x) => x.item.id), alternar(items, 's').map((x) => x.id));
 });
