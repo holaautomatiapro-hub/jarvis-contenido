@@ -225,7 +225,10 @@ function TablaVariantes({ p, cambiar }) {
             {c.titulos.map((t, k) => (
               <tr key={`${k}-${t}-${c.ganchos[k]}`} className={elegidos.has(k + 1) ? 'motor-elegido' : ''}>
                 <td className="motor-marcar"><input type="checkbox" checked={elegidos.has(k + 1)} onChange={() => marcar(k + 1)} title="Montar un vídeo con este título" /></td>
-                <td><b>T{k + 1}</b>{hechos.has(k + 1) && <small className="t-dim motor-hecho">montado</small>}</td>
+                <td>
+                  <b>T{k + 1}</b>{hechos.has(k + 1) && <small className="t-dim motor-hecho">montado</small>}
+                  <button className="icon-btn motor-quitar-titulo" title="Quitar este título" onClick={() => window.confirm(`¿Quitar «${t.replace(/\s*\n\s*/g, ' ')}»?${hechos.has(k + 1) ? ' Su vídeo, si aún no lo has aprobado, se borra también.' : ''}`) && cambiar({ quitarTitulo: k + 1 })}><Icon name="trash" size={14} /></button>
+                </td>
                 {p.apertura && (
                   <td className="motor-apertura">
                     {c.aperturas?.[k] ? (() => {

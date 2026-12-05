@@ -163,6 +163,19 @@ describe('Rotación', () => {
       assert.equal(despues.length, 5);
       for (const id of antes) assert.ok(despues.some((x) => x.pieza.id === id), 'lo ya programado sigue igual');
       assert.equal((await rot.planificar('2026-12-07', { completar: true })).nadaNuevo, true, 'sin nada nuevo no se duplica');
+      // Si ese día ya está completo, lo nuevo va al siguiente día con hueco (y en ese día, solo lo nuevo)
+      rot.ponerAjustes({ porDia: 5 });
+      const p5 = jarvis.crearPieza({ titulo: 'Story de hoy', estado: 'listo', archivos: [await guardar(foto, 'hoy.jpg', 'image/jpeg')] });
+      const nueva = rot.anadirDeBiblioteca({ piezas: [p5.id], tipo: 'personal' });
+      const rep = await rot.completarYRepartir('2026-12-07');
+      assert.equal(rep.programadas, 0, 'el 7 ya tenía sus 5');
+      assert.deepEqual(rep.otrosDias, [{ fecha: '2026-12-08', programadas: 1 }]);
+      assert.equal(rot.verPlan('2026-12-07').length, 5);
+      assert.deepEqual(rot.verPlan('2026-12-08').map((x) => x.pieza.titulo.startsWith('Personal')), [true]);
+      // Lo programado por otro lado (Grok, tú) también llena el día
+      for (let i = 0; i < 5; i++) { const g = jarvis.crearPieza({ titulo: `De Grok ${i}`, estado: 'listo', formato: 'reel', fecha: '2026-12-09', hora: `1${i}:00` }); db.prepare('UPDATE piezas SET publicar_ig = 1 WHERE id = ?').run(g.id); }
+      assert.equal((await rot.planificar('2026-12-09')).lleno, true, 'el 9 ya está completo con lo de Grok');
+      assert.ok(nueva);
       const e = await rot.estado();
       assert.equal(e.fondo.porTipo.reflexion, 1);
       assert.ok(e.registro.some((r) => /2026-12-06: 4 programadas/.test(r.detalle)));
@@ -251,6 +264,11 @@ test('panel de control: hoy, el mes frente al objetivo, reproducciones (sin las 
   assert.equal(r.peores[0].views, 1000);
   // Objetivo puesto a mano
   assert.equal(resumenPanel({ media, piezas, porDia: 30, objetivoMes: 600, ahora }).mes.objetivo, 600);
+  // Días completos por delante: desde mañana, los que ya tienen todo lo del objetivo programado
+  const dia = (f, n) => Array.from({ length: n }, (_, i) => ({ id: `${f}-${i}`, titulo: 'x', fecha: f, hora: '10:00', publicar_ig: 1 }));
+  const ad = resumenPanel({ media, piezas: [...dia('2026-12-06', 3), ...dia('2026-12-07', 3), ...dia('2026-12-08', 1)], porDia: 3, ahora }).adelante;
+  assert.deepEqual(ad, { dias: 2, hasta: '2026-12-07', siguiente: { fecha: '2026-12-08', programadas: 1 } });
+  assert.equal(resumenPanel({ media, piezas: [], porDia: 3, ahora }).adelante.dias, 0);
 });
 
 test('aprende: lo que va bien sale siempre y delante, lo flojo descansa y lo mejor va a las mejores horas', () => {

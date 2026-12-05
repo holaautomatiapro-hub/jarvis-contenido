@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { api, useRecurso } from '../../lib/api.js';
+import Tarjeta from '../../components/Tarjeta.jsx';
 
 // Panel de control de la rotación: lo que sale cada día en Instagram (lo programe el Engine, Grok o tú), el mes
 // frente al objetivo, las reproducciones y qué horas y qué publicaciones funcionan mejor.
 
 const num = (n) => (n == null ? '—' : Number(n).toLocaleString('es-ES'));
-const signo = (n) => (n == null ? '' : `${n > 0 ? '+' : ''}${n}%`);
 const DIAS = ['D', 'L', 'M', 'X', 'J', 'V', 'S'];
 const hace = (iso) => {
   if (!iso) return null;
@@ -16,22 +16,6 @@ const hace = (iso) => {
   const h = Math.round(min / 60);
   return h < 48 ? `hace ${h} h` : `hace ${Math.round(h / 24)} días`;
 };
-
-function Kpi({ titulo, valor, de, sub, tono, barra, marca }) {
-  return (
-    <div className={`rpan-kpi${tono ? ` k-${tono}` : ''}`}>
-      <span className="rpan-kpi-tit">{titulo}</span>
-      <b>{valor}{de != null && <small>/{de}</small>}</b>
-      {barra != null && (
-        <span className="rpan-barra" title={`${Math.round(barra * 100)}%`}>
-          <i style={{ width: `${Math.min(100, barra * 100)}%` }} />
-          {marca != null && <em style={{ left: `${Math.min(100, marca * 100)}%` }} />}
-        </span>
-      )}
-      {sub}
-    </div>
-  );
-}
 
 export function Pulso({ datos, porDia }) {
   const [sobre, setSobre] = useState(null);
@@ -84,8 +68,8 @@ export default function PanelRotacion({ onAviso }) {
   const [d, recargar, error] = useRecurso('/api/rotacion/panel', null);
   const [sincronizando, setSincronizando] = useState(false);
   if (!d) return <div className="panel panel-pad vacio">{error ? `No se ha podido cargar el panel: ${error}` : 'Cargando el panel…'}</div>;
-  const { hoy, mes, vistas, manana } = d;
-  const faltanManana = Math.max(0, d.porDia - manana.programadas);
+  const { hoy, mes, adelante } = d;
+  const fecha = (f) => new Date(`${f}T12:00:00`).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' });
   const sincronizar = async () => {
     setSincronizando(true);
     try { await api('/api/instagram/sincronizar', { method: 'POST' }); onAviso?.({ tipo: 'ok', texto: 'Actualizando las métricas de Instagram: tarda un par de minutos.' }); } catch (e) { onAviso?.({ tipo: 'error', texto: e.message }); }
@@ -110,26 +94,16 @@ export default function PanelRotacion({ onAviso }) {
         <button className="btn btn-sec" disabled={sincronizando} onClick={sincronizar}><Icon name="refresh" size={14} />{sincronizando ? 'Pidiendo…' : 'Actualizar métricas'}</button>
       </div>
 
-      <div className="rpan-kpis">
-        <Kpi titulo="Publicadas hoy" valor={num(hoy.publicadas)} de={d.porDia} barra={hoy.publicadas / d.porDia}
-          tono={hoy.fallidas.length ? 'mal' : hoy.publicadas >= d.porDia ? 'bien' : null}
-          sub={<small>{hoy.fallidas.length ? <em className="rojo">{hoy.fallidas.length} han fallado · </em> : null}{hoy.pendientes ? `${hoy.pendientes} por salir${hoy.proxima ? ` · la próxima a las ${hoy.proxima}` : ''}` : hoy.programadas ? 'Ya ha salido todo lo programado' : 'Nada programado para hoy'}</small>} />
-        <Kpi titulo="Este mes" valor={num(mes.publicadas)} de={num(mes.objetivo)} barra={mes.publicadas / mes.objetivo} marca={mes.esperado / mes.objetivo}
-          tono={mes.diferencia >= 0 ? 'bien' : 'mal'}
-          sub={<small><em className={mes.diferencia >= 0 ? 'verde' : 'rojo'}>{mes.diferencia >= 0 ? `${num(mes.diferencia)} por delante del ritmo` : `${num(-mes.diferencia)} por detrás del ritmo`}</em> · siguiendo así acabarías en ~{num(mes.proyeccion)}</small>} />
-        <Kpi titulo="Media de reproducciones" valor={num(vistas.media)}
-          sub={<small>{vistas.media == null ? 'Aún no hay reproducciones de este mes' : <>{vistas.cambio != null && <em className={vistas.cambio >= 0 ? 'verde' : 'rojo'}>{signo(vistas.cambio)} vs el mes pasado · </em>}últimos 7 días: {num(vistas.media7)}{vistas.cambio7 != null ? ` (${signo(vistas.cambio7)})` : ''}</>}</small>} />
-        <Kpi titulo="Reproducciones del mes" valor={num(vistas.total)}
-          sub={<small>{vistas.alcance ? `${num(vistas.alcance)} de alcance sumado` : 'Llegan con la sincronización'}{vistas.sinMadurar ? ` · ${vistas.sinMadurar} de las últimas 24 h aún subiendo` : ''}</small>} />
-        <Kpi titulo="Mañana" valor={num(manana.programadas)} de={d.porDia} tono={faltanManana ? 'aviso' : 'bien'}
-          sub={<small>{faltanManana ? <em className="ambar">Faltan {faltanManana} por programar</em> : 'Mañana está completo'}</small>} />
-        <Kpi titulo="Seguidores nuevos (mes)" valor={d.seguidores.nuevosMes != null ? `+${num(d.seguidores.nuevosMes)}` : '—'}
-          sub={<small>{d.seguidores.total != null ? `${num(d.seguidores.total)} en total` : 'Sin datos de la cuenta todavía'}</small>} />
-        <Kpi titulo="Historias del mes" valor={num(d.historias.mes)} sub={<small>{num(d.historias.hoy)} hoy</small>} />
-        {d.cupo?.total
-          ? <Kpi titulo="Cupo de Meta (24 h)" valor={num(d.cupo.usado)} de={d.cupo.total} barra={d.cupo.usado / d.cupo.total} tono={d.cupo.usado / d.cupo.total > 0.85 ? 'aviso' : null}
-              sub={<small>Publicaciones por la API en las últimas 24 h{d.cupo.usado / d.cupo.total > 0.85 ? ' · casi al límite' : ''}</small>} />
-          : <Kpi titulo="Media diaria (mes)" valor={num(mes.mediaDiaria)} de={d.porDia} sub={<small>Publicaciones al día sin contar hoy</small>} />}
+      <div className="ini-kpis rpan-tarjetas">
+        <Tarjeta icono="instagram" color="var(--marca-azul)" titulo="Publicadas hoy" valor={num(hoy.publicadas)} de={d.porDia} barra={hoy.publicadas / d.porDia}
+          sub={<>{hoy.fallidas.length ? <em className="rojo">{hoy.fallidas.length} han fallado · </em> : null}{hoy.pendientes ? `${hoy.pendientes} por salir${hoy.proxima ? ` · la próxima a las ${hoy.proxima}` : ''}` : hoy.programadas ? 'Ya ha salido todo lo programado' : 'Nada programado para hoy'}</>} />
+        <Tarjeta icono="calendar" color="var(--marca-violeta)" titulo="Este mes" valor={num(mes.publicadas)} de={num(mes.objetivo)} barra={mes.publicadas / mes.objetivo} marca={mes.esperado / mes.objetivo}
+          sub={<><em className={mes.diferencia >= 0 ? 'verde' : 'rojo'}>{mes.diferencia >= 0 ? `${num(mes.diferencia)} por delante` : `${num(-mes.diferencia)} por detrás`}</em> del ritmo · acabarías en ~{num(mes.proyeccion)}</>} />
+        <Tarjeta icono="check" color="var(--marca-rosa)" titulo="Días completos por delante" valor={num(adelante.dias)} de={null}
+          sub={adelante.dias
+            ? <>Hasta el {fecha(adelante.hasta)} con {d.porDia} al día · el {fecha(adelante.siguiente.fecha)} lleva {adelante.siguiente.programadas}/{d.porDia}</>
+            : <em className="ambar">Mañana lleva {adelante.siguiente.programadas} de {d.porDia}</em>} />
+        <Tarjeta icono="clock" color="var(--marca-naranja)" titulo="Historias del mes" valor={num(d.historias.mes)} sub={<>{num(d.historias.hoy)} hoy</>} />
       </div>
 
       {hoy.fallidas.length > 0 && (

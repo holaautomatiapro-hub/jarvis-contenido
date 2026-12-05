@@ -343,8 +343,14 @@ export function resumenPanel({ media = [], piezas = [], historias = [], serie = 
   const seguidores = [...serie].filter((s) => s.metrica === 'seguidores').sort((a, b) => a.fecha.localeCompare(b.fecha)).at(-1)?.valor ?? null;
   const nuevos = serie.filter((s) => s.metrica === 'nuevos' && s.fecha.startsWith(mes));
 
+  // Cuántos días seguidos, desde mañana, tienen ya todo lo del objetivo programado (y el primero que no)
+  let dias = 0;
+  while (dias < 366 && programadas(sumarDia(hoy, dias + 1)).length >= porDia) dias++;
+  const hueco = sumarDia(hoy, dias + 1);
+  const adelante = { dias, hasta: dias ? sumarDia(hoy, dias) : null, siguiente: { fecha: hueco, programadas: programadas(hueco).length } };
+
   return {
-    fecha: hoy, porDia, diasMes, dia: diaN,
+    fecha: hoy, porDia, diasMes, dia: diaN, adelante,
     hoy: { publicadas: publicadasHoy, programadas: progHoy.length, pendientes: pendientesHoy.length, fallidas, proxima },
     manana: { programadas: programadas(sumarDia(hoy, 1)).length },
     mes: { publicadas: esteMes.length, objetivo, automatico: !(objetivoMes > 0), esperado, diferencia: esteMes.length - esperado, proyeccion, mediaDiaria: Math.round(mediaDiaria * 10) / 10 },
@@ -660,7 +666,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   let trabajando = false;
   // completar: si ese día ya tiene plan, no se toca lo que hay y solo se añade en los huecos libres lo del fondo que
   // aún no está (p. ej. las stories que entraron después de preparar el día)
-  async function planificar(fecha, { rehacer = false, completar = false } = {}) {
+  // solo: solo esas piezas del fondo (para llevar lo nuevo que no cabe al siguiente día con hueco)
+  async function planificar(fecha, { rehacer = false, completar = false, solo = null } = {}) {
     if (trabajando) throw new RotacionError('Ya se está preparando un plan: espera a que termine');
     const c = config();
     const yaHay = planDe(fecha);
@@ -681,19 +688,27 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const libres = huecos(c.desde, c.hasta, c.porDia).filter((h) => !quedan.some((q) => q.hora === h));
       // Si es hoy, solo las horas que aún no han pasado
       const yaHora = ahora().toTimeString().slice(0, 5);
-      const horas = fecha === dia() ? libres.filter((h) => h > yaHora) : libres;
-      if (!horas.length) return { fecha, programadas: 0 };
+      let horas = fecha === dia() ? libres.filter((h) => h > yaHora) : libres;
+      // Lo que ya está programado ese día por otro lado (Grok, tú…) también cuenta para el objetivo del día
+      const delPlan = new Set(quedan.map((q) => q.pieza_id).filter(Boolean));
+      const otras = jarvis.listarPiezas().filter((p) => p.fecha === fecha && p.publicar_ig && !delPlan.has(p.id) && p.ig_estado !== 'error').length;
+      const caben = Math.max(0, c.porDia - otras - quedan.filter((q) => q.pieza_id).length);
+      if (horas.length > caben) horas = caben ? [...new Set(Array.from({ length: caben }, (_, i) => horas[caben === 1 ? 0 : Math.round((i * (horas.length - 1)) / (caben - 1))]))] : [];
+      if (!horas.length) return { fecha, programadas: 0, lleno: true };
       const ayer = [...new Set(planDe(sumar(fecha, -1)).filter((pl) => { const p = piezaDe(pl.pieza_id); return p && p.ig_estado !== 'error'; }).map((pl) => pl.fondo_id))];
       const usados = new Set(quedan.map((q) => q.fondo_id));
       const ap = c.aprender ? aprendizaje() : null;
       const aprende = Boolean(ap?.activo);
-      const { elegidos, pendientes, descansan } = elegir({ fondo: conTipo().filter((f) => !usados.has(f.id)).map((f) => conRendimiento(f, ap)), ayer, n: horas.length, aprender: aprende, fecha });
+      const soloIds = solo ? new Set(solo.map(Number)) : null;
+      const { elegidos, pendientes, descansan } = elegir({ fondo: conTipo().filter((f) => !usados.has(f.id) && (!soloIds || soloIds.has(f.id))).map((f) => conRendimiento(f, ap)), ayer, n: horas.length, aprender: aprende, fecha });
       if (!elegidos.length) {
-        if (quedan.length) return { fecha, programadas: 0, nadaNuevo: true };
+        if (quedan.length || soloIds) return { fecha, programadas: 0, nadaNuevo: true };
         throw new RotacionError('No hay nada en la rotación con su tipo: añade contenido o clasifícalo');
       }
-      db.prepare('UPDATE rotacion_fondo SET pendiente = 0').run();
-      for (const id of pendientes) db.prepare('UPDATE rotacion_fondo SET pendiente = 1 WHERE id = ?').run(id);
+      if (!soloIds) {
+        db.prepare('UPDATE rotacion_fondo SET pendiente = 0').run();
+        for (const id of pendientes) db.prepare('UPDATE rotacion_fondo SET pendiente = 1 WHERE id = ?').run(id);
+      }
       // Los tipos alternados y, si está aprendiendo, lo mejor a las mejores horas. Si hay menos piezas que huecos, se
       // reparten por todo el día (no todas por la mañana)
       const pares = colocar({ items: elegidos, horas, semilla: fecha, valores: aprende ? ap.valores : null });
@@ -739,6 +754,23 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     }
   }
 
+  // Completa mañana y, lo nuevo que no cabe (mañana ya está lleno), lo lleva al siguiente día con hueco. En ese día
+  // solo entra lo nuevo: el resto del día lo completa la pasada de la noche anterior, como siempre.
+  async function completarYRepartir(fecha) {
+    const r = await planificar(fecha, { completar: true });
+    const otros = [];
+    for (let k = 1; k <= 30; k++) {
+      const enPlanes = new Set(rows(db.prepare('SELECT fondo_id FROM rotacion_plan WHERE fecha >= ?'), fecha).map((x) => x.fondo_id));
+      const nuevas = conTipo().filter((f) => f.activa && TIPO[f.tipo] && !f.veces && !enPlanes.has(f.id)).map((f) => f.id);
+      if (!nuevas.length) break;
+      const d = sumar(fecha, k);
+      const x = await planificar(d, { completar: true, solo: nuevas });
+      if (x.programadas) otros.push({ fecha: d, programadas: x.programadas });
+      else if (!x.lleno) break;
+    }
+    return { ...r, otrosDias: otros };
+  }
+
   // Los vídeos que se hicieron para publicaciones que ya salieron hace días se borran (ya están en Instagram)
   function limpiar() {
     const tope = sumar(dia(), -3);
@@ -762,7 +794,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       // Que JARVIS termine de clasificar lo nuevo antes de planificar (como mucho 10 minutos)
       for (let i = 0; i < 300 && clasificando.size; i++) await new Promise((ok) => setTimeout(ok, esperaMs));
       // Si mañana ya se preparó a mano durante el día, se completa con lo que haya entrado después
-      try { await planificar(sumar(hoy, 1), { completar: true }); } catch (e) { apuntar('error', `Plan de mañana: ${e.message}`); }
+      try { await completarYRepartir(sumar(hoy, 1)); } catch (e) { apuntar('error', `Plan de mañana: ${e.message}`); }
       try { limpiar(); } catch { /* otra vez será */ }
       return 'noche';
     }
@@ -868,5 +900,5 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return { activa: c.activa, trabajando, clasificando: clasificando.size, publicadas: plan.filter((x) => x.pieza?.ig_estado === 'publicado').length, total: plan.length, proxima: plan.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null };
   }
 
-  return { actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, quitarFondo, clasificarEnFondo, ingerir, planificar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
+  return { actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, quitarFondo, clasificarEnFondo, ingerir, planificar, completarYRepartir, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
 }
