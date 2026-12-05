@@ -101,7 +101,7 @@ export function createAcceso({ dataDir, env = process.env, ahora = () => Date.no
 
 // La página para entrar (sin la interfaz: no se descarga nada de JARVIS hasta tener sesión)
 export function paginaEntrar(nombre = '') {
-  const titulo = nombre ? `JARVIS · ${String(nombre).replace(/[<>&"]/g, '')}` : 'JARVIS';
+  const titulo = nombre ? `The Content Office · ${String(nombre).replace(/[<>&"]/g, '')}` : 'The Content Office';
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${titulo}</title><meta name="color-scheme" content="dark light">
 <style>
@@ -113,7 +113,7 @@ button{padding:12px;border:0;border-radius:10px;background:#2563eb;color:#fff;fo
 .error{color:#f87171;font-size:13px;min-height:1em}
 @media (prefers-color-scheme:light){body{background:#eef2f9;color:#0b1328}form{background:#fff;border-color:#d8e0ee;box-shadow:0 20px 60px rgba(15,23,42,.12)}input{background:#f7f9fc;border-color:#d8e0ee}p{color:#5b6b85}}
 </style></head><body>
-<form id="f"><h1>JARVIS<i>.</i></h1><p>${nombre ? `El JARVIS de ${String(nombre).replace(/[<>&"]/g, '')}. ` : ''}Escribe tu contraseña para entrar.</p>
+<form id="f"><h1>The Content Office<i>.</i></h1><p>${nombre ? `La oficina de ${String(nombre).replace(/[<>&"]/g, '')}. ` : ''}Escribe tu contraseña para entrar.</p>
 <input id="c" type="password" autocomplete="current-password" placeholder="Contraseña" autofocus required>
 <button id="b">Entrar</button><div class="error" id="e"></div></form>
 <script>

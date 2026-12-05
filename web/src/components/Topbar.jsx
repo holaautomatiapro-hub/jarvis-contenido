@@ -51,7 +51,7 @@ function Avatar() {
 }
 
 export const TABS = [
-  { id: 'inicio', label: 'Inicio', icon: 'home' },
+  { id: 'inicio', label: 'La Oficina', icon: 'home' },
   { id: 'contenido', label: 'Contenido', icon: 'layers' },
   { id: 'estrategia', label: 'Estrategia', icon: 'target' },
   { id: 'laboratorio', label: 'Laboratorio', icon: 'flask' },
@@ -78,7 +78,7 @@ export default function Topbar({ tab, onTab }) {
   return (
     <header className="topbar panel">
       <div className="logo">
-        <div className="logo-word">JARVIS<span className="logo-dot" /></div>
+        <div className="logo-word">The Content Office<span className="logo-dot" /></div>
         <div className="logo-sub-row">
           <span className="logo-sub">Sistema Operativo de IA</span>
         </div>

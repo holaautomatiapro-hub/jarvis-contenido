@@ -10,11 +10,9 @@ import Instagram from './views/Instagram.jsx';
 import Competencia from './views/Competencia.jsx';
 import Ads from './views/Ads.jsx';
 import Manychat from './views/Manychat.jsx';
-import { obsidianUrl, useRecurso } from './lib/api.js';
+import { useRecurso } from './lib/api.js';
 import { ponerFases } from './views/contenido/comun.jsx';
 
-// Lo que se ve en Inicio mientras llega /api/inicio
-const INICIO_VACIO = { kpis: [], publicaHoy: [], tareas: { hoy: [], semana: [], mes: [], atrasadas: [] }, recordatorios: [], sistema: [] };
 
 const initialTab = () => {
   let h = window.location.hash.slice(1).split('?')[0];
@@ -25,8 +23,6 @@ const initialTab = () => {
 
 export default function App() {
   const [tab, setTab] = useState(initialTab);
-  const [inicio, recargarInicio] = useRecurso('/api/inicio', INICIO_VACIO);
-  const [cfg] = useRecurso('/api/config', { vault: 'JARVIS-Vault' });
   // Fases del pipeline (configurables): las comparten todas las vistas
   const [fases] = useRecurso('/api/pipeline', null);
   useEffect(() => ponerFases(fases), [fases]);
@@ -42,17 +38,9 @@ export default function App() {
     return () => window.removeEventListener('hashchange', f);
   }, []);
 
-  const acciones = {
-    nota: () => setCaptura('nota'),
-    idea: () => setCaptura('idea'),
-    guion: () => go('chat'),
-    dictar: () => go('chat'),
-    vault: () => { window.location.href = obsidianUrl(cfg.vault); },
-    ir: go,
-  };
 
   let vista;
-  if (tab === 'inicio') vista = <Inicio data={inicio} onAsk={(t) => { setPendiente(t); go('chat'); }} acciones={acciones} recargar={recargarInicio} />;
+  if (tab === 'inicio') vista = <Inicio />;
   else if (tab === 'contenido') vista = <Contenido onCaptura={setCaptura} />;
   else if (tab === 'estrategia') vista = <Estrategia />;
   else if (tab === 'laboratorio') vista = <Laboratorio />;
@@ -61,7 +49,7 @@ export default function App() {
   else if (tab === 'manychat') vista = <Manychat />;
   else if (tab === 'competencia') vista = <Competencia />;
   else if (tab === 'ads') vista = <Ads />;
-  else vista = <Inicio data={inicio} onAsk={(t) => { setPendiente(t); go('chat'); }} acciones={acciones} recargar={recargarInicio} />;
+  else vista = <Inicio />;
 
   return (
     <div className="app">
