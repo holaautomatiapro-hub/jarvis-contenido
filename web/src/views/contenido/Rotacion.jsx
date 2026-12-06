@@ -54,7 +54,7 @@ export default function Rotacion() {
           </button>
         </div>
         {!a.activa && <small className="t-dim">Antes de ponerlo en marcha, quita la programación que hace Grok para no publicar dos veces.</small>}
-        {!d.instagram?.disponible && <small className="motor-err">{d.instagram?.motivo || 'Conecta Instagram para que se publiquen solas.'}</small>}
+        {(!d.instagram?.disponible || d.instagram?.motivo) && <small className="motor-err">{d.instagram?.motivo || 'Conecta Instagram para que se publiquen solas.'}{d.sinMarcar ? ` · ${d.sinMarcar} programadas esperan para salir solas: se marcan en cuanto lo arregles (o pulsa «Programar ya»).` : ''}</small>}
         {!a.cierre && <small className="motor-err">Falta tu cierre del caption (en Ajustes): sin él, los captions salen sin tu llamada a la acción.</small>}
       </div>
       {aviso && <div className={`aviso ${aviso.tipo}`}>{aviso.texto}</div>}
