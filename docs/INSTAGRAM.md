@@ -287,7 +287,8 @@ al pie tienes «Anterior» / «Siguiente». Cada pestaña dice cómo va (transcr
 y se acuerda del paso en el que te quedaste en cada grabación:
 
 1. **El vídeo:** lo subes y se transcribe con el tiempo de cada palabra. Eliges el tipo de edición (talking head, doble
-   pantalla u horizontal).
+   pantalla u horizontal). En horizontal eliges también el fondo: negro de serie, blanco, cualquier color o difuminado
+   (tu propio vídeo desenfocado). Se puede cambiar luego en el paso 2 y en cada vídeo («Editar»).
 2. **Los títulos:** antes de que JARVIS escriba nada eliges:
    - **¿Cuántos títulos?** (de 1 a 10; con ganchos, por gancho).
    - **¿Empezar con ganchos?** Uno de los arranques es siempre **sin gancho** (el vídeo tal cual); los demás empiezan
@@ -376,7 +377,8 @@ gancho. El que no cumple se descarta y esa versión empieza directamente en el v
 
 **En los dos modos:**
 - **Tipo de edición:** talking head (a pantalla completa), doble pantalla (arriba un vídeo, como tu pantalla o un b-roll,
-  y abajo tú) u horizontal (entero sobre un fondo difuminado).
+  y abajo tú) u horizontal (entero, sin recortar, sobre un fondo negro
+  de serie; puedes poner el color que quieras o difuminado).
 - **Las versiones** van a Contenido (carpeta `Motor/<nombre>`); las validas o las eliminas desde el paso 5.
 - Ya no hay panel lateral de cola: lo que validas va a la biblioteca, al Reel AI Engine (que lo programa) o lo programas
   tú. (La cola antigua sigue disponible por la API, `/api/motor/cola`.)

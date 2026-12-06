@@ -43,6 +43,20 @@ export function Color({ etiqueta, valor, onChange }) {
   );
 }
 
+// El fondo del vídeo horizontal: negro de serie, el color que quieras o tu propio vídeo difuminado
+const FONDOS = [{ id: '#000000', nombre: 'Negro' }, { id: '#ffffff', nombre: 'Blanco' }];
+export function FondoHorizontal({ valor = '#000000', onChange }) {
+  const v = valor || '#000000';
+  const otro = v !== 'difuminado' && !FONDOS.some((f) => f.id === v);
+  return (
+    <div className="me-fila me-fondo">
+      {FONDOS.map((f) => <button key={f.id} type="button" className={`chip${v === f.id ? ' on' : ''}`} onClick={() => onChange(f.id)}><i className="me-muestra" style={{ background: f.id }} />{f.nombre}</button>)}
+      <label className={`chip me-otro${otro ? ' on' : ''}`} title="Elige cualquier color"><input type="color" value={v === 'difuminado' ? '#000000' : v} onChange={(ev) => onChange(ev.target.value)} />Otro color</label>
+      <button type="button" className={`chip${v === 'difuminado' ? ' on' : ''}`} title="Tu propio vídeo, ampliado y desenfocado" onClick={() => onChange('difuminado')}>Difuminado</button>
+    </div>
+  );
+}
+
 export function ElegirFuente({ valor, onChange }) {
   return (
     <div className="me-fuentes">
@@ -57,11 +71,11 @@ export function ElegirFuente({ valor, onChange }) {
 
 // Un lienzo 9:16 con el vídeo (o su fotograma) como sale en el reel: a pantalla completa, horizontal (entero sobre un
 // fondo difuminado) o en doble pantalla (arriba el otro vídeo). Dentro, todo se mide en px de 1080×1920.
-export function Lienzo({ ancho, fondo, video = null, encuadre = 'llenar', arriba = null, children, className = '' }) {
+export function Lienzo({ ancho, fondo, video = null, encuadre = 'llenar', relleno = '#000000', arriba = null, children, className = '' }) {
   const s = ancho / 1080;
   return (
     <div className={`me-lienzo encuadre-${encuadre} ${className}`} style={{ width: ancho, height: Math.round(ancho * 16 / 9), '--fondo': fondo ? `url("${fondo}")` : 'none' }}>
-      {encuadre === 'ajustar' && <div className="me-difuminado" />}
+      {encuadre === 'ajustar' && (relleno === 'difuminado' ? <div className="me-difuminado" /> : <div className="me-relleno" style={{ background: relleno || '#000000' }} />)}
       {encuadre === 'doble' && <div className="me-arriba" style={arriba ? { backgroundImage: `url("${arriba}")` } : undefined}>{!arriba && <span>El vídeo de arriba</span>}</div>}
       <div className="me-tu">{video || <div className="me-foto" />}</div>
       <div className="me-escala" style={{ transform: `scale(${s})` }}>{children}</div>
@@ -144,7 +158,7 @@ export function SeccionTitulos({ p, d, cambiar, hacer, Paso }) {
 
       <div className="me-editor">
         <div className="me-vista">
-          <Lienzo ancho={ANCHO} fondo={fondo} encuadre={p.encuadre} arriba={urlMiniatura(p.arriba)}>
+          <Lienzo ancho={ANCHO} fondo={fondo} encuadre={p.encuadre} relleno={p.fondo} arriba={urlMiniatura(p.arriba)}>
             <div className="me-mover" style={arr ? { transform: `translate(${arr.x}px, ${arr.y}px)` } : undefined}>
               <Titulo texto={muestra} estilo={e} />
             </div>
@@ -162,6 +176,7 @@ export function SeccionTitulos({ p, d, cambiar, hacer, Paso }) {
             {e.caja && <Color etiqueta="Caja" valor={e.fondo} onChange={(fondo) => poner({ fondo })} />}
             <button type="button" className="chip" title="Letra negra sobre una caja blanca, como los textos que pones en Instagram" onClick={() => poner({ color: '#000000', fondo: '#ffffff', caja: true }, { ya: true })}>Negro sobre blanco</button>
           </div>
+          {p.encuadre === 'ajustar' && (<><span className="label">Fondo del vídeo horizontal</span><FondoHorizontal valor={p.fondo} onChange={(fondo) => cambiar({ fondo })} /></>)}
           <label className="me-rango"><span className="label">Tamaño <b>{e.tamano}</b></span>
             <input type="range" min={36} max={120} value={e.tamano} onChange={(ev) => poner({ tamano: Number(ev.target.value) })} />
           </label>
@@ -330,6 +345,7 @@ export function SeccionSubtitulos({ p, cambiar, Paso }) {
             ancho={ANCHO}
             fondo={urlMiniatura(p.bruto)}
             encuadre={p.encuadre}
+            relleno={p.fondo}
             arriba={urlMiniatura(p.arriba)}
             video={p.bruto ? <video ref={video} className="me-video" src={p.bruto.url} poster={urlMiniatura(p.bruto) || undefined} preload="metadata" playsInline onPause={() => setSonando(false)} /> : null}
           >

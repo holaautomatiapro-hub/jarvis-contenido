@@ -72,6 +72,11 @@ describe('Motor de reels', () => {
     assert.equal(a[a.indexOf('-crf') + 1], '18');
     assert.throws(() => argsRender({ partes: [], salida: 'o.mp4', encuadre: 'doble' }), /vídeo de arriba/);
     assert.throws(() => argsRender({ partes: [{ ruta: 'c.mp4', audio: true, trozos: [] }], salida: 'o.mp4' }), /trozo de vídeo vacío/, 'una lista vacía nunca es «el vídeo entero»');
+    // Horizontal: entero sobre negro (de serie), sobre el color que elijas o sobre el propio vídeo difuminado
+    const h = (o) => { const x = argsRender({ partes: [{ ruta: 'c.mp4', audio: true, trozos: null, duracion: 5 }], salida: 'o.mp4', encuadre: 'ajustar', ...o }); return x[x.indexOf('-filter_complex') + 1]; };
+    assert.match(h({}), /force_original_aspect_ratio=decrease,pad=1080:1920:\(ow-iw\)\/2:\(oh-ih\)\/2:color=0x000000/);
+    assert.match(h({ fondo: '#FF8800' }), /color=0xff8800/);
+    assert.match(h({ fondo: 'difuminado' }), /boxblur/);
   });
 
   test('cortes: limpia muletillas, repeticiones y silencios por dentro del tramo', () => {
@@ -393,6 +398,10 @@ describe('Motor de reels', () => {
       assert.deepEqual([p.n_titulos, p.titulos_mismos], [3, true], 'por defecto: 3 títulos, los mismos en cada gancho');
       motor.actualizar(p.id, { bruto, entero: true, nTitulos: 3, subtitulos: true, subEstilo: { animacion: 'karaoke', color: '#ffff00' } });
       assert.throws(() => motor.actualizar(p.id, { nTitulos: 11 }), /De 1 a 10/);
+      assert.equal(p.fondo, '#000000', 'el horizontal, de serie sobre negro');
+      assert.equal(motor.actualizar(p.id, { fondo: '#112233' }).fondo, '#112233');
+      assert.equal(motor.actualizar(p.id, { fondo: 'difuminado' }).fondo, 'difuminado');
+      assert.throws(() => motor.actualizar(p.id, { fondo: 'rojo' }), /color de fondo/);
       assert.equal(motor.proyecto(p.id).sub_estilo.color, '#ffff00');
       assert.equal(motor.crear({ nombre: 'Otra', modo: 'cortes' }).sub_estilo.animacion, 'karaoke', 'las grabaciones nuevas empiezan con el último estilo');
       motor.transcribir(p.id);

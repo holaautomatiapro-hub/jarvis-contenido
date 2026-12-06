@@ -615,14 +615,22 @@ export function createTitulador({ lanzar = lanzarNavegador, log = () => {} } = {
 export const ENCUADRES = [
   { id: 'llenar', nombre: 'Talking head', ayuda: 'Tú a pantalla completa (si grabaste en horizontal, se recorta al centro).' },
   { id: 'doble', nombre: 'Doble pantalla', ayuda: 'Arriba un vídeo (tu pantalla, un b-roll) y abajo tú.' },
-  { id: 'ajustar', nombre: 'Horizontal', ayuda: 'El vídeo entero, sin recortar, sobre un fondo difuminado.' },
+  { id: 'ajustar', nombre: 'Horizontal', ayuda: 'El vídeo entero, sin recortar, sobre un fondo del color que quieras (negro de serie) o difuminado.' },
 ];
 const AUDIO = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo';
 const FUNDIDO = 0.012; // fundido de audio muy corto en cada empalme (sin chasquidos)
 const fundidos = (d) => (d > FUNDIDO * 3 ? `,afade=t=in:st=0:d=${FUNDIDO},afade=t=out:st=${(d - FUNDIDO).toFixed(3)}:d=${FUNDIDO}` : '');
 
-// Una entrada al tamaño de su sitio: llenar (recorta), ajustar (entero sobre un fondo difuminado)
-function normalizar(e, n, { ancho, alto, modo }) {
+// El fondo del vídeo horizontal: un color (#rrggbb, negro de serie) o 'difuminado' (el propio vídeo desenfocado)
+export const FONDO_HORIZONTAL = '#000000';
+export const fondoValido = (f) => (f === 'difuminado' || /^#[0-9a-f]{6}$/i.test(String(f || '')) ? (f === 'difuminado' ? f : String(f).toLowerCase()) : null);
+
+// Una entrada al tamaño de su sitio: llenar (recorta), ajustar (entero sobre un fondo de color o difuminado)
+function normalizar(e, n, { ancho, alto, modo, fondo = FONDO_HORIZONTAL }) {
+  if (modo === 'ajustar' && fondo !== 'difuminado') {
+    const color = (fondoValido(fondo) || FONDO_HORIZONTAL).replace('#', '0x');
+    return `[${e}:v]scale=${ancho}:${alto}:force_original_aspect_ratio=decrease,pad=${ancho}:${alto}:(ow-iw)/2:(oh-ih)/2:color=${color},setsar=1,fps=30,format=yuv420p`;
+  }
   if (modo === 'ajustar') {
     return `[${e}:v]split[${n}f][${n}p];[${n}f]scale=${ancho}:${alto}:force_original_aspect_ratio=increase,crop=${ancho}:${alto},boxblur=20:2[${n}b];`
       + `[${n}p]scale=${ancho}:${alto}:force_original_aspect_ratio=decrease[${n}c];[${n}b][${n}c]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=30,format=yuv420p`;
@@ -633,9 +641,9 @@ function normalizar(e, n, { ancho, alto, modo }) {
 // partes: [{ ruta, audio, duracion, trozos: [[ini, fin], …] | null (entera) }, …] en orden (el hook, el cuerpo…).
 // encuadre: llenar | doble | ajustar; arriba: { ruta } (doble pantalla); titulo: PNG 1080×1920 transparente encima.
 // subtitulos: la lista concat de listaSubtitulos (PNG 1080×1920 transparentes con su duración)
-export function argsRender({ partes, salida, encuadre = 'llenar', arriba = null, titulo = null, subtitulos = null }) {
+export function argsRender({ partes, salida, encuadre = 'llenar', fondo = FONDO_HORIZONTAL, arriba = null, titulo = null, subtitulos = null }) {
   if (encuadre === 'doble' && !arriba) throw new MotorError('Para la doble pantalla falta el vídeo de arriba');
-  const tam = encuadre === 'doble' ? { ancho: 1080, alto: 960, modo: 'llenar' } : { ancho: 1080, alto: 1920, modo: encuadre };
+  const tam = encuadre === 'doble' ? { ancho: 1080, alto: 960, modo: 'llenar' } : { ancho: 1080, alto: 1920, modo: encuadre, fondo };
   const entradas = [];
   const filtros = [];
   const pegar = [];
@@ -719,7 +727,7 @@ export function planCola({ pendientes, ocupados = new Map(), desde, porDia, hora
 
 // ---------- El motor ----------
 
-const COLUMNAS_PROYECTO = ['modo TEXT', 'encuadre TEXT', 'arriba TEXT', 'palabras TEXT', 'clips TEXT', 'numero INTEGER', 'caption_variado INTEGER', 'titulo_y INTEGER', 'indicaciones TEXT', 'entero INTEGER', 'variantes INTEGER', 'apertura INTEGER', 'subtitulos INTEGER', 'titulo_estilo TEXT', 'sub_estilo TEXT', 'n_ganchos INTEGER', 'n_titulos INTEGER', 'titulos_mismos INTEGER'];
+const COLUMNAS_PROYECTO = ['fondo TEXT', 'modo TEXT', 'encuadre TEXT', 'arriba TEXT', 'palabras TEXT', 'clips TEXT', 'numero INTEGER', 'caption_variado INTEGER', 'titulo_y INTEGER', 'indicaciones TEXT', 'entero INTEGER', 'variantes INTEGER', 'apertura INTEGER', 'subtitulos INTEGER', 'titulo_estilo TEXT', 'sub_estilo TEXT', 'n_ganchos INTEGER', 'n_titulos INTEGER', 'titulos_mismos INTEGER'];
 const COLUMNAS_VERSION = ['clip INTEGER', 'titulo INTEGER', 'nombre TEXT', 'caption TEXT', 'revision TEXT', 'receta TEXT', 'destino TEXT'];
 
 export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacion = null, env = process.env, ff = rutaFfmpeg, ejecutar = spawn, transcribirImpl = sttTranscribir, redactar = null, titulador = null, dirRevision = null, ahora = () => Date.now(), alCambiar = () => {}, log = () => {} }) {
@@ -758,6 +766,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
       ...p,
       modo: p.modo === 'cortes' ? 'cortes' : 'hooks',
       encuadre: ENCUADRES.some((e) => e.id === p.encuadre) ? p.encuadre : 'llenar',
+      fondo: fondoValido(p.fondo) || FONDO_HORIZONTAL,
       arriba: json(p.arriba, null),
       bruto: json(p.bruto, null),
       frases: json(p.frases, []),
@@ -848,6 +857,11 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
     if ('encuadre' in cambios) {
       if (!ENCUADRES.some((e) => e.id === cambios.encuadre)) throw new MotorError('Tipo de edición no válido');
       set.encuadre = cambios.encuadre;
+    }
+    if ('fondo' in cambios) {
+      const f = fondoValido(cambios.fondo);
+      if (!f) throw new MotorError('Elige un color de fondo');
+      set.fondo = f;
     }
     if ('arriba' in cambios) set.arriba = cambios.arriba ? archivoValido(cambios.arriba, 'el vídeo de arriba') : null;
     if ('bruto' in cambios) {
@@ -1241,6 +1255,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
       subEstilo: p.sub_estilo,
       subtitulos: p.subtitulos,
       encuadre: p.encuadre,
+      fondo: p.fondo,
     };
   }
   const carpetaDe = (p) => `Motor/${p.nombre.replace(/\//g, '-')}`;
@@ -1396,7 +1411,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
             }
             const encuadre = rec?.encuadre || p.encuadre;
             if (encuadre === 'doble' && !arriba && !p.arriba) throw new MotorError('Para la doble pantalla, sube el vídeo de arriba');
-            await correr(await ff(), argsRender({ partes, salida, encuadre, arriba: encuadre === 'doble' ? arriba || { ruta: archivos.ruta(p.arriba.path) } : null, titulo, subtitulos }), ejecutar);
+            await correr(await ff(), argsRender({ partes, salida, encuadre, fondo: rec?.fondo || p.fondo, arriba: encuadre === 'doble' ? arriba || { ruta: archivos.ruta(p.arriba.path) } : null, titulo, subtitulos }), ejecutar);
             // Revisión: que se abre, que es 1080×1920, que dura lo que debe y que el título no baja a la cara
             const r = existsSync(salida) && statSync(salida).size ? await info(salida) : null;
             const revision = { abre: Boolean(r?.duracion), tamano: r ? `${r.ancho}x${r.alto}` : null, duracion: r?.duracion ? +r.duracion.toFixed(2) : null, esperado: +esperado.toFixed(2), tituloHasta: metrica ? metrica.y + metrica.h : null, tituloDesde: metrica ? metrica.y : null };
@@ -1507,6 +1522,11 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
       if (!ENCUADRES.some((e) => e.id === cambios.encuadre)) throw new MotorError('Tipo de edición no válido');
       if (cambios.encuadre === 'doble' && !p.arriba) throw new MotorError('Para la doble pantalla, sube el vídeo de arriba en el paso 1');
       rec.encuadre = cambios.encuadre;
+    }
+    if ('fondo' in cambios) {
+      const f = fondoValido(cambios.fondo);
+      if (!f) throw new MotorError('Elige un color de fondo');
+      rec.fondo = f;
     }
     if ('caption' in cambios) rec.caption = sinParentesis(String(cambios.caption || '')).slice(0, 2200).trim() || rec.caption;
     // Solo el caption: no hace falta volver a montar el vídeo
