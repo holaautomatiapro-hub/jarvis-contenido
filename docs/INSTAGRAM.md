@@ -403,11 +403,18 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
   Cada pieza tiene un tipo: grabado por mí, testimonio, captura de éxito, reflexión, personal o CTA. JARVIS lo pone
   mirando la imagen (o unos fotogramas y lo que se dice, si es un vídeo) y tú lo puedes cambiar. Lo que no tiene tipo
   no sale.
-- **Cada noche** (a las 23:00, se puede cambiar): trae las stories, espera a que JARVIS las clasifique y prepara el día
-  siguiente: 30 publicaciones de 7:00 a 22:00 (se puede cambiar). Los huecos libres se llenan, por este orden, con lo
-  que aún no ha salido nunca, las stories nuevas y, hasta completar el día, lo ya publicado que lleva más tiempo sin
-  salir (así todo el fondo va dando vueltas). Los tipos se alternan (nunca dos seguidos si se puede). Lo nuevo que no
-  cabe sale el siguiente día con hueco.
+- **Autopublicación:** el Engine es una cola que se publica sola. Programa por delante todo lo que cabe en los huecos
+  libres (30 al día de 7:00 a 22:00 y 7 días por delante, se puede cambiar en Ajustes), sin esperar a la noche:
+  **Programar ya** lo hace al momento y, con el Engine en marcha, lo repasa solo cada 15 minutos.
+  - Los huecos libres se llenan, por este orden, con lo que aún no ha salido nunca, las stories nuevas y lo ya publicado
+    que lleva más tiempo sin salir. Cada pieza está una sola vez en la cola: cuando se publica, vuelve a programarse
+    sola en el siguiente hueco libre, al final.
+  - Lo nuevo (lo que añades, lo validado en el Laboratorio, las stories) se pone delante: ocupa el hueco de las
+    republicaciones más cercanas (al menos 30 min por delante), que se retrasan al final de la cola. Lo nuevo ya
+    programado no se mueve.
+  - Los tipos se alternan (nunca dos seguidos si se puede).
+- **Cada noche** (a las 23:00, se puede cambiar) trae las stories, espera a que JARVIS las clasifique y las pone delante
+  en la cola.
 - **Las versiones del Laboratorio** (el mismo vídeo con otros ganchos y títulos) no salen todas de golpe: cuentan como
   una sola pieza y en cada vuelta al fondo sale la siguiente, en este orden: sin gancho · título 1, gancho 1 · título 1,
   gancho 2 · título 1… y, al acabar los ganchos, lo mismo con el título 2. Al terminar todas, vuelve a empezar. Cada
