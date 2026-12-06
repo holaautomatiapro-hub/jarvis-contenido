@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { api } from '../../lib/api.js';
 import { urlMiniatura } from '../contenido/comun.jsx';
-import { ANIMACIONES, cssSubs, cuadrosSubtitulos, estiloSubs, estiloTitulo, marcadoSubtitulo, trozosSubtitulos } from '../../lib/estiloReel.js';
+import { ANIMACIONES, cssSubs, cuadrosSubtitulos, estiloSubs, estiloTitulo, huecosGancho, marcadoSubtitulo, restarTramos, trozosSubtitulos } from '../../lib/estiloReel.js';
 import { Color, ElegirFuente, Fuentes, Lienzo, Titulo, familia } from './MotorEstilo.jsx';
 
 // Las piezas del Motor que van en ventanas: elegir un trozo de la transcripción (los ganchos), ver cómo queda un vídeo
@@ -44,11 +44,16 @@ export function Ventana({ titulo, cerrar, children, ancha = false, pie = null })
 
 // ---------- Elegir un trozo de la transcripción ----------
 
-// Toca la primera palabra y luego la última (o arrastra). Se puede escuchar antes de usarlo.
+// Toca la primera palabra y luego la última (o arrastra). Con «Añadir otro trozo» el gancho puede llevar varios trozos,
+// que se montan seguidos en el orden en que los eliges. Se puede escuchar antes de usarlo.
+// inicial: los trozos que ya tiene ([[primera, última]…]); onElegir(trozos, quitar)
 export function ElegirTramo({ p, titulo = 'Elige el gancho en la transcripción', inicial = null, quitarInicial = true, conQuitar = true, cerrar, onElegir }) {
   const d = usePalabras(p.id, p.palabras);
   const palabras = d?.palabras || [];
-  const [sel, setSel] = useState(inicial ? [inicial[0], inicial[1]] : null);
+  const previos = (inicial || []).filter((t) => Array.isArray(t));
+  const [piezas, setPiezas] = useState(previos.length > 1 ? previos : []);
+  const [sel, setSel] = useState(previos.length === 1 ? [previos[0][0], previos[0][1]] : null);
+  const [pos, setPos] = useState(null); // dónde va el trozo que estás eligiendo (null: al final)
   const [ancla, setAncla] = useState(null);
   const [quitar, setQuitar] = useState(quitarInicial);
   const [sonando, setSonando] = useState(false);
@@ -56,23 +61,39 @@ export function ElegirTramo({ p, titulo = 'Elige el gancho en la transcripción'
   const lista = useRef(null);
   const arrastrando = useRef(false);
   const [a, b] = sel ? [Math.min(sel[0], sel[1]), Math.max(sel[0], sel[1])] : [null, null];
-  const dura = sel && palabras[a] && palabras[b] ? palabras[b][1] - palabras[a][0] : 0;
-  const texto = sel ? palabras.slice(a, b + 1).map((w) => w[2]).join(' ') : '';
-  const otros = (p.clips[0]?.ganchosVid || []).map((g) => g.tramo);
+  const sitio = pos === null ? piezas.length : Math.min(pos, piezas.length);
+  const todas = sel ? [...piezas.slice(0, sitio), [a, b], ...piezas.slice(sitio)] : piezas;
+  const duraDe = ([x, y]) => (palabras[x] && palabras[y] ? palabras[y][1] - palabras[x][0] : 0);
+  const textoDe = ([x, y]) => palabras.slice(x, y + 1).map((w) => w[2]).join(' ');
+  const total = todas.reduce((s, t) => s + duraDe(t), 0);
+  const pisan = todas.some((x, i) => todas.some((y, j) => j > i && x[0] <= y[1] && y[0] <= x[1]));
+  const otros = (p.clips[0]?.ganchosVid || []).flatMap((g) => g.tramos || [g.tramo]).filter(Boolean);
 
-  useEffect(() => { if (inicial && palabras.length) lista.current?.querySelector('.mp-pal.sel')?.scrollIntoView({ block: 'center' }); }, [palabras.length]);
+  useEffect(() => { if (previos.length && palabras.length) lista.current?.querySelector('.mp-pal.sel, .mp-pal.pieza')?.scrollIntoView({ block: 'center' }); }, [palabras.length]);
+  // Escuchar: todos los trozos seguidos, en su orden
+  const cola = useRef({ i: 0, segs: [] });
   useEffect(() => {
-    if (!sonando || !sel) return undefined;
+    if (!sonando) return undefined;
     let id;
-    const paso = () => { const v = video.current; if (v && v.currentTime >= palabras[b][1]) { v.pause(); setSonando(false); return; } id = requestAnimationFrame(paso); };
+    const paso = () => {
+      const v = video.current;
+      const q = cola.current;
+      if (v && v.currentTime >= q.segs[q.i][1]) {
+        q.i += 1;
+        if (q.i >= q.segs.length) { v.pause(); setSonando(false); return; }
+        v.currentTime = q.segs[q.i][0];
+      }
+      id = requestAnimationFrame(paso);
+    };
     id = requestAnimationFrame(paso);
     return () => cancelAnimationFrame(id);
-  }, [sonando, a, b]);
+  }, [sonando]);
   const escuchar = async () => {
     const v = video.current;
-    if (!v || !sel) return;
+    if (!v || !todas.length) return;
     if (sonando) { v.pause(); setSonando(false); return; }
-    v.currentTime = Math.max(0, palabras[a][0] - 0.05);
+    cola.current = { i: 0, segs: todas.map(([x, y]) => [Math.max(0, palabras[x][0] - 0.05), palabras[y][1]]) };
+    v.currentTime = cola.current.segs[0][0];
     try { await v.play(); setSonando(true); } catch { setSonando(false); }
   };
   // Tocar la primera y luego la última, o arrastrar; con Mayúsculas se alarga lo elegido
@@ -91,6 +112,13 @@ export function ElegirTramo({ p, titulo = 'Elige el gancho en la transcripción'
   const entrar = (i) => { if (arrastrando.current && anclaR.current !== null) { movido.current = true; setSel([anclaR.current, i]); } };
   const soltar = () => { if (arrastrando.current && movido.current) { anclaR.current = null; setAncla(null); } arrastrando.current = false; };
   const enOtro = (i) => otros.some(([x, y]) => i >= x && i <= y);
+  const enPieza = (i) => piezas.findIndex(([x, y]) => i >= x && i <= y);
+  const anadir = () => { if (!sel) return; setPiezas(todas); setSel(null); setPos(null); anclaR.current = null; setAncla(null); };
+  // Tocar un trozo de la lista: vuelve a ser el que estás eligiendo (para alargarlo o acortarlo)
+  const retocar = (k) => { const base = todas; const i = sel ? (k >= sitio ? k + 1 : k) : k; const t = base[i]; setPiezas(base.filter((_, j) => j !== i)); setSel([t[0], t[1]]); setPos(i); anclaR.current = null; setAncla(null); };
+  const quitarPieza = (k) => { setPiezas(piezas.filter((_, j) => j !== k)); if (pos !== null && k < pos) setPos(pos - 1); };
+  const num = (k) => (sel && k >= sitio ? k + 2 : k + 1); // el número de cada trozo en el orden final
+  const varios = todas.length > 1;
 
   return (
     <Ventana
@@ -100,30 +128,49 @@ export function ElegirTramo({ p, titulo = 'Elige el gancho en la transcripción'
       pie={(
         <>
           <button className="btn btn-sec" onClick={cerrar}>Cancelar</button>
-          <button className="btn" disabled={!sel || dura < 0.5} onClick={() => onElegir([a, b], quitar)}><Icon name="check" size={14} />Usar este trozo</button>
+          <button className="btn" disabled={!todas.length || total < 0.5 || pisan} onClick={() => onElegir(todas, quitar)}><Icon name="check" size={14} />{varios ? `Usar estos ${todas.length} trozos` : 'Usar este trozo'}</button>
         </>
       )}
     >
       <div className="mp-tramo">
         <div className="mp-tramo-sel">
+          {piezas.length > 0 && (
+            <ol className="mp-piezas">
+              {piezas.map((t, k) => (
+                <li key={`${t[0]}-${t[1]}`}>
+                  <button type="button" className="mp-pieza" onClick={() => retocar(k)} title="Tócalo para alargarlo o acortarlo"><b>{num(k)}</b>«{textoDe(t)}»<small>{duraDe(t).toFixed(1)} s</small></button>
+                  <button type="button" className="icon-btn" title="Quitar este trozo" onClick={() => quitarPieza(k)}><Icon name="x" size={13} /></button>
+                </li>
+              ))}
+            </ol>
+          )}
           {ancla !== null && sel && sel[0] === sel[1] && <small className="mp-paso">Ahora toca la última palabra.</small>}
-          {sel ? <><span className="mp-cita">«{texto}»</span><small className="t-dim">{mmss(palabras[a]?.[0])} · {dura.toFixed(1)} s{dura > 12.5 ? ' · es largo: un buen gancho suele durar de 4 a 12 s' : ''}</small></> : <span className="t-dim">Toca la palabra con la que empieza y luego la última. Puedes arrastrar sobre el texto o, con Mayúsculas, alargar lo elegido.</span>}
+          {sel
+            ? <><span className="mp-cita">{piezas.length > 0 && <b className="mp-num">{sitio + 1}</b>}«{textoDe([a, b])}»</span><small className="t-dim">{mmss(palabras[a]?.[0])} · {duraDe([a, b]).toFixed(1)} s</small></>
+            : <span className="t-dim">{piezas.length ? 'Toca otra palabra para elegir otro trozo, o usa los que tienes.' : 'Toca la palabra con la que empieza y luego la última. Puedes arrastrar sobre el texto o, con Mayúsculas, alargar lo elegido.'}</span>}
+          {varios && <small className="t-dim">En total {total.toFixed(1)} s · se montan seguidos, en este orden{total > 12.5 ? ' · es largo: un buen gancho suele durar de 4 a 12 s' : ''}</small>}
+          {!varios && total > 12.5 && <small className="t-dim">Es largo: un buen gancho suele durar de 4 a 12 s.</small>}
+          {pisan && <small className="motor-err">Hay dos trozos que se pisan: quita uno o acórtalo.</small>}
           <div className="motor-fila">
-            <button className="btn btn-sec" disabled={!sel || !p.bruto} onClick={escuchar}><Icon name={sonando ? 'pause' : 'play'} size={14} />{sonando ? 'Parar' : 'Escuchar'}</button>
+            <button className="btn btn-sec" disabled={!todas.length || !p.bruto} onClick={escuchar}><Icon name={sonando ? 'pause' : 'play'} size={14} />{sonando ? 'Parar' : varios ? 'Escuchar todo' : 'Escuchar'}</button>
+            <button className="btn btn-sec" disabled={!sel || piezas.length >= 7} onClick={anadir} title="Guarda este trozo y elige otro para ponerlo detrás"><Icon name="plus" size={14} />Añadir otro trozo</button>
             {conQuitar && <label className="lab-check me-check"><input type="checkbox" checked={quitar} onChange={(ev) => setQuitar(ev.target.checked)} />Quitarlo de su sitio (que no se oiga dos veces)</label>}
           </div>
           {p.bruto && <video ref={video} src={p.bruto.url} preload="metadata" playsInline className="mp-oculto" onPause={() => setSonando(false)} />}
         </div>
         <div className="mp-transcripcion" ref={lista} onPointerUp={soltar} onPointerLeave={soltar}>
-          {!d ? <span className="t-dim">Cargando la transcripción…</span> : !palabras.length ? <span className="t-dim">Este vídeo aún no está transcrito.</span> : palabras.map((w, i) => (
-            <span
-              key={i}
-              className={`mp-pal${sel && i >= a && i <= b ? ' sel' : ''}${ancla === i ? ' ancla' : ''}${enOtro(i) ? ' otro' : ''}`}
-              title={mmss(w[0])}
-              onPointerDown={(ev) => bajar(i, ev)}
-              onPointerEnter={() => entrar(i)}
-            >{w[2]} </span>
-          ))}
+          {!d ? <span className="t-dim">Cargando la transcripción…</span> : !palabras.length ? <span className="t-dim">Este vídeo aún no está transcrito.</span> : palabras.map((w, i) => {
+            const k = enPieza(i);
+            return (
+              <span
+                key={i}
+                className={`mp-pal${sel && i >= a && i <= b ? ' sel' : ''}${k >= 0 ? ' pieza' : ''}${ancla === i ? ' ancla' : ''}${enOtro(i) ? ' otro' : ''}`}
+                title={k >= 0 ? `Trozo ${num(k)} · ${mmss(w[0])}` : mmss(w[0])}
+                onPointerDown={(ev) => bajar(i, ev)}
+                onPointerEnter={() => entrar(i)}
+              >{k >= 0 && i === piezas[k][0] && <b className="mp-num">{num(k)}</b>}{w[2]} </span>
+            );
+          })}
         </div>
         {otros.length > 0 && <small className="t-dim"><span className="mp-muestra otro" /> Lo subrayado ya es otro de tus ganchos.</small>}
       </div>
@@ -139,12 +186,7 @@ export function segmentos(r, fin) {
   if (!fin) return [];
   if (!r.gancho?.trozos?.length) return [[0, fin]];
   const desde = r.inicio || 0;
-  let resto = [[desde, fin]];
-  if (r.gancho.quitar) {
-    const ai = r.gancho.trozos[0][0];
-    const af = r.gancho.trozos[r.gancho.trozos.length - 1][1];
-    resto = [[desde, Math.max(desde, ai)], [Math.max(desde, af), fin]];
-  }
+  const resto = r.gancho.quitar ? restarTramos([[desde, fin]], huecosGancho(r.gancho)) : [[desde, fin]];
   return [...r.gancho.trozos, ...resto].map(([x, y]) => [x, Math.min(y, fin)]).filter(([x, y]) => y - x > 0.05);
 }
 
@@ -250,6 +292,9 @@ export function recetaDeTitulo(p, g, texto) {
 
 // ---------- Editar un vídeo montado ----------
 
+// Los trozos de un gancho ([[primera, última]…]); los de antes tenían uno solo
+const tramosDe = (g) => (g ? g.tramos || (g.tramo ? [g.tramo] : []) : []);
+
 export function EditarVideo({ p, d, v, cerrar, hacer }) {
   const c = p.clips[0] || {};
   const ganchos = c.ganchosVid || [];
@@ -263,12 +308,12 @@ export function EditarVideo({ p, d, v, cerrar, hacer }) {
   const elegirGancho = (val) => {
     if (val === '0') poner({ gancho: null, inicio: 0 });
     else if (val === 'otro') setEligiendo(true);
-    else { const a = ganchos[Number(val) - 1]; poner({ gancho: { tramo: a.tramo, trozos: a.trozos, quitar: a.quitar, texto: a.texto, duracion: a.duracion, g: Number(val) }, inicio: c.inicio?.tiempo || 0 }); }
+    else { const a = ganchos[Number(val) - 1]; poner({ gancho: { tramo: a.tramo, tramos: a.tramos || [a.tramo], trozos: a.trozos, huecos: huecosGancho(a), quitar: a.quitar, texto: a.texto, duracion: a.duracion, g: Number(val) }, inicio: c.inicio?.tiempo || 0 }); }
   };
   const cambios = () => {
     const o = {};
     if (r.titulo !== inicial.titulo) o.titulo = r.titulo;
-    if (JSON.stringify(r.gancho?.tramo || null) !== JSON.stringify(inicial.gancho?.tramo || null)) o.gancho = r.gancho ? (r.gancho.g > 0 && ganchoSel !== 'otro' ? { g: r.gancho.g } : { tramo: r.gancho.tramo, quitar: r.gancho.quitar }) : null;
+    if (JSON.stringify(tramosDe(r.gancho)) !== JSON.stringify(tramosDe(inicial.gancho))) o.gancho = r.gancho ? (r.gancho.g > 0 && ganchoSel !== 'otro' ? { g: r.gancho.g } : { tramos: tramosDe(r.gancho), quitar: r.gancho.quitar }) : null;
     if (r.gancho && Boolean(r.gancho.quitar) !== Boolean(inicial.gancho?.quitar)) o.quitar = Boolean(r.gancho.quitar);
     if (JSON.stringify(r.tituloEstilo) !== JSON.stringify(estiloTitulo(inicial.tituloEstilo || p.titulo_estilo))) o.tituloEstilo = r.tituloEstilo;
     if (JSON.stringify(r.subEstilo) !== JSON.stringify(estiloSubs(inicial.subEstilo || p.sub_estilo))) o.subEstilo = r.subEstilo;
@@ -298,10 +343,10 @@ export function EditarVideo({ p, d, v, cerrar, hacer }) {
         </>
       )}
     >
-      {eligiendo && <ElegirTramo p={p} inicial={r.gancho?.tramo || null} quitarInicial={r.gancho?.quitar ?? true} cerrar={() => setEligiendo(false)} onElegir={(tramo, quitar) => {
+      {eligiendo && <ElegirTramo p={p} inicial={r.gancho ? tramosDe(r.gancho) : null} quitarInicial={r.gancho?.quitar ?? true} cerrar={() => setEligiendo(false)} onElegir={(tramos, quitar) => {
         api(`/api/motor/proyectos/${p.id}/palabras`).then(({ palabras }) => {
-          const pal = palabras.slice(tramo[0], tramo[1] + 1);
-          poner({ gancho: { tramo, trozos: [[pal[0][0], pal[pal.length - 1][1]]], quitar, texto: pal.map((w) => w[2]).join(' '), duracion: pal[pal.length - 1][1] - pal[0][0], g: 0 }, inicio: r.gancho ? r.inicio : c.inicio?.tiempo || 0 });
+          const trozos = tramos.map(([x, y]) => [palabras[x][0], palabras[y][1]]);
+          poner({ gancho: { tramo: [Math.min(...tramos.map((t) => t[0])), Math.max(...tramos.map((t) => t[1]))], tramos, trozos, huecos: trozos, quitar, texto: tramos.map(([x, y]) => palabras.slice(x, y + 1).map((w) => w[2]).join(' ')).join(' … '), duracion: trozos.reduce((t, [x, y]) => t + (y - x), 0), g: 0 }, inicio: r.gancho ? r.inicio : c.inicio?.tiempo || 0 });
           setEligiendo(false);
         });
       }} />}

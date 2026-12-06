@@ -113,6 +113,15 @@ document.fonts.ready.then(() => {
 // Las palabras del vídeo pasadas al tiempo del vídeo montado (partes = trozos del original en orden) y agrupadas en
 // frases cortas: como mucho 4 palabras o 22 letras, y se corta en las pausas y en los signos de puntuación.
 // Cada frase lleva sus palabras con su tiempo (para el karaoke y el palabra a palabra).
+// Quita de unos tramos de tiempo [[a, b]…] los huecos [[x, y]…] (lo que se lleva el gancho de su sitio)
+export function restarTramos(tramos, huecos = []) {
+  let r = tramos.map(([a, b]) => [a, b]);
+  for (const [x, y] of huecos) r = r.flatMap(([a, b]) => (y <= a || x >= b ? [[a, b]] : [[a, Math.max(a, x)], [Math.min(b, y), b]]));
+  return r.filter(([a, b]) => b - a > 0.05);
+}
+// Los huecos que deja un gancho (uno por trozo elegido; los de antes, de un solo trozo, no los guardaban)
+export const huecosGancho = (g) => (g?.huecos?.length ? g.huecos : g?.trozos?.length ? [[g.trozos[0][0], g.trozos[g.trozos.length - 1][1]]] : []);
+
 export function trozosSubtitulos(palabras, partes, { maxPalabras = SUBTITULOS.maxPalabras, maxLetras = SUBTITULOS.maxLetras } = {}) {
   const enVideo = [];
   let base = 0;

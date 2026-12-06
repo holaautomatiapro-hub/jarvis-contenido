@@ -7,7 +7,7 @@ import { rutaFfmpeg, lanzarNavegador } from './diseno/motor.js';
 import { transcribir as sttTranscribir, sttConfigurado } from './stt.js';
 import { ajustes, rows } from './db.js';
 import { enMadrid } from './stories-drive.js';
-import { ALTO_TITULO, ANIMACIONES, FUENTES, SUBTITULOS, TITULO, cuadrosSubtitulos, estiloSubs, estiloTitulo, fuenteDe, htmlSubtitulo, htmlTitulo, limpiarTitulo, srcDatos, trozosSubtitulos } from '../web/src/lib/estiloReel.js';
+import { ALTO_TITULO, ANIMACIONES, FUENTES, SUBTITULOS, TITULO, cuadrosSubtitulos, estiloSubs, estiloTitulo, fuenteDe, htmlSubtitulo, htmlTitulo, limpiarTitulo, srcDatos, trozosSubtitulos, restarTramos, huecosGancho } from '../web/src/lib/estiloReel.js';
 
 // Motor de reels (Laboratorio → Motor): grabas UNA vez y salen muchas versiones distintas para publicarlas como reels
 // de prueba, poco a poco, todo el mes. Dos modos:
@@ -396,6 +396,38 @@ export function validarApertura(par, palabras, { desde = 6, inicio = 0, min = 2,
     riesgoMeta(texto),
   ].filter(Boolean);
   return { tramo: [a, b], trozos, duracion: +dura.toFixed(2), tiempos: [palabras[a][0], palabras[b][1]], texto, aviso: avisos.join(' · ') || null };
+}
+
+// Un gancho hecho con uno o varios trozos de la transcripción (se montan seguidos, en el orden en que se eligen)
+export function validarTramos(lista, palabras, { min = 0.5, max = GANCHO.maxAjuste } = {}) {
+  const ts = (Array.isArray(lista) ? lista : []).filter((t) => Array.isArray(t)).slice(0, 8);
+  if (!ts.length) return { error: 'no está en el vídeo' };
+  const partes = [];
+  for (const t of ts) {
+    const r = validarApertura(t, palabras, { min: 0, max: Infinity, estricto: false });
+    if (r.error) return ts.length > 1 ? { error: `tiene un trozo que ${r.error}` } : r;
+    partes.push(r);
+  }
+  for (let i = 0; i < partes.length; i++) for (let j = i + 1; j < partes.length; j++) {
+    const [x, y] = [partes[i].tramo, partes[j].tramo];
+    if (x[0] <= y[1] && y[0] <= x[1]) return { error: 'tiene trozos que se pisan' };
+  }
+  const trozos = partes.flatMap((r) => r.trozos);
+  const dura = trozos.reduce((s, [x, y]) => s + (y - x), 0);
+  if (dura < min) return { error: `dura menos de ${min} segundos` };
+  if (dura > max) return { error: `dura ${dura.toFixed(1)} s (como mucho ${Math.round(max)})` };
+  const texto = partes.map((r) => r.texto).join(' … ');
+  const avisos = [partes[0].aviso && /mitad de frase/.test(partes[0].aviso) ? 'empieza a mitad de frase: comprueba que sigue siendo verdad' : null, riesgoMeta(texto)].filter(Boolean);
+  return {
+    tramo: [Math.min(...partes.map((r) => r.tramo[0])), Math.max(...partes.map((r) => r.tramo[1]))],
+    tramos: partes.map((r) => r.tramo),
+    trozos,
+    huecos: partes.map((r) => [r.trozos[0][0], r.trozos[r.trozos.length - 1][1]]),
+    duracion: +dura.toFixed(2),
+    tiempos: [partes[0].tiempos[0], partes[partes.length - 1].tiempos[1]],
+    texto,
+    aviso: avisos.join(' · ') || null,
+  };
 }
 
 export function validarVariantes(respuesta, palabras, duracion, { apertura = false, minimo = 2 } = {}) {
@@ -950,8 +982,9 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
         if (g > 5) throw new MotorError('Como mucho 5 ganchos');
         let nuevo = g <= n ? { ...c.ganchosVid[g - 1] } : { montaje: 'avance', quitar: true, encaje: null };
         if (typeof cambios.cambiarGancho.quitar === 'boolean') nuevo.quitar = cambios.cambiarGancho.quitar;
-        if (Array.isArray(cambios.cambiarGancho.tramo)) {
-          const r = validarApertura(cambios.cambiarGancho.tramo, p.palabras, { min: 0.5, max: GANCHO.maxAjuste, estricto: false });
+        const elegidos = Array.isArray(cambios.cambiarGancho.tramos) ? cambios.cambiarGancho.tramos : Array.isArray(cambios.cambiarGancho.tramo) ? [cambios.cambiarGancho.tramo] : null;
+        if (elegidos) {
+          const r = validarTramos(elegidos, p.palabras);
           if (r.error) throw new MotorError(`El gancho ${r.error}`);
           nuevo = { ...nuevo, ...r };
         } else if (g > n) throw new MotorError('Elige el trozo de la transcripción');
@@ -1201,7 +1234,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
     if (g && !ap) throw new MotorError('Ese gancho ya no existe');
     return {
       titulo: it.t,
-      gancho: ap ? { tramo: ap.tramo, trozos: ap.trozos, quitar: Boolean(ap.quitar), texto: ap.texto, duracion: ap.duracion, g } : null,
+      gancho: ap ? { tramo: ap.tramo, tramos: ap.tramos || [ap.tramo], trozos: ap.trozos, huecos: huecosGancho(ap), quitar: Boolean(ap.quitar), texto: ap.texto, duracion: ap.duracion, g } : null,
       inicio: ap ? c.inicio?.tiempo || 0 : 0,
       caption: captionDe(c, g, k),
       tituloEstilo: p.titulo_estilo,
@@ -1311,10 +1344,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
                 } else {
                   const desde = rec.inicio || 0;
                   let resto = [[desde, fin]];
-                  if (ap.quitar) {
-                    const [ai, af] = [ap.trozos[0][0], ap.trozos[ap.trozos.length - 1][1]];
-                    resto = [[desde, Math.max(desde, ai)], [Math.max(desde, af), fin]];
-                  }
+                  if (ap.quitar) resto = restarTramos(resto, huecosGancho(ap));
                   resto = recortar(resto);
                   if (!resto.length) throw new MotorError('No queda vídeo después del gancho');
                   partes = [{ ...cuerpo, trozos: resto }];
@@ -1458,14 +1488,14 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
     if ('gancho' in cambios) {
       const g = cambios.gancho;
       if (!g) rec = { ...rec, gancho: null, inicio: 0 };
-      else if (Array.isArray(g.tramo)) {
-        const r = validarApertura(g.tramo, p.palabras, { min: 0.5, max: GANCHO.maxAjuste, estricto: false });
+      else if (Array.isArray(g.tramos) || Array.isArray(g.tramo)) {
+        const r = validarTramos(Array.isArray(g.tramos) ? g.tramos : [g.tramo], p.palabras);
         if (r.error) throw new MotorError(`El gancho ${r.error}`);
-        rec = { ...rec, gancho: { tramo: r.tramo, trozos: r.trozos, quitar: g.quitar ?? rec.gancho?.quitar ?? true, texto: r.texto, duracion: r.duracion, g: 0 }, inicio: rec.gancho ? rec.inicio : c?.inicio?.tiempo || 0 };
+        rec = { ...rec, gancho: { tramo: r.tramo, tramos: r.tramos, trozos: r.trozos, huecos: r.huecos, quitar: g.quitar ?? rec.gancho?.quitar ?? true, texto: r.texto, duracion: r.duracion, g: 0 }, inicio: rec.gancho ? rec.inicio : c?.inicio?.tiempo || 0 };
       } else if (Number(g.g) >= 1) {
         const ap = c?.ganchosVid?.[Number(g.g) - 1];
         if (!ap) throw new MotorError('Ese gancho ya no existe');
-        rec = { ...rec, gancho: { tramo: ap.tramo, trozos: ap.trozos, quitar: Boolean(ap.quitar), texto: ap.texto, duracion: ap.duracion, g: Number(g.g) }, inicio: c?.inicio?.tiempo || 0 };
+        rec = { ...rec, gancho: { tramo: ap.tramo, tramos: ap.tramos || [ap.tramo], trozos: ap.trozos, huecos: huecosGancho(ap), quitar: Boolean(ap.quitar), texto: ap.texto, duracion: ap.duracion, g: Number(g.g) }, inicio: c?.inicio?.tiempo || 0 };
       }
     }
     if (typeof cambios.quitar === 'boolean' && rec.gancho) rec.gancho = { ...rec.gancho, quitar: cambios.quitar };

@@ -9,8 +9,8 @@ import { createVault } from '../server/vault.js';
 import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
-import { frases, montarCuerpos, tramos, planCola, argsRender, createMotor, limpiarTramo, validarClips, lineasTitulo, leerCaptions, createTitulador, TITULO, validarApertura, promptVariantes, promptGanchos, validarGanchos, promptTitulosGanchos, leerTitulosGanchos, validarInicio, riesgoMeta, trozosSubtitulos, listaSubtitulos } from '../server/motor-reels.js';
-import { ALTO_TITULO, cuadrosSubtitulos, estiloSubs, estiloTitulo, marcadoSubtitulo } from '../web/src/lib/estiloReel.js';
+import { frases, montarCuerpos, tramos, planCola, argsRender, createMotor, limpiarTramo, validarClips, lineasTitulo, leerCaptions, createTitulador, TITULO, validarApertura, promptVariantes, promptGanchos, validarGanchos, promptTitulosGanchos, leerTitulosGanchos, validarTramos, validarInicio, riesgoMeta, trozosSubtitulos, listaSubtitulos } from '../server/motor-reels.js';
+import { ALTO_TITULO, restarTramos, cuadrosSubtitulos, estiloSubs, estiloTitulo, marcadoSubtitulo } from '../web/src/lib/estiloReel.js';
 
 // Un guion de 6 frases (la última, la llamada a la acción), con el tiempo de cada palabra
 const PALABRAS = [
@@ -448,16 +448,17 @@ describe('Motor de reels', () => {
       assert.equal(motor.proyecto(p.id).versiones[0].estado, 'lista');
       assert.equal(jarvis.leerPieza(v1.pieza.id).caption, 'Caption nuevo');
       const n = dibujados.length;
-      motor.editarVersion(v1.id, { titulo: 'Un título\\nnuevo', subtitulos: false, gancho: { tramo: [11, 12], quitar: true } });
+      motor.editarVersion(v1.id, { titulo: 'Un título\\nnuevo', subtitulos: false, gancho: { tramos: [[11, 12], [4, 5]], quitar: true } });
       assert.equal(motor.proyecto(p.id).versiones[0].estado, 'pendiente');
       assert.throws(() => motor.editarVersion(v2.id, { titulo: 'x' }), /Espera/);
       await esperar(() => !motor.proyecto(p.id).trabajando);
       vs = motor.proyecto(p.id).versiones;
       assert.equal(vs[0].estado, 'lista', vs[0].error);
-      assert.deepEqual([vs[0].receta.titulo, vs[0].receta.subtitulos, vs[0].receta.gancho.texto, vs[0].receta.caption], ['Un título\nnuevo', false, 'Resultado: funciona.', 'Caption nuevo']);
+      assert.deepEqual([vs[0].receta.titulo, vs[0].receta.subtitulos, vs[0].receta.gancho.texto, vs[0].receta.caption], ['Un título\nnuevo', false, 'Resultado: funciona. … Primero esto.', 'Caption nuevo']);
+      assert.deepEqual(vs[0].receta.gancho.tramos, [[11, 12], [4, 5]], 'un gancho de dos trozos, en el orden elegido');
       assert.equal(dibujados.length, n + 1, 'solo se vuelve a montar ese vídeo');
       assert.equal(subtitulados.length, 3, 'sin subtítulos');
-      assert.ok(Math.abs(vs[0].revision.duracion - 10) < 0.5, `gancho sacado de su sitio: dura lo mismo (${vs[0].revision.duracion} s)`);
+      assert.ok(Math.abs(vs[0].revision.duracion - 10) < 0.5, `los dos trozos salen de su sitio: dura lo mismo (${vs[0].revision.duracion} s)`);
       assert.throws(() => motor.editarVersion(v2.id, { encuadre: 'doble' }), /vídeo de arriba/);
 
       // Validar: a la biblioteca, al Reel AI Engine o programado por ti (feed o reel de prueba)
@@ -565,6 +566,14 @@ describe('Motor de reels', () => {
     for (const r of [/Escribe 2 títulos/, /Gancho 1: «Diez minutos\.»/, /Gancho 2: «Es la bienvenida\.»/, /2 grupos/]) assert.match(pt, r);
     assert.deepEqual(leerTitulosGanchos('{"ganchos":[{"titulos":[{"titulo":"A (x)","gancho":"a"}]},{"titulos":[{"titulo":"B\\\\nC","gancho":"b"}]}]}', 2), [[{ t: 'A', linea: 'a' }], [{ t: 'B\nC', linea: 'b' }]]);
     assert.equal(leerTitulosGanchos('{"ganchos":[{"titulos":[]}]}', 1), null);
+    // Un gancho con varios trozos: se montan seguidos, en el orden elegido, y cada uno deja su hueco
+    const vt = validarTramos([[21, 22], [12, 16]], HISTORIA);
+    assert.deepEqual([vt.texto, vt.tramo, vt.tramos], ['Diez minutos. … Un cliente tardaba tres días.', [12, 22], [[21, 22], [12, 16]]]);
+    assert.equal(vt.huecos.length, 2);
+    assert.ok(vt.huecos[0][0] > vt.huecos[1][0], 'primero el trozo que elegiste primero');
+    assert.match(validarTramos([[12, 16], [14, 18]], HISTORIA).error, /se pisan/);
+    assert.match(validarTramos([[12, 16], [3, 99]], HISTORIA).error, /un trozo que no está/);
+    assert.deepEqual(restarTramos([[0, 16]], [[10, 11.5], [5.5, 7.7]]), [[0, 5.5], [7.7, 10], [11.5, 16]]);
 
     const ff = await rutaFfmpeg();
     const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-ganchos-'));
