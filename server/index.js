@@ -390,7 +390,6 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
     app.get('/api/rotacion/fondo', h((req) => ({ fondo: rotacion.fondo({ tipo: req.query.tipo ? String(req.query.tipo) : null, nivel: req.query.nivel ? String(req.query.nivel) : null }) })));
     app.get('/api/rotacion/candidatas', h(() => ({ piezas: rotacion.candidatas() })));
     app.post('/api/rotacion/fondo', h((req) => rotacion.anadirDeBiblioteca(req.body || {}), true));
-    app.post('/api/rotacion/fondo/clasificar', h((req) => rotacion.clasificarEnFondo(Array.isArray(req.body?.ids) ? req.body.ids : []), true));
     app.patch('/api/rotacion/fondo/:id', h((req) => rotacion.cambiarFondo(req.params.id, req.body || {}), true));
     app.delete('/api/rotacion/fondo/:id', h((req) => (req.query.todo ? rotacion.eliminarFondo(req.params.id) : rotacion.quitarFondo(req.params.id)), true));
     app.post('/api/rotacion/fondo/eliminar', h((req) => rotacion.eliminarVarias(req.body?.ids), true));

@@ -9,7 +9,7 @@ import { createVault } from '../server/vault.js';
 import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
-import { huecos, alternar, elegir, agrupar, leerTipo, leerCaptions, promptTipo, promptCaptions, argsFoto, argsVideoAudio, createRotacion, resumenPanel, rendimiento, valorFranjas, colocar } from '../server/rotacion.js';
+import { huecos, alternar, elegir, agrupar, leerCaptions, promptCaptions, argsFoto, argsVideoAudio, createRotacion, resumenPanel, rendimiento, valorFranjas, colocar } from '../server/rotacion.js';
 
 describe('Rotación', () => {
   test('30 publicaciones de 7:00 a 22:00, repartidas', () => {
@@ -34,9 +34,9 @@ describe('Rotación', () => {
 
   test('qué sale: lo que aún no ha salido, las stories nuevas y, para llenar, lo publicado más antiguo (no lo de ayer)', () => {
     const f = (id, o = {}) => ({ id, tipo: 'exito', veces: 1, ultima: '2026-12-01', pendiente: false, activa: true, ...o });
-    const fondo = [f(1, { veces: 0 }), f(2, { veces: 0, story_id: 'S2' }), f(3, { veces: 0, pendiente: true }), f(4, { ultima: '2026-12-04' }), f(5, { ultima: '2026-12-04' }), f(6, { ultima: '2026-11-20' }), f(7, { ultima: '2026-12-03' }), f(8, { tipo: null }), f(9, { activa: false })];
+    const fondo = [f(1, { veces: 0 }), f(2, { veces: 0, story_id: 'S2' }), f(3, { veces: 0, pendiente: true }), f(4, { ultima: '2026-12-04' }), f(5, { ultima: '2026-12-04' }), f(6, { ultima: '2026-11-20' }), f(7, { ultima: '2026-12-03' }), f(8, { tipo: null, ultima: '2026-12-02' }), f(9, { activa: false })];
     const a = elegir({ fondo, n: 6 });
-    assert.deepEqual(a.elegidos.map((x) => x.id), [3, 1, 2, 6, 7, 4], 'lo que esperaba hueco, lo nuevo, la story y luego lo más antiguo');
+    assert.deepEqual(a.elegidos.map((x) => x.id), [3, 1, 2, 6, 8, 7], 'lo que esperaba hueco, lo nuevo, la story y luego lo más antiguo (aunque no tenga tipo; lo pausado no)');
     assert.deepEqual(a.pendientes, []);
     const b = elegir({ fondo, n: 2 });
     assert.deepEqual(b.elegidos.map((x) => x.id), [3, 1]);
@@ -66,10 +66,12 @@ describe('Rotación', () => {
   });
 
   test('lo que pide a JARVIS y cómo lo lee', () => {
-    assert.match(promptTipo({ fotos: ['/x/a.jpg'] }), /grabado:.*hablando a cámara[\s\S]*testimonio[\s\S]*exito[\s\S]*reflexion[\s\S]*personal[\s\S]*cta/);
-    assert.deepEqual(leerTipo('ok {"tipo":"exito","descripcion":"Un pago de 3.500 €"}'), { tipo: 'exito', descripcion: 'Un pago de 3.500 €' });
-    assert.equal(leerTipo('{"tipo":"otro"}'), null);
-    const pc = promptCaptions([{ tipo: 'cta', descripcion: 'Comenta TALLER' }]);
+    const pc = promptCaptions([{ descripcion: 'Comenta TALLER' }]);
+    assert.doesNotMatch(pc, /herramienta Read/, 'sin imagen no le pide que mire nada');
+    const conVista = promptCaptions([{ contexto: 'Mi primer pago', vista: '/x/a.jpg' }, { transcripcion: 'Hola a todos' }]);
+    assert.match(conVista, /herramienta Read/);
+    assert.match(conVista, /1\. Texto que lo acompañaba: «Mi primer pago» · Imagen: \/x\/a\.jpg/);
+    assert.match(conVista, /2\. Dice: «Hola a todos»/);
     assert.match(pc, /SIN llamada a la acción/);
     assert.match(pc, /nunca inventes cifras/);
     assert.deepEqual(leerCaptions('{"captions":["Uno (relleno)","Dos"]}', 2), ['Uno', 'Dos']);
@@ -109,10 +111,7 @@ describe('Rotación', () => {
       const pedidos = [];
       const redactar = async ({ prompt }) => {
         pedidos.push(prompt);
-        if (/herramienta Read/.test(prompt)) {
-          for (const f of prompt.match(/\S+\.(?:jpg|jpeg|png)/g)) assert.ok(existsSync(f), 'la imagen existe mientras JARVIS la mira');
-          return '{"tipo":"reflexion","descripcion":"Una frase sobre constancia"}';
-        }
+        if (/herramienta Read/.test(prompt)) for (const f of prompt.match(/\S+\.(?:jpg|jpeg|png)/g)) assert.ok(existsSync(f), 'la imagen existe mientras JARVIS la mira');
         const n = Number(prompt.match(/para cada uno de estos (\d+) reels/)[1]);
         return JSON.stringify({ captions: [...Array(n)].map((_, i) => `Gancho ${i + 1}`) });
       };
@@ -131,43 +130,44 @@ describe('Rotación', () => {
       rot.ponerAjustes({ porDia: 3, desde: '10:00', hasta: '20:00', cierre: 'Comenta «PALABRA» y te lo envío👇🏼' });
       assert.throws(() => rot.ponerAjustes({ porDia: 99 }), /Entre 1 y 50/);
 
-      // Entra lo de la biblioteca con su tipo
+      // Entra lo de la biblioteca, sin clasificar
       assert.equal(rot.candidatas().length, 3);
-      rot.anadirDeBiblioteca({ piezas: [p1.id], tipo: 'exito' });
-      rot.anadirDeBiblioteca({ piezas: [p2.id], tipo: 'grabado' });
-      rot.anadirDeBiblioteca({ piezas: [p3.id], tipo: 'personal' });
+      rot.anadirDeBiblioteca({ piezas: [p1.id, p2.id] });
+      rot.anadirDeBiblioteca({ piezas: [p3.id] });
+      assert.ok(rot.fondo().every((f) => f.activa), 'todo entra directo al Engine');
       assert.equal(rot.candidatas().length, 0);
 
-      // Plan de mañana: 3 publicaciones a 10:00, 15:00 y 20:00, alternando tipos, con caption nuevo + cierre
+      // Plan de mañana: 3 publicaciones a 10:00, 15:00 y 20:00, alternando fotos y vídeos, con caption nuevo + cierre
       const r = await rot.planificar('2026-12-05');
       assert.equal(r.programadas, 3, JSON.stringify(r));
       const plan = rot.verPlan('2026-12-05');
       assert.deepEqual(plan.map((x) => x.hora), ['10:00', '15:00', '20:00']);
-      assert.equal(new Set(plan.map((x) => x.tipo)).size, 3);
+      assert.deepEqual(plan.map((x) => x.clase), ['video', 'foto', 'video'], 'la foto entre los dos vídeos');
+      assert.ok(pedidos.some((q) => /herramienta Read/.test(q)), 'JARVIS mira la foto y un fotograma de cada vídeo para el caption');
       for (const x of plan) {
         assert.match(x.pieza.caption, /^Gancho \d\n\nComenta «PALABRA» y te lo envío👇🏼$/);
         assert.equal(jarvis.leerPieza(x.pieza.id).fecha, '2026-12-05');
       }
       assert.equal(marcadas.length, 3, 'JARVIS las publica solo');
-      const de = (tipo) => plan.find((x) => x.tipo === tipo).pieza.archivo;
+      const pieza = (id) => rot.fondo().find((f) => f.id === id)?.pieza_id;
+      const de = (p) => plan.find((x) => pieza(x.fondo.id) === p.id).pieza.archivo;
       const sonido = (a) => spawnSync(ff, ['-hide_banner', '-i', archivos.ruta(a.path)], { encoding: 'utf8' }).stderr;
-      assert.match(sonido(de('exito')), /Duration: 00:00:07/, 'la foto sale como un vídeo de 7 s');
-      assert.match(sonido(de('exito')), /Audio: aac/);
-      assert.equal(de('grabado').path, jarvis.leerPieza(p2.id).archivos[0].path, 'donde hablas tú: tu vídeo tal cual, sin audio del banco');
-      assert.notEqual(de('personal').path, jarvis.leerPieza(p3.id).archivos[0].path);
-      assert.match(sonido(de('personal')), /Audio: aac/, 'el vídeo sin voz lleva el audio del banco');
+      assert.match(sonido(de(p1)), /Duration: 00:00:07/, 'la foto sale como un vídeo de 7 s');
+      assert.match(sonido(de(p1)), /Audio: aac/);
+      assert.equal(de(p2).path, jarvis.leerPieza(p2.id).archivos[0].path, 'donde hablas tú: tu vídeo tal cual, sin audio del banco');
+      assert.notEqual(de(p3).path, jarvis.leerPieza(p3.id).archivos[0].path);
+      assert.match(sonido(de(p3)), /Audio: aac/, 'el vídeo sin voz lleva el audio del banco');
       assert.equal((await rot.planificar('2026-12-05')).yaEstaba, true, 'no se duplica');
 
       // Lo del día 5 ya ha salido: vuelve a la cola
       const salir = (fecha) => { for (const x of rot.verPlan(fecha)) db.prepare("UPDATE piezas SET ig_estado = 'publicado' WHERE id = ?").run(x.pieza.id); };
       salir('2026-12-05');
-      // Por la noche: entra la story del día (a la biblioteca y al fondo), JARVIS la clasifica y se planifica el día siguiente
+      // Por la noche: entra la story del día (a la biblioteca y al fondo, sin clasificar) y se planifica el día siguiente
       rot.ponerAjustes({ activa: true, porDia: 4 });
       ahora = new Date('2026-12-05T23:05:00');
       assert.equal(await rot.revisar(), 'noche');
       const story = rot.fondo().find((f) => f.story_id === 'S1');
-      assert.equal(story.tipo, 'reflexion');
-      assert.equal(story.descripcion, 'Una frase sobre constancia');
+      assert.equal(story.activa, true, 'la story entra directa al Engine');
       assert.equal(jarvis.leerPieza(story.pieza_id).carpeta, 'Stories/2026-12-04');
       const manana = rot.verPlan('2026-12-06');
       assert.equal(manana.length, 4);
@@ -182,7 +182,7 @@ describe('Rotación', () => {
       // Si el día ya estaba preparado y entra algo nuevo después, se añade sin tocar lo que había
       const antes = rot.verPlan('2026-12-07').map((x) => x.pieza.id);
       const p4 = jarvis.crearPieza({ titulo: 'Otra', estado: 'listo', archivos: [await guardar(foto, 'otra.jpg', 'image/jpeg')] });
-      rot.anadirDeBiblioteca({ piezas: [p4.id], tipo: 'exito' });
+      rot.anadirDeBiblioteca({ piezas: [p4.id] });
       const r7b = await rot.planificar('2026-12-07', { completar: true });
       assert.equal(r7b.programadas, 1, JSON.stringify(r7b));
       const despues = rot.verPlan('2026-12-07');
@@ -192,24 +192,24 @@ describe('Rotación', () => {
       // Si ese día ya está completo, lo nuevo va al siguiente día con hueco (y en ese día, solo lo nuevo)
       rot.ponerAjustes({ porDia: 5 });
       const p5 = jarvis.crearPieza({ titulo: 'Story de hoy', estado: 'listo', archivos: [await guardar(foto, 'hoy.jpg', 'image/jpeg')] });
-      const nueva = rot.anadirDeBiblioteca({ piezas: [p5.id], tipo: 'personal' });
+      const nueva = rot.anadirDeBiblioteca({ piezas: [p5.id] });
       const rep = await rot.completarYRepartir('2026-12-07');
       assert.equal(rep.programadas, 0, 'el 7 ya tenía sus 5');
       assert.deepEqual(rep.otrosDias, [{ fecha: '2026-12-08', programadas: 1 }]);
       assert.equal(rot.verPlan('2026-12-07').length, 5);
-      assert.deepEqual(rot.verPlan('2026-12-08').map((x) => x.pieza.titulo.startsWith('Personal')), [true]);
+      assert.deepEqual(rot.verPlan('2026-12-08').map((x) => x.pieza.titulo.startsWith('Engine · 2026-12-08')), [true]);
       // Lo programado por otro lado (Grok, tú) también llena el día
       for (let i = 0; i < 5; i++) { const g = jarvis.crearPieza({ titulo: `De Grok ${i}`, estado: 'listo', formato: 'reel', fecha: '2026-12-09', hora: `1${i}:00` }); db.prepare('UPDATE piezas SET publicar_ig = 1 WHERE id = ?').run(g.id); }
       assert.equal((await rot.planificar('2026-12-09')).lleno, true, 'el 9 ya está completo con lo de Grok');
       assert.ok(nueva);
       const e = await rot.estado();
-      assert.equal(e.fondo.porTipo.reflexion, 1);
+      assert.deepEqual([e.fondo.total, e.fondo.fotos, e.fondo.videos, e.fondo.revisar], [6, 4, 2, 0]);
       assert.ok(e.registro.some((r) => /2026-12-06: 4 programadas/.test(r.detalle)));
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
 
-test('las stories de un tipo que no entra solo (tú hablando) se quedan apartadas hasta que decides: meterlas o eliminarlas', { timeout: 60_000 }, async () => {
+test('las stories entran directas al Engine, sin clasificar; las eliminadas no se vuelven a traer y lo que estaba «Por decidir» entra', { timeout: 60_000 }, async () => {
   const ff = await rutaFfmpeg();
   const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-rotacion-'));
   try {
@@ -221,41 +221,43 @@ test('las stories de un tipo que no entra solo (tú hablando) se quedan apartada
     const bytes = readFileSync(foto);
     const stories = [{ id: 'S1', tipo: 'imagen', media_url: 'https://cdn.ejemplo/S1.jpg' }, { id: 'S2', tipo: 'imagen', media_url: 'https://cdn.ejemplo/S2.jpg' }];
     let bajadas = 0;
+    let pedidos = 0;
     const fetchImpl = async () => { bajadas++; return new Response(bytes); };
-    // JARVIS las clasifica por orden: S1 eres tú hablando, S2 una captura de éxito
-    const orden = ['grabado', 'exito'];
-    const rot = createRotacion({ db, jarvis, archivos, instagram: { stories: async () => ({ stories }) }, fetchImpl, dirAudios: path.join(dir, 'a'), dirRevision: path.join(dir, 'rev'), redactar: async () => `{"tipo":"${orden.shift()}","descripcion":"x"}`, esperaMs: 20 });
-    assert.equal(rot.config().deStories.grabado, false);
-    assert.equal(rot.config().deStories.testimonio, true);
+    const rot = createRotacion({ db, jarvis, archivos, instagram: { stories: async () => ({ stories }) }, fetchImpl, dirAudios: path.join(dir, 'a'), dirRevision: path.join(dir, 'rev'), redactar: async () => { pedidos++; return '{}'; }, esperaMs: 20 });
+    assert.equal(rot.config().deStories, undefined, 'ya no hay tipos que elegir');
     const r = await rot.ingerir();
     assert.equal(r.nuevas, 2);
-    for (let i = 0; i < 200 && rot.fondo().some((f) => !f.tipo); i++) await new Promise((ok) => setTimeout(ok, 50));
     await new Promise((ok) => setTimeout(ok, 100));
-    const fondo = rot.fondo();
-    assert.deepEqual(fondo.map((f) => f.story_id), ['S2'], 'en el Engine solo entra la captura de éxito');
-    const apartadas = rot.fondo({ tipo: 'revisar' });
-    assert.deepEqual(apartadas.map((f) => [f.story_id, f.tipo, f.activa, f.revisar]), [['S1', 'grabado', false, true]], 'la tuya hablando se queda «Por decidir», sin publicarse');
-    assert.ok(jarvis.listarPiezas().some((p) => p.origen_ref === 'story:S1'), 'y sigue en la biblioteca');
-    assert.equal((await rot.estado()).fondo.revisar, 1);
+    assert.equal(pedidos, 0, 'JARVIS no clasifica nada');
+    assert.deepEqual(rot.fondo().map((f) => [f.story_id, f.activa, f.revisar]).sort(), [['S1', true, false], ['S2', true, false]]);
+    assert.equal(rot.fondo({ tipo: 'revisar' }).length, 0);
+    assert.equal(rot.fondo({ tipo: 'foto' }).length, 2);
+    assert.equal(rot.fondo({ tipo: 'video' }).length, 0);
     const antes = bajadas;
     const r2 = await rot.ingerir();
     assert.equal(r2.nuevas, 0);
     assert.equal(r2.yaEstaban, 2, 'no se vuelven a bajar');
     assert.equal(bajadas, antes);
-    // Meterla en el Engine…
-    rot.meterVarias([apartadas[0].id]);
-    assert.deepEqual(rot.fondo().map((f) => f.story_id).sort(), ['S1', 'S2']);
-    assert.equal(rot.fondo({ tipo: 'revisar' }).length, 0);
-    // …o eliminarla: fuera de la biblioteca y no se vuelve a traer
-    rot.eliminarFondo(apartadas[0].id);
+    // Eliminarla: fuera de la biblioteca y no se vuelve a traer
+    const s1 = rot.fondo().find((f) => f.story_id === 'S1');
+    rot.eliminarFondo(s1.id);
     assert.ok(!jarvis.listarPiezas().some((p) => p.origen_ref === 'story:S1'));
     assert.equal((await rot.ingerir()).nuevas, 0, 'la eliminada no se vuelve a bajar');
+    // Al actualizar: lo que se quedó «Por decidir» por su tipo entra en el Engine (una vez)
+    const s2 = rot.fondo().find((f) => f.story_id === 'S2');
+    db.prepare('UPDATE rotacion_fondo SET activa = 0, revisar = 1 WHERE id = ?').run(s2.id);
+    db.prepare("DELETE FROM ajustes WHERE clave = 'rotacion_sin_tipos'").run();
+    createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a') });
+    assert.deepEqual(rot.fondo().map((f) => [f.story_id, f.activa, f.revisar]), [['S2', true, false]]);
+    // …y lo que pausas tú se queda pausado
+    rot.cambiarFondo(s2.id, { activa: false });
+    createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a') });
+    assert.equal(rot.fondo()[0].activa, false);
     // Al actualizar: las que antes se borraban solas en las últimas horas se pueden volver a traer (una vez)
     db.prepare("INSERT INTO rotacion_descartadas (story_id, tipo, creado) VALUES ('VIEJA', 'grabado', datetime('now','localtime','-3 days'))").run();
     db.prepare("DELETE FROM ajustes WHERE clave = 'rotacion_rescate_descartadas'").run();
     createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a') });
     assert.deepEqual(db.prepare('SELECT story_id FROM rotacion_descartadas').all().map((r) => r.story_id), ['VIEJA'], 'S1 (de hoy) se olvida; la de hace 3 días ya no está en Instagram');
-    assert.ok(rot.ponerAjustes({ deStories: { grabado: true } }).deStories.grabado);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -366,7 +368,7 @@ test('autopublicación: programa ya los huecos libres, lo publicado vuelve al fi
     const rot = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), ahora: () => ahora, esperaMs: 5 });
     rot.ponerAjustes({ porDia: 3, desde: '10:00', hasta: '20:00', porDelante: 3 });
     // Vídeos donde hablas tú: salen tal cual (sin audio del banco)
-    const nueva = async (t) => { const p = jarvis.crearPieza({ titulo: t, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `${t}.mp4`, mime: 'video/mp4' })] }); rot.anadirDeBiblioteca({ piezas: [p.id], tipo: 'grabado' }); return rot.fondo().find((f) => f.pieza_id === p.id).id; };
+    const nueva = async (t) => { const p = jarvis.crearPieza({ titulo: t, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `${t}.mp4`, mime: 'video/mp4' })] }); rot.anadirDeBiblioteca({ piezas: [p.id] }); return rot.fondo().find((f) => f.pieza_id === p.id).id; };
     const [A, B, C, D, E] = [await nueva('A'), await nueva('B'), await nueva('C'), await nueva('D'), await nueva('E')];
     const ids = (fecha) => rot.verPlan(fecha).map((x) => x.fondo.id);
 
