@@ -404,6 +404,16 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   // Las versiones de un mismo vídeo del Laboratorio forman una familia (ver agrupar): orden = título × 100 + gancho
   if (!columnas.has('familia')) db.exec('ALTER TABLE rotacion_fondo ADD COLUMN familia TEXT');
   if (!columnas.has('orden')) db.exec('ALTER TABLE rotacion_fondo ADD COLUMN orden INTEGER');
+  // Las que se programaron pero no se pudieron marcar para Instagram (p. ej. faltaba Supabase): se reintenta en cada vuelta
+  const colPlan = new Set(rows(db.prepare('PRAGMA table_info(rotacion_plan)')).map((c) => c.name));
+  if (!colPlan.has('sin_marcar')) {
+    db.exec('ALTER TABLE rotacion_plan ADD COLUMN sin_marcar INTEGER NOT NULL DEFAULT 0');
+    // Las de antes de esta columna: lo programado por delante que se quedó sin la casilla de Instagram
+    try {
+      db.prepare(`UPDATE rotacion_plan SET sin_marcar = 1 WHERE pieza_id IS NOT NULL AND fecha >= date('now','localtime')
+        AND pieza_id IN (SELECT id FROM piezas WHERE COALESCE(publicar_ig, 0) = 0 AND ig_estado IS NULL)`).run();
+    } catch { /* nada */ }
+  }
   // Antes se borraban: las desechadas en las últimas 26 h se olvidan una vez para poder traerlas de nuevo (Instagram
   // da las stories durante 24 h)
   if (!aj.leer('rotacion_rescate_descartadas', false)) {
@@ -759,10 +769,13 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
           const r = await renderizar(f, tmp);
           const caption = [cuerpos?.[i] || '', c.cierre].map((x) => String(x || '').trim()).filter(Boolean).join('\n\n') || null;
           const p = jarvis.crearPieza({ titulo: `Engine · ${fecha} ${hora}`, estado: 'listo', formato: 'reel', carpeta: 'Rotación', archivos: [r.archivo], caption, fecha, hora, origen_ref: `rotacion:${f.id}`, origen: 'dashboard', registrarActividad: false });
-          db.prepare('INSERT INTO rotacion_plan (fecha, hora, fondo_id, pieza_id, render) VALUES (?, ?, ?, ?, ?)').run(fecha, hora, f.id, p.id, r.nuevo ? r.archivo.path : null);
+          const fila = db.prepare('INSERT INTO rotacion_plan (fecha, hora, fondo_id, pieza_id, render) VALUES (?, ?, ?, ?, ?)').run(fecha, hora, f.id, p.id, r.nuevo ? r.archivo.path : null);
           db.prepare('UPDATE rotacion_fondo SET veces = veces + 1, ultima = ? WHERE id = ?').run(fecha, f.id);
           if (publicadorIg) {
-            try { publicadorIg.marcar(p.id, true); } catch (e) { fallos.push(`${hora}: ${e.message}`); }
+            try { publicadorIg.marcar(p.id, true); } catch (e) {
+              fallos.push(`${hora}: ${e.message}`);
+              db.prepare('UPDATE rotacion_plan SET sin_marcar = 1 WHERE id = ?').run(fila.lastInsertRowid);
+            }
           }
           hechas++;
         } catch (e) {
@@ -840,16 +853,35 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   // La autopublicación: lo nuevo se pone delante (apartando republicaciones) y los huecos libres se llenan; lo que ya se
   // publicó vuelve así al final de la cola. Lo hace solo cada 15 minutos con el Engine en marcha, y al momento con
   // «Programar ya».
+  // Lo programado que se quedó sin la casilla «Publicar sola en Instagram» (no se podía publicar entonces) se marca en
+  // cuanto se puede. Lo que ya pasó de hora no se publica tarde.
+  function remarcar() {
+    if (!publicadorIg?.marcar || publicadorIg.estado?.()?.motivo) return { marcadas: 0, error: publicadorIg?.estado?.()?.motivo || null };
+    const hoy = dia();
+    const ya = ahora().toTimeString().slice(0, 5);
+    let marcadas = 0;
+    let error = null;
+    for (const pl of rows(db.prepare('SELECT * FROM rotacion_plan WHERE sin_marcar = 1 ORDER BY fecha, hora'))) {
+      const p = piezaDe(pl.pieza_id);
+      const quitar = () => db.prepare('UPDATE rotacion_plan SET sin_marcar = 0 WHERE id = ?').run(pl.id);
+      if (!p || p.publicar_ig || p.ig_estado || pl.fecha < hoy || (pl.fecha === hoy && (p.hora || pl.hora) <= ya)) { quitar(); continue; }
+      try { publicadorIg.marcar(p.id, true); quitar(); marcadas++; } catch (e) { error = e.message; }
+    }
+    if (marcadas) apuntar('cola', `${marcadas} ${marcadas === 1 ? 'publicación programada se ha marcado' : 'publicaciones programadas se han marcado'} para salir solas en Instagram`);
+    return { marcadas, error };
+  }
+
   async function ciclo() {
     if (enCiclo || trabajando) return { ocupado: true, programadas: 0, dias: [], adelantadas: 0 };
     enCiclo = true;
     try {
+      const { marcadas } = remarcar();
       const nuevas = agrupar((enlazarLaboratorio(), conTipo()), enCola()).filter((f) => f.activa && !f.veces).length;
       const apartadas = desplazar(nuevas);
       const r = await rellenar();
       if (r.programadas || apartadas) apuntar('cola', `${r.programadas} programadas (${r.dias.map((x) => `${x.fecha}: ${x.programadas}`).join(', ')})${apartadas ? ` · ${apartadas} republicaciones se retrasan para dejar sitio a lo nuevo` : ''}${r.errores.length ? ` · ${r.errores.length} con error` : ''}`);
       aj.guardar('rotacion_ciclo', ahora().getTime());
-      return { ...r, adelantadas: Math.min(nuevas, apartadas), nuevas };
+      return { ...r, adelantadas: Math.min(nuevas, apartadas), nuevas, marcadas };
     } finally {
       enCiclo = false;
       alCambiar();
@@ -941,6 +973,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       cupo: await cupoMeta(),
       jarvis: Boolean(redactar),
       instagram: publicadorIg?.estado?.() || { disponible: false },
+      sinMarcar: db.prepare('SELECT COUNT(*) AS n FROM rotacion_plan WHERE sin_marcar = 1').get().n,
     };
   }
 

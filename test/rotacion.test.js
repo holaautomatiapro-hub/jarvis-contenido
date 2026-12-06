@@ -406,3 +406,43 @@ test('autopublicación: programa ya los huecos libres, lo publicado vuelve al fi
     assert.equal(await rot.revisar(), 'cola');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('lo programado cuando aún no se podía publicar (p. ej. faltaba Supabase) se marca solo en cuanto se puede; lo que ya pasó de hora, no', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-marcar-'));
+  try {
+    const db = openDb(':memory:');
+    const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+    const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+    const vid = path.join(dir, 'v.mp4');
+    writeFileSync(vid, 'x');
+    let ahora = new Date('2026-12-10T08:00:00');
+    let motivo = 'Falta dónde subir los archivos para Instagram';
+    const marcadas = [];
+    const publicadorIg = { estado: () => ({ disponible: true, motivo }), marcar: (id) => { if (motivo) throw new Error(motivo); marcadas.push(id); db.prepare('UPDATE piezas SET publicar_ig = 1 WHERE id = ?').run(id); } };
+    const rot = createRotacion({ db, jarvis, archivos, publicadorIg, dirAudios: path.join(dir, 'a'), ahora: () => ahora, esperaMs: 5 });
+    rot.ponerAjustes({ porDia: 2, desde: '10:00', hasta: '20:00', porDelante: 2 });
+    for (const t of ['A', 'B', 'C', 'D']) { const p = jarvis.crearPieza({ titulo: t, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `${t}.mp4`, mime: 'video/mp4' })] }); rot.anadirDeBiblioteca({ piezas: [p.id] }); }
+    assert.equal((await rot.ciclo()).programadas, 4);
+    assert.equal(marcadas.length, 0);
+    const e = await rot.estado();
+    assert.equal(e.sinMarcar, 4, 'se quedan esperando la casilla de Instagram');
+    assert.match(e.instagram.motivo, /Falta dónde subir/);
+    // Se arregla a las 12:00: la de las 10:00 de hoy ya pasó (no sale tarde); las demás se marcan en la siguiente vuelta
+    motivo = null;
+    ahora = new Date('2026-12-10T12:00:00');
+    const r = await rot.ciclo();
+    assert.equal(r.marcadas, 3, JSON.stringify(r));
+    const porHora = Object.fromEntries(rot.verPlan('2026-12-10').map((x) => [x.hora, marcadas.includes(x.pieza.id)]));
+    assert.deepEqual(porHora, { '10:00': false, '20:00': true });
+    assert.equal((await rot.estado()).sinMarcar, 0);
+    assert.equal((await rot.ciclo()).marcadas, 0, 'no se repite');
+    // Al actualizar: lo que ya estaba programado por delante sin la casilla también entra a reintentarse
+    const sinCasilla = jarvis.crearPieza({ titulo: 'De antes', estado: 'listo', fecha: '2099-01-01', hora: '10:00' });
+    db.prepare("INSERT INTO rotacion_plan (fecha, hora, fondo_id, pieza_id) VALUES ('2099-01-01', '10:00', 1, ?)").run(sinCasilla.id);
+    db.exec('ALTER TABLE rotacion_plan DROP COLUMN sin_marcar');
+    createRotacion({ db, jarvis, archivos, publicadorIg, dirAudios: path.join(dir, 'a'), ahora: () => ahora });
+    const esperan = db.prepare('SELECT pieza_id FROM rotacion_plan WHERE sin_marcar = 1').all().map((x) => x.pieza_id);
+    assert.ok(esperan.includes(sinCasilla.id), 'la de antes sin casilla');
+    assert.ok(!marcadas.some((id) => esperan.includes(id)), 'las ya marcadas no');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

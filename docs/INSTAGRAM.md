@@ -423,6 +423,9 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
 - **Audio:** las fotos salen como un vídeo de 7 s. Las fotos llevan un audio de tu banco (van rotando); los vídeos
   mantienen su sonido y solo llevan uno del banco si no tienen audio. Por la API no se puede usar la música
   de Instagram: sube audios propios o libres de derechos.
+- Si algo se programó cuando aún no se podía publicar (p. ej. faltaba Supabase), se queda esperando y el Engine lo
+  avisa arriba; en cuanto se arregla, lo marca solo para salir en Instagram en la siguiente vuelta (o al pulsar
+  «Programar ya»). Lo que ya pasó de hora no se publica tarde.
 - JARVIS las publica solo a su hora. Ves el plan de hoy y de mañana con su estado, el cupo de publicaciones de Meta y lo
   último que ha hecho. Con «En pausa» no prepara días nuevos (lo ya programado sigue saliendo).
 - Si antes lo hacía otro asistente (p. ej. Grok), quítale esa tarea antes de ponerla en marcha para no publicar dos
