@@ -105,6 +105,7 @@ export default function Rotacion() {
                   <b>{d.fondo.porTipo[t.id]}</b><span>{t.nombre}</span><small>{a.conAudio[t.id] ? 'con audio' : 'con su sonido'}</small>
                 </button>
               ))}
+              {d.fondo.revisar > 0 && <button className="rot-tipo rot-revisar" style={{ '--c': 'var(--marca-naranja)' }} onClick={() => setVerFondo('revisar')}><b>{d.fondo.revisar}</b><span>Por decidir</span><small>stories que no entran solas</small></button>}
               {d.fondo.sinTipo > 0 && <button className="rot-tipo" style={{ '--c': 'var(--muted)' }} onClick={() => setVerFondo('sin')}><b>{d.fondo.sinTipo}</b><span>Sin tipo</span><small>{d.fondo.clasificando ? 'JARVIS clasificando…' : 'elige el tipo'}</small></button>}
             </div>
             <small className="t-dim">Todo lo publicado un día se vuelve a publicar al siguiente, en otro orden y con otro caption.{d.fondo.pendientes ? ` ${d.fondo.pendientes} esperan hueco para mañana.` : ''}</small>
@@ -135,7 +136,7 @@ function Ajustes({ a, tipos, hacer }) {
       </div>
       <label className="lab-check rot-aprender"><input type="checkbox" checked={f.aprender !== false} onChange={(e) => setF({ ...f, aprender: e.target.checked })} /><span><b>Aprender de los resultados</b><small className="t-dim">Repite delante lo que más se ve, deja descansar lo flojo y pone lo mejor a las mejores horas. Apagado, se republica todo cada día.</small></span></label>
       <div className="label motor-sub">Qué entra solo de las stories</div>
-      <small className="t-dim">JARVIS mira cada story: las de los tipos sin marcar no se guardan (ni en la biblioteca ni en el Engine).</small>
+      <small className="t-dim">JARVIS mira cada story: las de los tipos marcados entran solas en el Engine. Las demás se guardan en la biblioteca y quedan en «Por decidir» hasta que las metes o las eliminas.</small>
       <div className="rot-audios-tipo">
         {tipos.map((t) => <label key={t.id} className="lab-check"><input type="checkbox" checked={Boolean(f.deStories?.[t.id])} onChange={(e) => setF({ ...f, deStories: { ...f.deStories, [t.id]: e.target.checked } })} />{t.nombre}</label>)}
       </div>
@@ -159,16 +160,26 @@ function Fondo({ tipo: cual, tipos, onClose }) {
   const [lista, recargar] = useRecurso(nivel ? `/api/rotacion/fondo?nivel=${nivel}` : `/api/rotacion/fondo?tipo=${tipo}`, null);
   const [error, setError] = useState(null);
   const hacer = async (fn) => { setError(null); try { await fn(); recargar(); } catch (e) { setError(e.message); } };
-  const nombre = nivel ? NIVELES[nivel] : tipo === 'sin' ? 'Sin tipo' : tipos.find((t) => t.id === tipo)?.nombre;
+  const nombre = nivel ? NIVELES[nivel] : tipo === 'sin' ? 'Sin tipo' : tipo === 'revisar' ? 'Por decidir' : tipos.find((t) => t.id === tipo)?.nombre;
   const items = lista?.fondo || [];
+  const revisar = tipo === 'revisar';
+  const eliminar = (ids) => window.confirm(ids.length === 1 ? '¿Eliminarla? Se borra de la biblioteca y no se vuelve a traer.' : `¿Eliminar las ${ids.length}? Se borran de la biblioteca y no se vuelven a traer.`) && hacer(() => api('/api/rotacion/fondo/eliminar', { method: 'POST', body: { ids } }));
+  const meter = (ids) => hacer(() => api('/api/rotacion/fondo/meter', { method: 'POST', body: { ids } }));
   return (
     <Modal titulo={`El fondo · ${nombre} (${items.length})`} onClose={onClose} ancho={980}>
       {error && <div className="aviso error">{error}</div>}
+      {revisar && items.length > 0 && (
+        <div className="motor-fila">
+          <small className="t-dim" style={{ flex: 1 }}>Stories de un tipo que no entra solo en el Engine (lo eliges en Ajustes). No se publican ni se borran hasta que tú decidas.</small>
+          <button className="btn" onClick={() => meter(items.map((x) => x.id))}><Icon name="check" size={14} />Meter todas</button>
+          <button className="btn btn-sec" onClick={() => eliminar(items.map((x) => x.id))}><Icon name="trash" size={14} />Eliminar todas</button>
+        </div>
+      )}
       {tipo === 'sin' && items.length > 0 && <div className="motor-fila"><button className="btn btn-sec" onClick={() => hacer(() => api('/api/rotacion/fondo/clasificar', { method: 'POST', body: { ids: items.map((x) => x.id) } }))}><Icon name="sparkle" size={14} />Que JARVIS los clasifique</button></div>}
       {!lista ? <div className="vacio">Cargando…</div> : !items.length ? <div className="vacio">No hay nada de este tipo.</div> : (
         <div className="rot-fondo">
           {items.map((x) => (
-            <div key={x.id} className={`rot-ficha${x.activa ? '' : ' apagada'}`}>
+            <div key={x.id} className={`rot-ficha${x.activa || revisar ? '' : ' apagada'}`}>
               <Mini a={x.archivo} />
               <small title={x.descripcion || ''}>{x.descripcion || x.archivo?.nombre}</small>
               {x.error && <small className="motor-err">{x.error}</small>}
@@ -178,10 +189,17 @@ function Fondo({ tipo: cual, tipos, onClose }) {
                 <option value="">Sin tipo</option>
                 {tipos.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
               </select>
+              {revisar ? (
+                <div className="motor-fila">
+                  <button className="chip on" onClick={() => meter([x.id])}><Icon name="check" />Meter en el Engine</button>
+                  <button className="chip" onClick={() => eliminar([x.id])}><Icon name="trash" />Eliminar</button>
+                </div>
+              ) : (
               <div className="motor-fila">
                 <button className="chip" onClick={() => hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'PATCH', body: { activa: !x.activa } }))}>{x.activa ? 'Pausar' : 'Reactivar'}</button>
                 <button className="chip" onClick={() => window.confirm('¿Sacarla del Engine? (Sigue en la biblioteca.)') && hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'DELETE' }))}><Icon name="x" />Sacar</button>
               </div>
+              )}
             </div>
           ))}
         </div>

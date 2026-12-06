@@ -183,7 +183,7 @@ describe('Rotación', () => {
   });
 });
 
-test('las stories de un tipo que no quieres (tú hablando) no se guardan ni se vuelven a bajar', { timeout: 60_000 }, async () => {
+test('las stories de un tipo que no entra solo (tú hablando) se quedan apartadas hasta que decides: meterlas o eliminarlas', { timeout: 60_000 }, async () => {
   const ff = await rutaFfmpeg();
   const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-rotacion-'));
   try {
@@ -206,14 +206,29 @@ test('las stories de un tipo que no quieres (tú hablando) no se guardan ni se v
     for (let i = 0; i < 200 && rot.fondo().some((f) => !f.tipo); i++) await new Promise((ok) => setTimeout(ok, 50));
     await new Promise((ok) => setTimeout(ok, 100));
     const fondo = rot.fondo();
-    assert.deepEqual(fondo.map((f) => f.story_id), ['S2'], 'solo entra la captura de éxito');
-    assert.ok(!jarvis.listarPiezas().some((p) => p.origen_ref === 'story:S1'), 'tampoco se queda en la biblioteca');
-    assert.ok(jarvis.listarPiezas().some((p) => p.origen_ref === 'story:S2'));
+    assert.deepEqual(fondo.map((f) => f.story_id), ['S2'], 'en el Engine solo entra la captura de éxito');
+    const apartadas = rot.fondo({ tipo: 'revisar' });
+    assert.deepEqual(apartadas.map((f) => [f.story_id, f.tipo, f.activa, f.revisar]), [['S1', 'grabado', false, true]], 'la tuya hablando se queda «Por decidir», sin publicarse');
+    assert.ok(jarvis.listarPiezas().some((p) => p.origen_ref === 'story:S1'), 'y sigue en la biblioteca');
+    assert.equal((await rot.estado()).fondo.revisar, 1);
     const antes = bajadas;
     const r2 = await rot.ingerir();
     assert.equal(r2.nuevas, 0);
-    assert.equal(r2.yaEstaban, 2, 'la descartada no se vuelve a bajar');
+    assert.equal(r2.yaEstaban, 2, 'no se vuelven a bajar');
     assert.equal(bajadas, antes);
+    // Meterla en el Engine…
+    rot.meterVarias([apartadas[0].id]);
+    assert.deepEqual(rot.fondo().map((f) => f.story_id).sort(), ['S1', 'S2']);
+    assert.equal(rot.fondo({ tipo: 'revisar' }).length, 0);
+    // …o eliminarla: fuera de la biblioteca y no se vuelve a traer
+    rot.eliminarFondo(apartadas[0].id);
+    assert.ok(!jarvis.listarPiezas().some((p) => p.origen_ref === 'story:S1'));
+    assert.equal((await rot.ingerir()).nuevas, 0, 'la eliminada no se vuelve a bajar');
+    // Al actualizar: las que antes se borraban solas en las últimas horas se pueden volver a traer (una vez)
+    db.prepare("INSERT INTO rotacion_descartadas (story_id, tipo, creado) VALUES ('VIEJA', 'grabado', datetime('now','localtime','-3 days'))").run();
+    db.prepare("DELETE FROM ajustes WHERE clave = 'rotacion_rescate_descartadas'").run();
+    createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a') });
+    assert.deepEqual(db.prepare('SELECT story_id FROM rotacion_descartadas').all().map((r) => r.story_id), ['VIEJA'], 'S1 (de hoy) se olvida; la de hace 3 días ya no está en Instagram');
     assert.ok(rot.ponerAjustes({ deStories: { grabado: true } }).deStories.grabado);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

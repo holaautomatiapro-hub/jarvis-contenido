@@ -406,6 +406,14 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     detalle TEXT
   )`);
   const aj = ajustes(db);
+  // Las stories de un tipo que no entra solo se quedan apartadas («Por decidir») hasta que tú las metes o las eliminas
+  if (!rows(db.prepare('PRAGMA table_info(rotacion_fondo)')).some((c) => c.name === 'revisar')) db.exec('ALTER TABLE rotacion_fondo ADD COLUMN revisar INTEGER NOT NULL DEFAULT 0');
+  // Antes se borraban: las desechadas en las últimas 26 h se olvidan una vez para poder traerlas de nuevo (Instagram
+  // da las stories durante 24 h)
+  if (!aj.leer('rotacion_rescate_descartadas', false)) {
+    try { db.prepare("DELETE FROM rotacion_descartadas WHERE creado >= datetime('now','localtime','-26 hours')").run(); } catch { /* nada */ }
+    aj.guardar('rotacion_rescate_descartadas', true);
+  }
   mkdirSync(dirAudios, { recursive: true });
   const config = () => {
     const c = { ...AJUSTES, ...aj.leer('rotacion', {}) };
@@ -415,7 +423,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   const sumar = (f, n) => { const d = new Date(`${f}T12:00:00`); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
   const apuntar = (que, detalle) => { db.prepare('INSERT INTO rotacion_registro (fecha, que, detalle) VALUES (?, ?, ?)').run(ahora().toISOString(), que, detalle ? String(detalle).slice(0, 1000) : null); };
   const json = (v, d) => { try { return v ? JSON.parse(v) : d; } catch { return d; } };
-  const fila = (f) => (f ? { ...f, archivo: json(f.archivo, null), activa: Boolean(f.activa), pendiente: Boolean(f.pendiente) } : null);
+  const fila = (f) => (f ? { ...f, archivo: json(f.archivo, null), activa: Boolean(f.activa), pendiente: Boolean(f.pendiente), revisar: Boolean(f.revisar) } : null);
   const leerFondo = (id) => fila(db.prepare('SELECT * FROM rotacion_fondo WHERE id = ?').get(Number(id)));
   const piezaDe = (id) => { try { return id ? jarvis.leerPieza(id) : null; } catch { return null; } };
 
@@ -532,9 +540,30 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       if (c.tipo !== null && !TIPO[c.tipo]) throw new RotacionError('Tipo no válido');
       db.prepare('UPDATE rotacion_fondo SET tipo = ?, error = NULL WHERE id = ?').run(c.tipo, f.id);
     }
-    if ('activa' in c) db.prepare('UPDATE rotacion_fondo SET activa = ? WHERE id = ?').run(c.activa ? 1 : 0, f.id);
+    if ('activa' in c) db.prepare('UPDATE rotacion_fondo SET activa = ?, revisar = 0 WHERE id = ?').run(c.activa ? 1 : 0, f.id);
     alCambiar();
     return leerFondo(f.id);
+  }
+  // Eliminar del todo: una story se borra de la biblioteca y se apunta para no volver a traerla; lo demás solo sale del
+  // Engine (sigue en la biblioteca)
+  function eliminarFondo(id) {
+    const f = leerFondo(id);
+    if (!f) return { ok: true };
+    if (f.story_id) descartarStory(f, f.tipo, 'eliminada por ti');
+    else db.prepare('DELETE FROM rotacion_fondo WHERE id = ?').run(f.id);
+    alCambiar();
+    return { ok: true };
+  }
+  function eliminarVarias(ids = []) {
+    const lista = (Array.isArray(ids) ? ids : []).map(Number).filter(Boolean).slice(0, 500);
+    for (const id of lista) eliminarFondo(id);
+    return { eliminadas: lista.length };
+  }
+  function meterVarias(ids = []) {
+    const lista = (Array.isArray(ids) ? ids : []).map(Number).filter(Boolean).slice(0, 500);
+    for (const id of lista) db.prepare('UPDATE rotacion_fondo SET activa = 1, revisar = 0 WHERE id = ?').run(id);
+    alCambiar();
+    return { metidas: lista.length };
   }
   function quitarFondo(id) {
     db.prepare('DELETE FROM rotacion_fondo WHERE id = ?').run(Number(id));
@@ -545,7 +574,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const ultimoPlan = new Map(rows(db.prepare('SELECT fondo_id, MAX(fecha) AS f FROM rotacion_plan GROUP BY fondo_id')).map((r) => [r.fondo_id, r.f]));
     const ap = aprendizaje();
     const hoy = dia();
-    return conTipo().filter((f) => (tipo === 'sin' ? !f.tipo : tipo ? f.tipo === tipo : true)).map((f) => {
+    return conTipo().filter((f) => (tipo === 'revisar' ? f.revisar : f.revisar ? false : tipo === 'sin' ? !f.tipo : tipo ? f.tipo === tipo : true)).map((f) => {
       const hasta = descansaHasta(f, ap);
       return { ...conRendimiento(f, ap), transcripcion: undefined, proxima: ultimoPlan.get(f.id) || null, descansaHasta: hasta && hasta > hoy ? hasta : null };
     }).filter((f) => (nivel === 'descansando' ? f.descansaHasta : nivel === 'sin-datos' ? !f.medida : nivel ? f.nivel === nivel : true))
@@ -589,19 +618,22 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       if (!r) throw new RotacionError('JARVIS no ha dicho de qué tipo es');
       db.prepare('UPDATE rotacion_fondo SET tipo = COALESCE(tipo, ?), descripcion = ?, transcripcion = ?, error = NULL WHERE id = ?').run(r.tipo, r.descripcion, transcripcion.slice(0, 3000) || null, f.id);
       const tipo = f.tipo || r.tipo;
-      if (f.story_id && !config().deStories[tipo]) { descartarStory(f, tipo); return { ...r, descartada: true }; }
+      if (f.story_id && !config().deStories[tipo]) {
+        db.prepare('UPDATE rotacion_fondo SET activa = 0, revisar = 1 WHERE id = ?').run(f.id);
+        apuntar('stories', `Story apartada (${TIPO[tipo]?.nombre || tipo}): ese tipo no entra solo; está en «Por decidir» hasta que la metas o la elimines`);
+        return { ...r, apartada: true };
+      }
       return r;
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
-  // Una story de un tipo que no quieres (p. ej. tú hablando): fuera del fondo y de la biblioteca, y apuntada para no
-  // volver a bajarla
-  function descartarStory(f, tipo) {
+  // Una story que eliminas: fuera del fondo y de la biblioteca, y apuntada para no volver a bajarla
+  function descartarStory(f, tipo, motivo = null) {
     db.prepare('INSERT OR IGNORE INTO rotacion_descartadas (story_id, tipo) VALUES (?, ?)').run(String(f.story_id), tipo);
     db.prepare('DELETE FROM rotacion_fondo WHERE id = ?').run(f.id);
     const borrar = new Set([f.archivo?.path].filter(Boolean));
     if (f.pieza_id) { try { for (const a of jarvis.borrarPieza(f.pieza_id).pieza?.archivos || []) borrar.add(a.path); } catch { /* ya no estaba */ } }
     for (const r of borrar) { try { archivos.borrar(r); } catch { /* ya no estaba */ } }
-    apuntar('stories', `Story descartada (${TIPO[tipo]?.nombre || tipo}): ese tipo no entra de las stories`);
+    apuntar('stories', `Story eliminada (${TIPO[tipo]?.nombre || tipo || 'sin tipo'})${motivo ? `: ${motivo}` : ''}`);
   }
   // En segundo plano, de una en una
   function clasificarEnFondo(ids) {
@@ -852,7 +884,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
         const mejores = FRANJAS.map(([a, b], i) => ({ desde: a, hasta: b, valor: ap.valores[i] })).filter((x) => x.valor != null).sort((a, b) => b.valor - a.valor).slice(0, 2);
         return { activa: c.aprender, activo: ap.activo, base: ap.base, medidas: ap.medidas, faltan: Math.max(0, APRENDER.minMedidas - ap.medidas), top: l.filter((f) => f.nivel === 'top').length, flojas: l.filter((f) => f.nivel === 'floja').length, descansando: l.filter((f) => f.hasta && f.hasta > hoyD).length, sinDatos: l.filter((f) => !f.medida).length, mejoresHoras: mejores, reglas: APRENDER };
       })(),
-      fondo: { total: todos.length, activos: todos.filter((f) => f.activa && f.tipo).length, sinTipo: todos.filter((f) => !f.tipo).length, clasificando: clasificando.size, porTipo, pendientes: todos.filter((f) => f.pendiente).length },
+      fondo: { total: todos.length, activos: todos.filter((f) => f.activa && f.tipo).length, sinTipo: todos.filter((f) => !f.tipo && !f.revisar).length, revisar: todos.filter((f) => f.revisar).length, clasificando: clasificando.size, porTipo, pendientes: todos.filter((f) => f.pendiente).length },
       hoy: { fecha: hoy, plan: planHoy, publicadas: planHoy.filter((x) => x.pieza?.ig_estado === 'publicado').length, proxima: planHoy.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null },
       manana: { fecha: sumar(hoy, 1), plan: verPlan(sumar(hoy, 1)) },
       trabajando,
@@ -900,5 +932,5 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return { activa: c.activa, trabajando, clasificando: clasificando.size, publicadas: plan.filter((x) => x.pieza?.ig_estado === 'publicado').length, total: plan.length, proxima: plan.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null };
   }
 
-  return { actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, quitarFondo, clasificarEnFondo, ingerir, planificar, completarYRepartir, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
+  return { actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, clasificarEnFondo, ingerir, planificar, completarYRepartir, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
 }
