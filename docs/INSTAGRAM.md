@@ -320,11 +320,18 @@ y se acuerda del paso en el que te quedaste en cada grabación:
    altura (arrástralos arriba o abajo o usa «Arriba», «Centro», «Abajo», «Muy abajo») y el **movimiento**: fijos, con
    rebote al entrar, karaoke (la palabra que dices se ilumina en tu color) o palabra a palabra. «Ver 10 segundos»
    reproduce el principio de tu vídeo con los subtítulos y el título encima.
-4. **El caption** de cada vídeo (agrupados por arranque): lo escribes tú o pulsas **«Escribir con IA»** (en uno) o
-   **«Escribir todos con IA»**, y JARVIS lo escribe a partir de su título y de lo que dices en el vídeo (una primera
-   línea que engancha con ese título y 2-4 frases con lo que cuentas, nada inventado, sin hashtags). Al final va siempre
-   tu cierre, que escribes una vez. Si no escribes nada, el caption es la frase de ese título, una cita literal del vídeo
-   entre « » y tu cierre.
+   Debajo está **la transcripción**: toca una palabra (con Mayús, varias seguidas) para **escucharla**, **corregir el
+   texto** (sale así en los subtítulos; si escribes tantas palabras como había, cada una conserva su tiempo para el
+   karaoke) o **quitarla del vídeo** (arranques en falso, frases repetidas). **«Quitar muletillas»** marca de una vez
+   los «eh», «em», «mmm» y la primera de dos palabras repetidas seguidas, y **«Quitar los silencios de más de…»** corta
+   las pausas largas (0,3, 0,6, 1 o 1,5 s). Lo quitado se ve tachado, te dice cuánto dura el vídeo después y la vista
+   previa se lo salta. Vale para todos los vídeos de la grabación que montes a partir de ahí (los ya montados no
+   cambian: vuelve a montarlos o edítalos). «Volver a ponerlo todo» y «Texto original» lo deshacen.
+4. **El caption** de cada vídeo (agrupados por arranque): **una sola frase**, la primera línea que engancha, con un dato
+   que dices en el vídeo y el ángulo de su título. **Nunca se repite**: si dos vídeos salen con la misma frase (o una
+   se queda vacía, como al añadir un título a mano), JARVIS reescribe solo las repetidas en segundo plano; las que
+   escribes tú no las toca. «Escribir con IA» (en uno) o «Escribir todos con IA» la vuelven a escribir, distinta de las
+   demás. Al final va siempre tu cierre, que escribes una vez.
 5. **Los vídeos:** cuántos salen («Montar») y, debajo, los ya montados. En cada uno:
    - **Verlo** (también «En grande», con su caption) y **descargarlo**.
    - **Editarlo:** título, gancho (ninguno, otro de tus ganchos o un trozo que eliges en la transcripción, y si sale de

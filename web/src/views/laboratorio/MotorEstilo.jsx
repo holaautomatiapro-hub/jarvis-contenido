@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { api } from '../../lib/api.js';
 import { urlMiniatura } from '../contenido/comun.jsx';
-import { ALTO_TITULO, ANIMACIONES, FUENTES, cssSubs, cuadrosSubtitulos, estiloSubs, estiloTitulo, fontFace, htmlTitulo, marcadoSubtitulo, srcRuta, trozosSubtitulos } from '../../lib/estiloReel.js';
-import { ElegirTramo, VistaPrevia, recetaDeTitulo } from './MotorPiezas.jsx';
+import { ALTO_TITULO, ANIMACIONES, FUENTES, cssSubs, cuadrosSubtitulos, estiloSubs, estiloTitulo, fontFace, htmlTitulo, huecosLimpieza, marcadoSubtitulo, srcRuta, trozosSubtitulos } from '../../lib/estiloReel.js';
+import { ElegirTramo, VistaPrevia, recetaDeTitulo, usePalabras } from './MotorPiezas.jsx';
+import { Transcripcion } from './MotorTexto.jsx';
 
 // Las tres secciones del vídeo entero en el Motor: los títulos (con su estilo y la vista previa de cada uno), los
 // subtítulos (estilo, movimiento, posición y 10 s de vista previa) y el caption. Las vistas previas usan las mismas
@@ -307,10 +308,21 @@ export function SeccionSubtitulos({ p, cambiar, Paso }) {
   const ANCHO = 270;
   const [arr, propsArr] = useArrastre({ escala: ANCHO / 1080, soloVertical: true, alSoltar: (m) => poner({ y: e.y + m.y }, { ya: true }) });
   const desde = p.muestra?.desde || 0;
-  const cuadros = useMemo(() => cuadrosSubtitulos(trozosSubtitulos(p.muestra?.palabras || [], [{ trozos: [[desde, desde + 10]] }]), e.animacion), [p.muestra, e.animacion]);
+  // Toda la transcripción (con lo que has corregido) y lo que has quitado del vídeo: la vista previa se lo salta
+  const dp = usePalabras(p.id, p.palabrasClave || p.palabras);
+  const todas = dp?.palabras || null;
+  const huecos = useMemo(() => (todas ? huecosLimpieza(todas, p.limpieza) : []), [todas, JSON.stringify(p.limpieza)]);
+  const vivas = useMemo(() => {
+    if (!todas) return p.muestra?.palabras || [];
+    const q = new Set(p.limpieza?.quitadas || []);
+    return todas.filter((_, i) => !q.has(i));
+  }, [todas, p.muestra, JSON.stringify(p.limpieza)]);
+  // Los subtítulos al tiempo del vídeo original (t = segundo del original)
+  const cuadros = useMemo(() => cuadrosSubtitulos(trozosSubtitulos(vivas, [{ trozos: [[0, 1e6]] }]), e.animacion), [vivas, e.animacion]);
   // Sin reproducir: la primera frase (en su momento más completo) para ver el estilo
-  const quieto = cuadros.find((x) => x.escala === 1 && (x.visibles ?? 0) >= (x.palabras?.length || 0)) || cuadros[0] || { palabras: ['Así', 'quedan', 'tus', 'subtítulos'], activa: e.animacion === 'karaoke' ? 1 : -1 };
+  const quieto = cuadros.find((x) => x.ini >= desde - 0.01 && x.escala === 1 && (x.visibles ?? 0) >= (x.palabras?.length || 0)) || cuadros[0] || { palabras: ['Así', 'quedan', 'tus', 'subtítulos'], activa: e.animacion === 'karaoke' ? 1 : -1 };
   const cuadro = sonando ? cuadros.find((x) => t >= x.ini && t < x.fin) : quieto;
+  const tramo = useRef(null); // «Escuchar» un trozo de la transcripción: [desde, hasta] del original
   const tituloEstilo = p.titulo_estilo;
   const titulo = p.clips[0]?.listas?.flat()?.[0]?.t;
 
@@ -320,20 +332,41 @@ export function SeccionSubtitulos({ p, cambiar, Paso }) {
     const paso = () => {
       const v = video.current;
       if (v) {
-        if (v.currentTime >= desde + 10 || v.ended) v.currentTime = desde;
-        setT(v.currentTime - desde);
+        let ahora = v.currentTime;
+        // Lo quitado no se ve (salvo al escuchar un trozo: ahí lo oyes tal cual para decidir)
+        const h = !tramo.current && huecos.find(([x, y]) => ahora >= x && ahora < y - 0.02);
+        if (h) {
+          if (!Number.isFinite(h[1])) { v.pause(); setSonando(false); return; }
+          v.currentTime = h[1];
+          ahora = h[1];
+        }
+        const hasta = tramo.current ? tramo.current[1] : desde + 10;
+        if (ahora >= hasta || v.ended) {
+          if (tramo.current) { v.pause(); tramo.current = null; setSonando(false); return; }
+          v.currentTime = desde;
+          ahora = desde;
+        }
+        setT(ahora);
       }
       id = requestAnimationFrame(paso);
     };
     id = requestAnimationFrame(paso);
     return () => cancelAnimationFrame(id);
-  }, [sonando, desde]);
+  }, [sonando, desde, huecos]);
   const tocar = async () => {
     const v = video.current;
     if (!v) return;
     if (sonando) { v.pause(); setSonando(false); return; }
+    tramo.current = null;
     if (v.currentTime < desde || v.currentTime >= desde + 10) v.currentTime = desde;
     try { await v.play(); setSonando(true); } catch { setSonando(false); }
+  };
+  const escuchar = async (a, b) => {
+    const v = video.current;
+    if (!v) return;
+    tramo.current = [a, b];
+    v.currentTime = a;
+    try { await v.play(); setSonando(true); } catch { tramo.current = null; setSonando(false); }
   };
 
   return (
@@ -356,7 +389,7 @@ export function SeccionSubtitulos({ p, cambiar, Paso }) {
           </Lienzo>
           <div className="me-play">
             <button className="btn btn-sec" disabled={!p.bruto} onClick={tocar}><Icon name={sonando ? 'pause' : 'play'} size={14} />{sonando ? 'Parar' : 'Ver 10 segundos'}</button>
-            <small className="t-dim">{sonando ? `${t.toFixed(1)} / 10 s` : p.muestra?.palabras?.length ? 'Con lo que dices al principio del vídeo' : 'Transcribe el vídeo para verlos con tus palabras'}</small>
+            <small className="t-dim">{sonando ? (tramo.current ? 'Escuchando el trozo…' : `${Math.max(0, t - desde).toFixed(1)} / 10 s`) : p.muestra?.palabras?.length ? 'Con lo que dices al principio del vídeo' : 'Transcribe el vídeo para verlos con tus palabras'}</small>
           </div>
         </div>
         <div className="me-controles">
@@ -386,6 +419,13 @@ export function SeccionSubtitulos({ p, cambiar, Paso }) {
           <div className="me-fila">{POSICIONES.map((x) => <button key={x.y} type="button" className={`chip${e.y === x.y ? ' on' : ''}`} onClick={() => poner({ y: x.y }, { ya: true })}>{x.nombre}</button>)}</div>
         </div>
       </div>
+      {p.palabras > 0 && (
+        <div className="mt-bloque">
+          <span className="label">La transcripción</span>
+          <small className="t-dim">Corrige lo que sale en los subtítulos y quita del vídeo las muletillas, los arranques en falso y los silencios. Vale para todos los vídeos de esta grabación que montes a partir de ahora (los ya montados no cambian).</small>
+          <Transcripcion p={p} palabras={todas} cambiar={cambiar} escuchar={escuchar} />
+        </div>
+      )}
     </Paso>
   );
 }

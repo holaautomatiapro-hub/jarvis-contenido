@@ -10,7 +10,7 @@ import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
 import { frases, montarCuerpos, tramos, planCola, argsRender, createMotor, limpiarTramo, validarClips, lineasTitulo, leerCaptions, createTitulador, TITULO, validarApertura, promptVariantes, promptGanchos, validarGanchos, promptTitulosGanchos, leerTitulosGanchos, validarTramos, validarInicio, riesgoMeta, trozosSubtitulos, listaSubtitulos } from '../server/motor-reels.js';
-import { ALTO_TITULO, restarTramos, cuadrosSubtitulos, estiloSubs, estiloTitulo, marcadoSubtitulo } from '../web/src/lib/estiloReel.js';
+import { ALTO_TITULO, restarTramos, huecosLimpieza, sugerirQuitar, cuadrosSubtitulos, estiloSubs, estiloTitulo, marcadoSubtitulo } from '../web/src/lib/estiloReel.js';
 
 // Un guion de 6 frases (la última, la llamada a la acción), con el tiempo de cada palabra
 const PALABRAS = [
@@ -415,7 +415,7 @@ describe('Motor de reels', () => {
       assert.equal(c.tipo, 'entero');
       assert.deepEqual(c.listas[0].map((it) => it.t), ['Primero esto', '¿Funciona de verdad?', 'El orden importa']);
       assert.match(c.aviso, /\(3\)/, 'el «3» del gancho no se dice en el vídeo');
-      assert.equal(c.listas[0][1].base, 'Resultado: funciona.\n\n«Resultado: funciona.»', 'el caption de partida: su frase y la cita (el cierre va al montar)');
+      assert.equal(c.listas[0][1].base, 'Resultado: funciona.', 'el caption de partida: solo su frase (el cierre va al montar)');
       assert.equal(x.total, 3, 'cada título es un vídeo');
       // Añadir uno a mano, cambiarlo y quitarlo
       let y = motor.actualizar(p.id, { anadirTitulo: 'Mi título\\npropio' });
@@ -427,11 +427,13 @@ describe('Motor de reels', () => {
       assert.throws(() => motor.actualizar(p.id, { quitarTitulo: 40 }), /ya no existe/);
       // El caption del 1 a mano y el del 3 escrito por JARVIS
       motor.actualizar(p.id, { captionTitulo: { g: 0, k: 1, texto: 'Mi caption' } });
+      await esperar(() => !motor.proyecto(p.id).escribiendo); // el título añadido a mano se lleva su propio caption
       motor.escribirCaptions(p.id, { items: [{ g: 0, k: 3 }] });
       assert.throws(() => motor.escribirCaptions(p.id), /ya está escribiendo/);
       await esperar(() => !motor.proyecto(p.id).escribiendo);
       assert.match(pedidoCaption, /Título 1: El orden importa/);
-      assert.match(pedidoCaption, /Comenta PALABRA/, 'sabe cuál es tu cierre para no repetirlo');
+      assert.match(pedidoCaption, /UNA SOLA FRASE/);
+      assert.match(pedidoCaption, /ya están en otras versiones[^\n]*\n- Mi caption\n- Resultado: funciona\./, 'no repite los de los otros vídeos');
       const cc = motor.proyecto(p.id).clips[0];
       assert.equal(cc.listas[0][2].cap, '¿Lo haces en este orden?\n\nPrimero esto, luego aquello.');
       assert.equal(cc.listas[0][0].base, 'Mi caption');
@@ -493,9 +495,66 @@ describe('Motor de reels', () => {
       assert.equal(otra.clips[0].listas[0].length, 3);
       assert.deepEqual(otra.versiones.map((v) => [v.clip, v.estado]), [[0, 'aprobada'], [0, 'aprobada']]);
       assert.equal(otra.nuevas, 3);
+      // Limpiar desde la transcripción: corregir una palabra (sale así en los subtítulos) y quitar «Hoy» y los silencios largos
+      let t = motor.actualizar(p.id, { textos: { 13: 'Comenta ya' } });
+      assert.equal(motor.palabras(p.id).palabras[13][2], 'Comenta ya');
+      assert.equal(motor.palabras(p.id).palabras[13][3], 'Comenta', 'se guarda la original para restaurarla');
+      assert.notEqual(t.palabrasClave, otra.palabrasClave, 'la página sabe que tiene que volver a pedirlas');
+      assert.equal(motor.actualizar(p.id, { restaurarTextos: true }).palabrasClave, otra.palabrasClave);
+      motor.actualizar(p.id, { textos: { 13: 'Comenta ya' } });
+      t = motor.actualizar(p.id, { limpieza: { quitadas: [0, 0, 99, -1], silencios: true, pausa: 0.6 } });
+      assert.deepEqual(t.limpieza, { quitadas: [0], silencios: true, pausa: 0.6 });
+      const antes = subtitulados.length;
+      motor.actualizar(p.id, { subEstilo: { animacion: 'karaoke' } });
+      motor.crearVersiones(p.id);
+      await esperar(() => !motor.proyecto(p.id).trabajando);
+      const limpias = motor.proyecto(p.id).versiones.filter((v) => v.clip === 1);
+      assert.equal(limpias.length, 3);
+      for (const v of limpias) assert.ok(Math.abs(v.revision.duracion - 8.64) < 0.25, `sin «Hoy» ni el silencio de 1,2 s (${v.revision.duracion} s)`);
+      const pals = subtitulados.slice(antes)[0].flatMap((x) => x.palabras);
+      assert.ok(pals.includes('Comenta ya') && !pals.includes('Hoy'), 'los subtítulos: con la corrección y sin lo quitado');
       // Volver a los cortes vacía los títulos (son otra cosa)
       assert.equal(motor.actualizar(p.id, { entero: false }).clips.length, 0);
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test('limpiar el vídeo desde la transcripción: muletillas, palabras quitadas y silencios', () => {
+    const w = [[0, 0.3, 'Eh,'], [0.5, 0.9, 'hoy'], [0.9, 1.2, 'el'], [1.2, 1.5, 'el'], [1.5, 2.0, 'reto.'], [3.5, 4.0, 'Mmm'], [4.2, 4.6, 'vale.']];
+    assert.deepEqual(sugerirQuitar(w), [0, 2, 5], 'muletillas y la primera de una palabra repetida');
+    assert.deepEqual(huecosLimpieza(w, null), [], 'sin limpieza no se corta nada');
+    assert.deepEqual(huecosLimpieza(w, { quitadas: [0, 2, 5] }), [[0, 0.44], [0.9, 1.2], [2.12, 4.14]]);
+    assert.deepEqual(huecosLimpieza(w, { quitadas: [], silencios: true, pausa: 1 }), [[2.12, 3.44]], 'solo los silencios de más de 1 s');
+    assert.deepEqual(huecosLimpieza(w, { quitadas: [6] }, 10), [[4.1, 10]], 'lo último quitado se lleva hasta el final');
+    assert.deepEqual(huecosLimpieza(w, { quitadas: [0, 1, 2, 3, 4, 5, 6] }, 10), [[0, 10]]);
+  });
+
+  test('los captions del vídeo entero nunca se repiten: los repetidos (o vacíos) los reescribe JARVIS, los tuyos no se tocan', async () => {
+    const db = openDb(':memory:');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-unicos-'));
+    try {
+      const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+      const pedidos = [];
+      let vuelta = 0;
+      const redactar = async ({ prompt }) => {
+        pedidos.push(prompt);
+        const n = (prompt.match(/^Título \d+:/gm) || []).length;
+        vuelta++;
+        return JSON.stringify({ captions: Array.from({ length: n }, (_, i) => (vuelta === 1 && i === 1 ? 'Frase X.' : `Frase nueva ${vuelta}-${i}.`)) });
+      };
+      const motor = createMotor({ db, jarvis, archivos: createArchivos({ dir: path.join(dir, 'c') }), redactar });
+      const p = motor.crear({ nombre: 'Únicos', modo: 'cortes' });
+      const c = { id: 1, tipo: 'entero', tramos: [[0, 14]], duracion: 9.5, tiempos: [[0, 9.5]], titulos: [], ganchos: [], gancho: '', inicio: null, cita: 'Una cita', ganchosVid: [{ tramo: [4, 5], texto: 'Primero esto.' }],
+        listas: [[{ t: 'A', linea: 'Frase X.', cap: '' }, { t: 'B', linea: 'frase x', cap: '' }], [{ t: 'C', linea: '', cap: '' }, { t: 'D', linea: 'Otra', cap: 'Frase X.' }]] };
+      db.prepare('UPDATE motor_proyectos SET entero = 1, n_ganchos = 2, clips = ?, palabras = ? WHERE id = ?').run(JSON.stringify([c]), JSON.stringify(PALABRAS), p.id);
+      motor.actualizar(p.id, { titulo: { g: 0, k: 1, texto: 'A' } });
+      return (async () => {
+        for (let i = 0; i < 100 && motor.proyecto(p.id).escribiendo; i++) await new Promise((ok) => setTimeout(ok, 20));
+        const x = motor.proyecto(p.id).clips[0].listas.flat();
+        assert.deepEqual(x.map((it) => it.base), ['Frase nueva 1-0.', 'Frase nueva 2-0.', 'Frase nueva 1-2.', 'Frase X.'], 'tu caption gana; el resto, todos distintos y de una frase (sin la cita)');
+        assert.equal(pedidos.length, 2, 'en la segunda vuelta se arregla el que volvió a salir repetido');
+        assert.match(pedidos[0], /- Frase X\./, 'le dice cuáles no puede repetir');
+      })();
+    } finally { setTimeout(() => rmSync(dir, { recursive: true, force: true }), 3000); }
   });
 
   test('las grabaciones de antes (títulos marcados) pasan solas a una lista por entrada', () => {
