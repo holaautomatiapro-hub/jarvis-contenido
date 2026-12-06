@@ -9,7 +9,7 @@ import { createVault } from '../server/vault.js';
 import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
-import { huecos, alternar, elegir, leerTipo, leerCaptions, promptTipo, promptCaptions, argsFoto, argsVideoAudio, createRotacion, resumenPanel, rendimiento, valorFranjas, colocar } from '../server/rotacion.js';
+import { huecos, alternar, elegir, agrupar, leerTipo, leerCaptions, promptTipo, promptCaptions, argsFoto, argsVideoAudio, createRotacion, resumenPanel, rendimiento, valorFranjas, colocar } from '../server/rotacion.js';
 
 describe('Rotación', () => {
   test('30 publicaciones de 7:00 a 22:00, repartidas', () => {
@@ -32,15 +32,37 @@ describe('Rotación', () => {
     assert.deepEqual(o.map((x) => x.id), alternar(items, '2026-12-05').map((x) => x.id), 'el mismo día, el mismo orden');
   });
 
-  test('qué sale: lo nuevo, lo pendiente, TODO lo de ayer y, si falta, lo que lleva más sin salir', () => {
+  test('qué sale: lo que aún no ha salido, las stories nuevas y, para llenar, lo publicado más antiguo (no lo de ayer)', () => {
     const f = (id, o = {}) => ({ id, tipo: 'exito', veces: 1, ultima: '2026-12-01', pendiente: false, activa: true, ...o });
-    const fondo = [f(1, { veces: 0 }), f(2, { veces: 0 }), f(3, { pendiente: true, ultima: '2026-12-02' }), f(4, { ultima: '2026-12-04' }), f(5, { ultima: '2026-12-04' }), f(6, { ultima: '2026-11-20' }), f(7, { ultima: '2026-12-03' }), f(8, { tipo: null }), f(9, { activa: false })];
-    const a = elegir({ fondo, ayer: [4, 5], n: 7 });
-    assert.deepEqual(a.elegidos.map((x) => x.id), [1, 2, 3, 4, 5, 6, 7], 'nuevos, pendiente, los de ayer y luego los más antiguos');
+    const fondo = [f(1, { veces: 0 }), f(2, { veces: 0, story_id: 'S2' }), f(3, { veces: 0, pendiente: true }), f(4, { ultima: '2026-12-04' }), f(5, { ultima: '2026-12-04' }), f(6, { ultima: '2026-11-20' }), f(7, { ultima: '2026-12-03' }), f(8, { tipo: null }), f(9, { activa: false })];
+    const a = elegir({ fondo, n: 6 });
+    assert.deepEqual(a.elegidos.map((x) => x.id), [3, 1, 2, 6, 7, 4], 'lo que esperaba hueco, lo nuevo, la story y luego lo más antiguo');
     assert.deepEqual(a.pendientes, []);
-    const b = elegir({ fondo, ayer: [4, 5], n: 3 });
-    assert.deepEqual(b.elegidos.map((x) => x.id), [1, 2, 3]);
-    assert.deepEqual(b.pendientes, [4, 5], 'lo de ayer que no cabe sale el día siguiente');
+    const b = elegir({ fondo, n: 2 });
+    assert.deepEqual(b.elegidos.map((x) => x.id), [3, 1]);
+    assert.deepEqual(b.pendientes, [2], 'la story que no cabe sale el siguiente día con hueco');
+  });
+
+  test('las versiones de un vídeo del Laboratorio salen de una en una, una por vuelta y en orden de títulos y ganchos', () => {
+    const f = (id, o = {}) => ({ id, tipo: 'grabado', veces: 0, ultima: null, pendiente: false, activa: true, ...o });
+    // 2 títulos × (sin gancho + 2 ganchos): orden = título × 100 + gancho; se crean desordenadas a propósito
+    const versiones = [[0, 2], [1, 0], [0, 0], [1, 1], [0, 1], [1, 2]].map(([t, g], i) => f(10 + i, { familia: 'motor:1:5', orden: t * 100 + g }));
+    let fondo = [f(1, { tipo: 'exito', veces: 1, ultima: '2026-11-01' }), f(2, { tipo: 'cta', veces: 1, ultima: '2026-11-02' }), ...versiones];
+    const ag = agrupar(fondo);
+    assert.equal(ag.length, 3, 'la familia cuenta como una sola pieza');
+    assert.equal(ag.find((x) => x.familia).id, 12, 'primero, sin gancho · título 1');
+    assert.equal(agrupar(fondo, new Set([15])).length, 2, 'si una versión ya está en el plan, la familia no vuelve a entrar');
+    const salen = [];
+    let dia = 1;
+    for (let vuelta = 0; vuelta < 8; vuelta++) {
+      for (const x of elegir({ fondo: agrupar(fondo), n: 3 }).elegidos) {
+        if (x.familia) salen.push(x.orden);
+        fondo = fondo.map((y) => (y.id === x.id ? { ...y, veces: y.veces + 1, ultima: `2026-12-${String(dia).padStart(2, '0')}` } : y));
+      }
+      dia++;
+    }
+    assert.deepEqual(salen, [0, 1, 2, 100, 101, 102, 0, 1], 'una versión por vuelta: sin gancho, gancho 1, gancho 2 con el título 1; luego el título 2; y vuelta a empezar');
+    assert.equal(agrupar(fondo.map((y) => (y.id === 12 ? { ...y, activa: false } : y))).find((x) => x.familia).orden, 2, 'una versión quitada del Engine se salta');
   });
 
   test('lo que pide a JARVIS y cómo lo lee', () => {
@@ -146,7 +168,7 @@ describe('Rotación', () => {
       assert.equal(jarvis.leerPieza(story.pieza_id).carpeta, 'Stories/2026-12-04');
       const manana = rot.verPlan('2026-12-06');
       assert.equal(manana.length, 4);
-      assert.deepEqual(new Set(manana.map((x) => x.fondo.id)), new Set(rot.fondo().map((f) => f.id)), 'la story nueva + TODO lo del día anterior');
+      assert.deepEqual(new Set(manana.map((x) => x.fondo.id)), new Set(rot.fondo().map((f) => f.id)), 'la story nueva + lo publicado más antiguo para llenar');
       assert.equal(await rot.revisar(), null, 'una vez por noche');
       // Con menos piezas que huecos, repartidas por el día
       rot.ponerAjustes({ porDia: 30, desde: '07:00', hasta: '22:00' });
@@ -304,14 +326,12 @@ test('aprende: lo que va bien sale siempre y delante, lo flojo descansa y lo mej
 
   const f = (id, o = {}) => { const x = r.porFondo.get(id); return { id, tipo: 'exito', veces: 2, ultima: '2026-12-01', pendiente: false, activa: true, nivel: x?.nivel || null, ratio: x?.ratio ?? null, ...o }; };
   const fondo = [f(1, { ultima: '2026-12-08' }), f(2, { ultima: '2026-12-09' }), f(3, { ultima: '2026-12-09' }), f(4, { ultima: '2026-12-09' }), f(5), f(6), f(7, { veces: 0, ultima: null })];
-  const a = elegir({ fondo, ayer: [2, 3, 4], n: 4, aprender: true, fecha: '2026-12-10' });
-  assert.deepEqual(a.elegidos.map((x) => x.id), [7, 1, 3, 4], 'lo nuevo, la que mejor va (aunque no saliera ayer) y las de ayer');
+  const a = elegir({ fondo, n: 4, aprender: true, fecha: '2026-12-10' });
+  assert.deepEqual(a.elegidos.map((x) => x.id), [7, 1, 5, 6], 'lo nuevo, la que mejor va y luego lo más antiguo');
   assert.deepEqual(a.descansan, [2], 'la floja que salió ayer descansa');
-  const b = elegir({ fondo, ayer: [2, 3, 4], n: 3, aprender: true, fecha: '2026-12-10' });
-  assert.deepEqual(b.pendientes, [4], 'si no cabe, la que peor va de las de ayer espera');
-  const c = elegir({ fondo, ayer: [2, 3, 4], n: 8, aprender: true, fecha: '2026-12-10' });
-  assert.deepEqual(c.elegidos.map((x) => x.id), [7, 1, 3, 4, 5, 6, 2], 'si no hay con qué llenar el día, sale también la que descansa');
-  assert.ok(elegir({ fondo, ayer: [2, 3, 4], n: 4 }).elegidos.some((x) => x.id === 2), 'sin aprender, todo lo de ayer se republica');
+  const c = elegir({ fondo, n: 8, aprender: true, fecha: '2026-12-10' });
+  assert.deepEqual(c.elegidos.map((x) => x.id), [7, 1, 5, 6, 3, 4, 2], 'si no hay con qué llenar el día, sale también la que descansa');
+  assert.ok(elegir({ fondo, n: 7 }).elegidos.some((x) => x.id === 2), 'sin aprender, nada descansa');
 
   // Las franjas: las de 18 a 21 h van el doble que el resto
   const media = [];

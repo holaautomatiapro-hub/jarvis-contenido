@@ -5,8 +5,8 @@ import { Modal, urlMiniatura } from './comun.jsx';
 import PanelRotacion from './PanelRotacion.jsx';
 
 // Rotación: muchas publicaciones al día reciclando tu contenido, sola cada noche. Entran las stories del día y lo que
-// añadas de la biblioteca; cada noche se prepara el día siguiente (lo nuevo, todo lo publicado hoy en otro orden y lo
-// que lleva más sin salir), con un caption nuevo + tu cierre y audio en los vídeos en los que no habla nadie.
+// añadas de la biblioteca; cada noche se prepara el día siguiente (lo que aún no ha salido, las stories nuevas y lo
+// publicado que lleva más sin salir; las versiones de un vídeo del Laboratorio, de una en una), con un caption nuevo + tu cierre y audio en los vídeos en los que no habla nadie.
 
 const COLOR_TIPO = { grabado: '#3d8bff', testimonio: '#22c55e', exito: '#f59e0b', reflexion: '#a855f7', personal: '#ec4899', cta: '#ef4444' };
 const fechaBonita = (f) => new Date(`${f}T12:00:00`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -184,6 +184,7 @@ function Fondo({ tipo: cual, tipos, onClose }) {
               <small title={x.descripcion || ''}>{x.descripcion || x.archivo?.nombre}</small>
               {x.error && <small className="motor-err">{x.error}</small>}
               <small className="t-dim">{x.veces ? `Publicada ${x.veces} ${x.veces === 1 ? 'vez' : 'veces'} · última ${x.ultima}` : 'Aún no ha salido'}{x.pendiente ? ' · espera hueco' : ''}</small>
+              {x.familia && <small className="t-dim" title="Las versiones de un mismo vídeo salen de una en una, una en cada vuelta al fondo">Versión del Laboratorio · {x.orden % 100 ? `gancho ${x.orden % 100}` : 'sin gancho'} · título {Math.floor(x.orden / 100) + 1}</small>}
               {x.medida > 0 && <small className={`rot-nivel ${x.nivel || ''}`}>{x.nivel === 'top' ? '★ ' : ''}{Number(x.media).toLocaleString('es-ES')} de media ({x.medida} {x.medida === 1 ? 'vez' : 'veces'}){x.ratio != null ? ` · ${x100(x.ratio)}` : ''}{x.descansaHasta ? ` · descansa hasta el ${new Date(`${x.descansaHasta}T12:00:00`).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}` : ''}</small>}
               <select className="campo" value={x.tipo || ''} onChange={(e) => hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'PATCH', body: { tipo: e.target.value || null } }))}>
                 <option value="">Sin tipo</option>

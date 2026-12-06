@@ -243,3 +243,29 @@ describe('Reels de prueba (fuera de la lista de la cuenta)', () => {
     } finally { rmSync(d, { recursive: true, force: true }); }
   });
 });
+
+test('con varias cuentas: cambiar a otra sin volver a conectar, y los datos de la anterior no se mezclan', async () => {
+  const db2 = openDb(':memory:');
+  const json = (o) => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
+  const fetchImpl = async (url) => {
+    const u = new URL(url);
+    if (u.pathname.endsWith('me/accounts')) return json({ data: [
+      { id: 'p1', name: 'AutomatIA Pro', access_token: 'T1', instagram_business_account: { id: 'ig1', username: 'automatia' } },
+      { id: 'p2', name: 'One More Rep', access_token: 'T2', instagram_business_account: { id: 'ig2', username: 'onemorerep' } },
+    ] });
+    return json({});
+  };
+  const ig2 = createInstagram({ db: db2, vault, env: {}, fetchImpl });
+  const r = await ig2.conectarConToken('TOKEN_USUARIO');
+  assert.equal(r.username, 'automatia');
+  assert.deepEqual(ig2.estado().otras, [{ id: 'p2', nombre: 'One More Rep', username: 'onemorerep' }], 'se ve a qué otras cuentas se puede cambiar');
+  db2.prepare("INSERT INTO ig_media (id, fecha) VALUES ('m1', '2026-12-01')").run();
+  await ig2.conectarConToken('TOKEN_USUARIO');
+  assert.equal(db2.prepare('SELECT COUNT(*) AS n FROM ig_media').get().n, 1, 'volver a conectar la misma cuenta no borra nada');
+  await assert.rejects(ig2.cambiarCuenta('p9'), /no está entre las que diste permiso/);
+  const c = await ig2.cambiarCuenta('p2');
+  assert.equal(c.username, 'onemorerep');
+  assert.equal(ig2.conexion().token, 'T2');
+  assert.equal(db2.prepare('SELECT COUNT(*) AS n FROM ig_media').get().n, 0, 'lo sincronizado de la otra cuenta se borra');
+  assert.deepEqual(ig2.estado().otras.map((o) => o.username), ['automatia']);
+});

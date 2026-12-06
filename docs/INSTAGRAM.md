@@ -59,6 +59,8 @@ Reinicia JARVIS: `powershell -ExecutionPolicy Bypass -File instalar.ps1 -Reinici
 ### 4. Conecta
 En la pestaña **Instagram** pulsa **Conectar con Facebook**, acepta los permisos y elige tu página. JARVIS vuelve solo y empieza a sincronizar.
 
+Si tu Facebook administra varias cuentas (por ejemplo, otro JARVIS con la misma app de Meta), en la ventana de Facebook pulsa **Editar configuración** y marca solo la página y el Instagram de esa cuenta. Si diste acceso a varias, arriba en la pestaña Instagram sale **Cambiar de cuenta…**: cambia sin volver a conectar, y los datos de la cuenta anterior se borran de ese JARVIS para no mezclarlos.
+
 ---
 
 ## Opción B · Pegar un token (plan B si la opción A da guerra)
@@ -402,9 +404,14 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
   mirando la imagen (o unos fotogramas y lo que se dice, si es un vídeo) y tú lo puedes cambiar. Lo que no tiene tipo
   no sale.
 - **Cada noche** (a las 23:00, se puede cambiar): trae las stories, espera a que JARVIS las clasifique y prepara el día
-  siguiente: 30 publicaciones de 7:00 a 22:00 (se puede cambiar). Primero lo nuevo, después TODO lo publicado ese día en
-  otro orden y, si faltan, lo que lleva más tiempo sin salir. Los tipos se alternan (nunca dos seguidos si se puede). Lo
-  que no cabe sale al día siguiente.
+  siguiente: 30 publicaciones de 7:00 a 22:00 (se puede cambiar). Los huecos libres se llenan, por este orden, con lo
+  que aún no ha salido nunca, las stories nuevas y, hasta completar el día, lo ya publicado que lleva más tiempo sin
+  salir (así todo el fondo va dando vueltas). Los tipos se alternan (nunca dos seguidos si se puede). Lo nuevo que no
+  cabe sale el siguiente día con hueco.
+- **Las versiones del Laboratorio** (el mismo vídeo con otros ganchos y títulos) no salen todas de golpe: cuentan como
+  una sola pieza y en cada vuelta al fondo sale la siguiente, en este orden: sin gancho · título 1, gancho 1 · título 1,
+  gancho 2 · título 1… y, al acabar los ganchos, lo mismo con el título 2. Al terminar todas, vuelve a empezar. Cada
+  corte de una grabación va por su cuenta.
 - **Caption:** uno nuevo para cada publicación (JARVIS lo escribe con tu voz a partir de lo que se ve), y debajo tu
   cierre fijo (Ajustes → Cierre del caption).
 - **Audio:** las fotos salen como un vídeo de 7 s. Los tipos marcados con audio (por defecto todos menos «grabado por
@@ -417,7 +424,7 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
 - **Aprender de los resultados** (Ajustes, encendido por defecto): mide cada publicación del Engine 24 h después de
   salir, con las reproducciones que trae Instagram. Cada pieza del fondo tiene su media (de sus últimas 5 salidas) frente
   a la mediana del fondo:
-  - las que van ×1,3 o más («van muy bien») salen siempre y van delante, aunque no salieran el día anterior;
+  - las que van ×1,3 o más («van muy bien») salen siempre, justo después de lo nuevo;
   - las que van ×0,6 o menos, medidas al menos 2 veces («flojas»), descansan 3 días entre salida y salida (si no hay
     con qué llenar el día, salen igual);
   - las mejores piezas van a las franjas horarias que mejor funcionan en tu cuenta (últimos 30 días), sin dejar de

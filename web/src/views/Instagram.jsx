@@ -240,6 +240,11 @@ export default function Instagram() {
     recargar();
   };
 
+  const cambiarCuenta = async (o) => {
+    if (!o || !confirm(`¿Cambiar a @${o.username}? Los datos sincronizados de @${estado.username} se borran de aquí para no mezclarlos.`)) return;
+    try { await api('/api/instagram/cuenta', { method: 'POST', body: { paginaId: o.id } }); setAviso({ tipo: 'ok', texto: `Ahora es @${o.username}. JARVIS está sincronizando sus publicaciones…` }); recargar(); } catch (e) { setAviso({ tipo: 'error', texto: e.message }); }
+  };
+
   const serieSel = SERIES.find((s) => s.id === serie);
   const formatos = data.formatos.map((f) => ({ etiqueta: f.formato, valor: f.valor, pct: f.pct, detalle: `${f.piezas} piezas` }));
   const maxTasa = Math.max(1, ...data.temas.map((t) => t.tasa));
@@ -271,6 +276,12 @@ export default function Instagram() {
               <button className="btn btn-sec" onClick={sincronizar} disabled={estado.sincronizando}>
                 <Icon name="refresh" size={14} />{estado.sincronizando ? 'Sincronizando…' : 'Sincronizar'}
               </button>
+              {estado.otras?.length > 0 && (
+                <select className="campo ig-otra" value="" onChange={(e) => cambiarCuenta(estado.otras.find((o) => o.id === e.target.value))} aria-label="Cambiar de cuenta" title="Facebook te dio acceso a más cuentas de Instagram">
+                  <option value="">Cambiar de cuenta…</option>
+                  {estado.otras.map((o) => <option key={o.id} value={o.id}>@{o.username} ({o.nombre})</option>)}
+                </select>
+              )}
               {estado.conectadoMeta && <button className="link-btn" onClick={desconectar}>Desconectar</button>}
             </>
           )}

@@ -73,6 +73,8 @@ export function createInstagram({ db, vault, env = process.env, fetchImpl = fetc
       username: c?.username || w.cuenta || null,
       foto: c?.foto || null,
       pagina: c?.paginaNombre || null,
+      // Otras cuentas de Instagram a las que Facebook dio acceso: se puede cambiar a una de ellas sin volver a conectar
+      otras: conectadoMeta ? (c.otras || []) : [],
       appConfigurada: appConfigurada(),
       sincronizando,
       ultimaSync: sync.fin || null,
@@ -120,10 +122,26 @@ export function createInstagram({ db, vault, env = process.env, fetchImpl = fetc
     if (!conIg.length) throw new Error('No encuentro ninguna página de Facebook con una cuenta de Instagram profesional vinculada. Revisa que la cuenta sea de Empresa o Creador y que diste permiso a esa página.');
     const p = (paginaId && conIg.find((x) => x.id === paginaId)) || conIg[0];
     const ig = p.instagram_business_account;
+    // Si es otra cuenta distinta de la que había, sus datos no se mezclan con los de la anterior: se borran
+    const previa = aj.leer('instagram_datos_de', null) || conexion()?.igUserId || null;
+    if (previa && previa !== ig.id) borrarDatos();
+    aj.guardar('instagram_datos_de', ig.id);
     const c = { token: p.access_token || token, tokenUsuario: token, igUserId: ig.id, username: ig.username, foto: ig.profile_picture_url || null, paginaId: p.id, paginaNombre: p.name, conectado: new Date().toISOString(), otras: conIg.filter((x) => x !== p).map((x) => ({ id: x.id, nombre: x.name, username: x.instagram_business_account.username })) };
     aj.guardar('instagram', c);
     alCambiar();
     return { username: c.username, pagina: c.paginaNombre, otras: c.otras };
+  }
+
+  function borrarDatos() {
+    for (const t of ['ig_media', 'ig_serie', 'ig_historias']) { try { db.prepare(`DELETE FROM ${t}`).run(); } catch { /* sin esa tabla */ } }
+    aj.guardar('instagram_sync', {});
+  }
+  // Cambiar a otra de las cuentas a las que Facebook dio acceso, con el mismo permiso (sin volver a conectar)
+  async function cambiarCuenta(paginaId) {
+    const c = conexion();
+    if (!c?.tokenUsuario) throw new Error('Conecta primero con Facebook');
+    if (!(c.otras || []).some((x) => x.id === String(paginaId))) throw new Error('Esa cuenta no está entre las que diste permiso: vuelve a conectar con Facebook y márcala');
+    return conectarConToken(c.tokenUsuario, { paginaId: String(paginaId) });
   }
 
   // Cuando Meta dice que el token ya no vale (cambio de contraseña, sesiones cerradas, permiso quitado o caducado):
@@ -375,7 +393,7 @@ export function createInstagram({ db, vault, env = process.env, fetchImpl = fetc
     return m.media_url || null;
   }
 
-  return { stories, publicacion, videoDe, estado, urlConexion, canjearCodigo, conectarConToken, desconectar, marcarCaducada, sincronizar, transcribirPendientes, sinTema, etiquetar, temas, resumen, conexion };
+  return { stories, publicacion, videoDe, estado, urlConexion, canjearCodigo, conectarConToken, cambiarCuenta, desconectar, marcarCaducada, sincronizar, transcribirPendientes, sinTema, etiquetar, temas, resumen, conexion };
 }
 
 // Todas las métricas de cuenta e historias que trae Windsor, para el periodo (función pura)
