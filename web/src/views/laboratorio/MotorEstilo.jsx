@@ -264,7 +264,7 @@ function FilaTitulo({ it, k, g, cambiar, alVer }) {
       <textarea className="campo" rows={Math.min(3, t.split('\n').length)} value={t} maxLength={90} onChange={(ev) => setT(ev.target.value)} onBlur={() => { if (t.trim() && t !== it.t) cambiar({ titulo: { g, k: k + 1, texto: t } }); else if (!t.trim()) setT(it.t); }} />
       {it.hecho && <small className="motor-hecho">montado</small>}
       <button type="button" className="icon-btn" title="Vista previa" onClick={alVer}><Icon name="eye" size={15} /></button>
-      <button type="button" className="icon-btn" title="Quitar este título" onClick={() => window.confirm(`¿Quitar «${it.t.replace(/\s*\n\s*/g, ' ')}»?${it.hecho ? ' Su vídeo, si aún no lo has validado, se borra también.' : ''}`) && cambiar({ quitarTitulo: { g, k: k + 1 } })}><Icon name="trash" size={14} /></button>
+      <button type="button" className="icon-btn" title={it.hecho ? 'Quitar este título (y su vídeo, si no está validado)' : 'Quitar este título'} onClick={() => cambiar({ quitarTitulo: { g, k: k + 1 } })}><Icon name="trash" size={14} /></button>
     </div>
   );
 }
