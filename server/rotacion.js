@@ -15,8 +15,9 @@ import { createGraph } from './integrations/meta.js';
 //    y también se puede añadir lo que ya tienes en la biblioteca. Cada pieza tiene un tipo (grabado por ti, testimonio,
 //    captura de éxito, reflexión, personal, CTA); JARVIS lo pone mirándola y tú lo puedes cambiar.
 // 2. El plan: cada noche, después de traer las stories, JARVIS prepara las publicaciones del día siguiente (30 por
-//    defecto, de 7:00 a 22:00): primero lo nuevo, después TODO lo publicado ese día (en otro orden) y, si faltan,
-//    lo que lleva más tiempo sin salir. Los tipos se van alternando.
+//    defecto, de 7:00 a 22:00): los huecos libres se llenan con lo que aún no ha salido, las stories nuevas y lo
+//    publicado que lleva más tiempo sin salir. Las versiones de un vídeo del Laboratorio salen de una en una (agrupar).
+//    Los tipos se van alternando.
 // 3. Cada publicación lleva un caption nuevo (JARVIS lo escribe para esa pieza) y, al final, tu cierre fijo. Las
 //    fotos salen como un vídeo corto; los vídeos en los que no hablas tú ni un cliente llevan un audio de tu banco.
 // 4. JARVIS las publica solas a su hora con la conexión de Instagram (el publicador de siempre).
@@ -130,34 +131,52 @@ export function valorFranjas({ media = [], ahora = new Date() }) {
 }
 const franjaDe = (hora) => FRANJAS.findIndex(([a, b]) => { const h = Number(String(hora).slice(0, 2)); return h >= a && h < b; });
 
-// Qué sale el día D: lo nuevo, lo pendiente de días anteriores y TODO lo publicado el día anterior; si no llega, lo
-// que lleva más tiempo sin salir. Lo que no cabe queda pendiente para el siguiente.
-// fondo: [{ id, tipo, veces, ultima, pendiente, activa, nivel?, ratio? }]; ayer: ids publicados (o programados) el día anterior
-// Con aprender: lo que va muy bien sale siempre y delante, y lo que va muy flojo descansa (ver APRENDER).
-export function elegir({ fondo, ayer = [], n, aprender = false, fecha = null }) {
+// Qué sale el día D en los huecos libres: primero lo que aún no ha salido nunca (lo que ya esperaba hueco, delante),
+// después las stories nuevas y, para llenar el día, lo publicado que lleva más tiempo sin salir. Lo nuevo que no cabe
+// queda pendiente para el siguiente día con hueco.
+// fondo: [{ id, tipo, veces, ultima, pendiente, activa, story_id?, nivel?, ratio? }] (las familias del Motor ya agrupadas)
+// Con aprender: lo que va muy bien sale siempre (tras lo nuevo) y lo que va muy flojo descansa (ver APRENDER).
+export function elegir({ fondo, n, aprender = false, fecha = null }) {
   const usable = fondo.filter((f) => f.activa && TIPO[f.tipo]);
   const limite = aprender && fecha ? sumarDia(fecha, -(APRENDER.descanso + 1)) : null;
   const descansa = (f) => Boolean(limite && f.nivel === 'floja' && f.ultima && f.ultima > limite);
   const enMarcha = usable.filter((f) => !descansa(f));
-  const porId = new Map(enMarcha.map((f) => [f.id, f]));
-  const mejorPrimero = (a, b) => (aprender ? (b.ratio ?? 1) - (a.ratio ?? 1) : 0);
-  const nuevos = enMarcha.filter((f) => !f.veces && !ayer.includes(f.id));
-  const pendientes = enMarcha.filter((f) => f.veces && f.pendiente && !ayer.includes(f.id)).sort((a, b) => String(a.ultima).localeCompare(String(b.ultima)));
-  const deAyer = ayer.map((id) => porId.get(id)).filter(Boolean).sort(mejorPrimero);
-  // Lo que va muy bien no espera: delante de todo (tras lo nuevo), aunque no saliera ayer
-  const top = aprender ? enMarcha.filter((f) => f.nivel === 'top' && f.veces && !ayer.includes(f.id) && !f.pendiente).sort(mejorPrimero) : [];
-  const orden = [...nuevos, ...top, ...pendientes, ...deAyer];
+  const mejorPrimero = (a, b) => (b.ratio ?? 1) - (a.ratio ?? 1);
+  const antiguo = (a, b) => String(a.ultima || '').localeCompare(String(b.ultima || '')) || a.veces - b.veces || a.id - b.id;
+  const nuevos = enMarcha.filter((f) => !f.veces).sort((a, b) => Number(Boolean(b.pendiente)) - Number(Boolean(a.pendiente)));
+  const top = aprender ? enMarcha.filter((f) => f.nivel === 'top' && f.veces).sort(mejorPrimero) : [];
+  const orden = [...nuevos.filter((f) => !f.story_id), ...nuevos.filter((f) => f.story_id), ...top];
   const elegidos = orden.slice(0, n);
-  const sobran = orden.slice(n).filter((f) => !top.includes(f));
+  const sobran = orden.slice(n).filter((f) => !f.veces);
   if (elegidos.length < n) {
     const ya = new Set(elegidos.map((f) => f.id));
-    const antiguo = (a, b) => String(a.ultima || '').localeCompare(String(b.ultima || '')) || a.veces - b.veces || a.id - b.id;
-    const resto = enMarcha.filter((f) => !ya.has(f.id)).sort((a, b) => mejorPrimero(a, b) || antiguo(a, b));
-    elegidos.push(...resto.slice(0, n - elegidos.length));
+    elegidos.push(...enMarcha.filter((f) => !ya.has(f.id)).sort(antiguo).slice(0, n - elegidos.length));
     // Si aun así falta, salen también las que descansaban (el día se llena igual)
     if (elegidos.length < n) elegidos.push(...usable.filter(descansa).sort(antiguo).slice(0, n - elegidos.length));
   }
   return { elegidos, pendientes: sobran.map((f) => f.id), descansan: usable.filter((f) => descansa(f) && !elegidos.includes(f)).map((f) => f.id) };
+}
+
+// Las versiones de un mismo vídeo del Laboratorio (el mismo vídeo con otros ganchos y títulos) salen de una en una: la
+// familia cuenta como una sola pieza y, cada vez que le toca (una vez por vuelta al fondo), sale su siguiente versión:
+// sin gancho · título 1, gancho 1 · título 1, gancho 2 · título 1… y luego lo mismo con el título 2; al acabar, vuelta a
+// empezar. ocupadas: ids del fondo que ya están en el plan (si una versión está, la familia entera también).
+export function agrupar(fondo, ocupadas = new Set()) {
+  const sueltas = [];
+  const familias = new Map();
+  for (const f of fondo) {
+    if (!f.familia) { if (!ocupadas.has(f.id)) sueltas.push(f); continue; }
+    familias.set(f.familia, [...(familias.get(f.familia) || []), f]);
+  }
+  const reps = [];
+  for (const g of familias.values()) {
+    if (g.some((f) => ocupadas.has(f.id))) continue;
+    const vivas = g.filter((f) => f.activa && TIPO[f.tipo]);
+    if (!vivas.length) continue;
+    const sig = [...vivas].sort((a, b) => (a.veces || 0) - (b.veces || 0) || (a.orden ?? 0) - (b.orden ?? 0) || a.id - b.id)[0];
+    reps.push({ ...sig, veces: g.reduce((s, f) => s + (f.veces || 0), 0), ultima: g.map((f) => f.ultima).filter(Boolean).sort().pop() || null, pendiente: g.some((f) => f.pendiente), versiones: g.length });
+  }
+  return [...sueltas, ...reps].sort((a, b) => a.id - b.id);
 }
 
 // A qué hora sale cada una: sin datos, en el orden que alterna los tipos; aprendiendo, las mejores piezas en las
@@ -407,7 +426,11 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   )`);
   const aj = ajustes(db);
   // Las stories de un tipo que no entra solo se quedan apartadas («Por decidir») hasta que tú las metes o las eliminas
-  if (!rows(db.prepare('PRAGMA table_info(rotacion_fondo)')).some((c) => c.name === 'revisar')) db.exec('ALTER TABLE rotacion_fondo ADD COLUMN revisar INTEGER NOT NULL DEFAULT 0');
+  const columnas = new Set(rows(db.prepare('PRAGMA table_info(rotacion_fondo)')).map((c) => c.name));
+  if (!columnas.has('revisar')) db.exec('ALTER TABLE rotacion_fondo ADD COLUMN revisar INTEGER NOT NULL DEFAULT 0');
+  // Las versiones de un mismo vídeo del Laboratorio forman una familia (ver agrupar): orden = título × 100 + gancho
+  if (!columnas.has('familia')) db.exec('ALTER TABLE rotacion_fondo ADD COLUMN familia TEXT');
+  if (!columnas.has('orden')) db.exec('ALTER TABLE rotacion_fondo ADD COLUMN orden INTEGER');
   // Antes se borraban: las desechadas en las últimas 26 h se olvidan una vez para poder traerlas de nuevo (Instagram
   // da las stories durante 24 h)
   if (!aj.leer('rotacion_rescate_descartadas', false)) {
@@ -497,6 +520,16 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
 
   // ---------- El fondo ----------
   const conTipo = () => rows(db.prepare('SELECT * FROM rotacion_fondo')).map(fila);
+  // Lo que entró del Laboratorio se enlaza con su vídeo: misma grabación y mismo corte = misma familia
+  function enlazarLaboratorio() {
+    try {
+      db.exec(`UPDATE rotacion_fondo SET
+        familia = (SELECT 'motor:' || v.proyecto_id || ':' || COALESCE(v.clip, 0) FROM motor_versiones v WHERE v.pieza_id = rotacion_fondo.pieza_id ORDER BY v.id LIMIT 1),
+        orden = (SELECT COALESCE(v.titulo, 0) * 100 + COALESCE(v.hook, 0) FROM motor_versiones v WHERE v.pieza_id = rotacion_fondo.pieza_id ORDER BY v.id LIMIT 1)
+        WHERE familia IS NULL AND pieza_id IN (SELECT pieza_id FROM motor_versiones WHERE pieza_id IS NOT NULL)`);
+    } catch { /* sin Laboratorio */ }
+  }
+  const candidatasPlan = (ocupadas) => { enlazarLaboratorio(); return agrupar(conTipo(), ocupadas); };
 
   // ---------- Lo aprendido: reproducciones de cada pieza del fondo y de cada franja horaria ----------
   function aprendizaje() {
@@ -571,6 +604,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return { ok: true };
   }
   function fondo({ tipo = null, nivel = null } = {}) {
+    enlazarLaboratorio();
     const ultimoPlan = new Map(rows(db.prepare('SELECT fondo_id, MAX(fecha) AS f FROM rotacion_plan GROUP BY fondo_id')).map((r) => [r.fondo_id, r.f]));
     const ap = aprendizaje();
     const hoy = dia();
@@ -727,12 +761,11 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const caben = Math.max(0, c.porDia - otras - quedan.filter((q) => q.pieza_id).length);
       if (horas.length > caben) horas = caben ? [...new Set(Array.from({ length: caben }, (_, i) => horas[caben === 1 ? 0 : Math.round((i * (horas.length - 1)) / (caben - 1))]))] : [];
       if (!horas.length) return { fecha, programadas: 0, lleno: true };
-      const ayer = [...new Set(planDe(sumar(fecha, -1)).filter((pl) => { const p = piezaDe(pl.pieza_id); return p && p.ig_estado !== 'error'; }).map((pl) => pl.fondo_id))];
       const usados = new Set(quedan.map((q) => q.fondo_id));
       const ap = c.aprender ? aprendizaje() : null;
       const aprende = Boolean(ap?.activo);
       const soloIds = solo ? new Set(solo.map(Number)) : null;
-      const { elegidos, pendientes, descansan } = elegir({ fondo: conTipo().filter((f) => !usados.has(f.id) && (!soloIds || soloIds.has(f.id))).map((f) => conRendimiento(f, ap)), ayer, n: horas.length, aprender: aprende, fecha });
+      const { elegidos, pendientes, descansan } = elegir({ fondo: candidatasPlan(usados).filter((f) => !soloIds || soloIds.has(f.id)).map((f) => conRendimiento(f, ap)), n: horas.length, aprender: aprende, fecha });
       if (!elegidos.length) {
         if (quedan.length || soloIds) return { fecha, programadas: 0, nadaNuevo: true };
         throw new RotacionError('No hay nada en la rotación con su tipo: añade contenido o clasifícalo');
@@ -793,7 +826,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const otros = [];
     for (let k = 1; k <= 30; k++) {
       const enPlanes = new Set(rows(db.prepare('SELECT fondo_id FROM rotacion_plan WHERE fecha >= ?'), fecha).map((x) => x.fondo_id));
-      const nuevas = conTipo().filter((f) => f.activa && TIPO[f.tipo] && !f.veces && !enPlanes.has(f.id)).map((f) => f.id);
+      const nuevas = candidatasPlan(enPlanes).filter((f) => f.activa && TIPO[f.tipo] && !f.veces && !enPlanes.has(f.id)).map((f) => f.id);
       if (!nuevas.length) break;
       const d = sumar(fecha, k);
       const x = await planificar(d, { completar: true, solo: nuevas });

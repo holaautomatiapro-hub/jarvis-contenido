@@ -192,6 +192,11 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
       return { ...r, ...(publicadorIg?.reactivar() || {}) };
     }), true));
     app.post('/api/instagram/desconectar', h(() => instagram.desconectar(), true));
+    app.post('/api/instagram/cuenta', h(conMensaje(async (req) => {
+      const r = await instagram.cambiarCuenta(req.body?.paginaId);
+      jobs?.sincronizarAhora();
+      return r;
+    }), true));
     // Publicar desde Telegram con tu confirmación (código de un solo uso que te llega por Telegram)
     if (confirmacionesIg) {
       app.post('/api/instagram/confirmacion', h((req) => confirmacionesIg.solicitar(req.body || {})));
