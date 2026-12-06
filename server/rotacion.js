@@ -36,7 +36,7 @@ export const TIPOS = [
   { id: 'cta', nombre: 'CTA', audio: true, story: false },
 ];
 const TIPO = Object.fromEntries(TIPOS.map((t) => [t.id, t]));
-export const AJUSTES = { activa: false, porDia: 30, desde: '07:00', hasta: '22:00', ingesta: '23:00', cierre: '', conAudio: Object.fromEntries(TIPOS.map((t) => [t.id, t.audio])), deStories: Object.fromEntries(TIPOS.map((t) => [t.id, t.story])), segundosFoto: 7, objetivoMes: 0, aprender: true };
+export const AJUSTES = { activa: false, porDia: 30, porDelante: 7, desde: '07:00', hasta: '22:00', ingesta: '23:00', cierre: '', conAudio: Object.fromEntries(TIPOS.map((t) => [t.id, t.audio])), deStories: Object.fromEntries(TIPOS.map((t) => [t.id, t.story])), segundosFoto: 7, objetivoMes: 0, aprender: true };
 const AUDIO = /\.(mp3|m4a|aac|wav|ogg)$/i;
 const VIDEO = /^video\//;
 const IMAGEN = /^image\//;
@@ -466,6 +466,11 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
         n[k] = String(c[k]);
       }
     }
+    if ('porDelante' in c) {
+      const v = Math.round(Number(c.porDelante));
+      if (!(v >= 1 && v <= 30)) throw new RotacionError('De 1 a 30 días programados por delante');
+      n.porDelante = v;
+    }
     huecos(n.desde, n.hasta, n.porDia);
     if ('cierre' in c) n.cierre = String(c.cierre || '').slice(0, 2000);
     if ('segundosFoto' in c) {
@@ -730,6 +735,17 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   }
 
   let trabajando = false;
+  let enCiclo = false;
+  // La cola: lo programado que aún no ha salido (hoy o más adelante). Lo publicado, lo que dio error o lo que se quedó
+  // atrás sin salir puede volver a entrar.
+  function enCola() {
+    const ids = new Set();
+    for (const pl of rows(db.prepare('SELECT fondo_id, pieza_id FROM rotacion_plan WHERE fecha >= ? AND pieza_id IS NOT NULL'), dia())) {
+      const p = piezaDe(pl.pieza_id);
+      if (p && p.ig_estado !== 'publicado' && p.ig_estado !== 'error') ids.add(pl.fondo_id);
+    }
+    return ids;
+  }
   // completar: si ese día ya tiene plan, no se toca lo que hay y solo se añade en los huecos libres lo del fondo que
   // aún no está (p. ej. las stories que entraron después de preparar el día)
   // solo: solo esas piezas del fondo (para llevar lo nuevo que no cabe al siguiente día con hueco)
@@ -761,7 +777,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const caben = Math.max(0, c.porDia - otras - quedan.filter((q) => q.pieza_id).length);
       if (horas.length > caben) horas = caben ? [...new Set(Array.from({ length: caben }, (_, i) => horas[caben === 1 ? 0 : Math.round((i * (horas.length - 1)) / (caben - 1))]))] : [];
       if (!horas.length) return { fecha, programadas: 0, lleno: true };
-      const usados = new Set(quedan.map((q) => q.fondo_id));
+      // Lo que ya está en la cola (programado y aún sin salir) no se repite: vuelve cuando se publique
+      const usados = new Set([...quedan.map((q) => q.fondo_id), ...enCola()]);
       const ap = c.aprender ? aprendizaje() : null;
       const aprende = Boolean(ap?.activo);
       const soloIds = solo ? new Set(solo.map(Number)) : null;
@@ -836,6 +853,64 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return { ...r, otrosDias: otros };
   }
 
+  // Lo nuevo va delante: aparta tantas republicaciones (lo que ya había salido antes) como piezas nuevas haya, las más
+  // cercanas (al menos 30 min por delante, para no pisar al publicador). Las apartadas vuelven a la cola y salen después.
+  function desplazar(n) {
+    if (n <= 0) return 0;
+    const limite = new Date(ahora().getTime() + 30 * 60_000);
+    const antes = db.prepare(`SELECT 1 FROM rotacion_plan p2 JOIN rotacion_fondo f2 ON f2.id = p2.fondo_id
+      WHERE p2.pieza_id IS NOT NULL AND p2.id <> ? AND (p2.fondo_id = ? OR (? IS NOT NULL AND f2.familia = ?)) AND (p2.fecha < ? OR (p2.fecha = ? AND p2.hora < ?)) LIMIT 1`);
+    let quitadas = 0;
+    for (const pl of rows(db.prepare('SELECT pl.*, f.familia FROM rotacion_plan pl LEFT JOIN rotacion_fondo f ON f.id = pl.fondo_id WHERE pl.fecha >= ? AND pl.pieza_id IS NOT NULL ORDER BY pl.fecha, pl.hora, pl.id'), dia())) {
+      if (quitadas >= n) break;
+      const p = piezaDe(pl.pieza_id);
+      if (!p || ['publicado', 'procesando', 'error'].includes(p.ig_estado)) continue;
+      if (new Date(`${pl.fecha}T${p.hora || pl.hora}:00`) < limite) continue;
+      if (!antes.get(pl.id, pl.fondo_id, pl.familia, pl.familia, pl.fecha, pl.fecha, pl.hora)) continue; // lo nuevo no se aparta
+      try { const { pieza } = jarvis.borrarPieza(p.id); if (pl.render) for (const x of pieza?.archivos || []) archivos.borrar(x.path); } catch { /* ya no estaba */ }
+      db.prepare('DELETE FROM rotacion_plan WHERE id = ?').run(pl.id);
+      db.prepare('UPDATE rotacion_fondo SET veces = (SELECT COUNT(*) FROM rotacion_plan WHERE fondo_id = ? AND pieza_id IS NOT NULL), ultima = (SELECT MAX(fecha) FROM rotacion_plan WHERE fondo_id = ? AND pieza_id IS NOT NULL) WHERE id = ?').run(pl.fondo_id, pl.fondo_id, pl.fondo_id);
+      quitadas++;
+    }
+    return quitadas;
+  }
+
+  // Llena los huecos libres desde ahora hasta los días por delante de Ajustes: primero los huecos que queden hoy, luego
+  // mañana… Se para cuando ya no queda nada que no esté en la cola.
+  async function rellenar() {
+    const c = config();
+    const dias = [];
+    let errores = [];
+    for (let k = 0; k <= c.porDelante; k++) {
+      const d = sumar(dia(), k);
+      let r;
+      try { r = await planificar(d, { completar: true }); } catch (e) { if (e instanceof RotacionError && /No hay nada/.test(e.message)) break; throw e; }
+      if (r.programadas) dias.push({ fecha: d, programadas: r.programadas });
+      errores = errores.concat(r.errores || []);
+      if (!r.programadas && !r.lleno && !r.yaEstaba) break; // fin de la cola
+    }
+    return { programadas: dias.reduce((s, x) => s + x.programadas, 0), dias, errores: errores.slice(0, 10) };
+  }
+
+  // La autopublicación: lo nuevo se pone delante (apartando republicaciones) y los huecos libres se llenan; lo que ya se
+  // publicó vuelve así al final de la cola. Lo hace solo cada 15 minutos con el Engine en marcha, y al momento con
+  // «Programar ya».
+  async function ciclo() {
+    if (enCiclo || trabajando) return { ocupado: true, programadas: 0, dias: [], adelantadas: 0 };
+    enCiclo = true;
+    try {
+      const nuevas = agrupar((enlazarLaboratorio(), conTipo()), enCola()).filter((f) => f.activa && TIPO[f.tipo] && !f.veces).length;
+      const apartadas = desplazar(nuevas);
+      const r = await rellenar();
+      if (r.programadas || apartadas) apuntar('cola', `${r.programadas} programadas (${r.dias.map((x) => `${x.fecha}: ${x.programadas}`).join(', ')})${apartadas ? ` · ${apartadas} republicaciones se retrasan para dejar sitio a lo nuevo` : ''}${r.errores.length ? ` · ${r.errores.length} con error` : ''}`);
+      aj.guardar('rotacion_ciclo', ahora().getTime());
+      return { ...r, adelantadas: Math.min(nuevas, apartadas), nuevas };
+    } finally {
+      enCiclo = false;
+      alCambiar();
+    }
+  }
+
   // Los vídeos que se hicieron para publicaciones que ya salieron hace días se borran (ya están en Instagram)
   function limpiar() {
     const tope = sumar(dia(), -3);
@@ -850,23 +925,22 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   // ---------- Solo: cada noche trae las stories y prepara mañana; si un día se quedó sin plan, lo hace ----------
   async function revisar() {
     const c = config();
-    if (!c.activa || trabajando) return null;
+    if (!c.activa || trabajando || enCiclo) return null;
     const hoy = dia();
     const hora = ahora().toTimeString().slice(0, 5);
     if (hora >= c.ingesta && aj.leer('rotacion_noche') !== hoy) {
       aj.guardar('rotacion_noche', hoy);
       try { await ingerir(); } catch (e) { apuntar('error', `Stories: ${e.message}`); }
-      // Que JARVIS termine de clasificar lo nuevo antes de planificar (como mucho 10 minutos)
+      // Que JARVIS termine de clasificar lo nuevo antes de ponerlo en la cola (como mucho 10 minutos)
       for (let i = 0; i < 300 && clasificando.size; i++) await new Promise((ok) => setTimeout(ok, esperaMs));
-      // Si mañana ya se preparó a mano durante el día, se completa con lo que haya entrado después
-      try { await completarYRepartir(sumar(hoy, 1)); } catch (e) { apuntar('error', `Plan de mañana: ${e.message}`); }
+      try { await ciclo(); } catch (e) { apuntar('error', `Cola: ${e.message}`); }
       try { limpiar(); } catch { /* otra vez será */ }
       return 'noche';
     }
-    if (!planDe(hoy).length && hora < c.hasta && aj.leer('rotacion_hoy') !== hoy) {
-      aj.guardar('rotacion_hoy', hoy);
-      try { await planificar(hoy); } catch (e) { apuntar('error', `Plan de hoy: ${e.message}`); }
-      return 'hoy';
+    // Cada 15 minutos: lo publicado vuelve a la cola y lo nuevo (lo que añades, lo del Laboratorio) se pone delante
+    if (ahora().getTime() - Number(aj.leer('rotacion_ciclo', 0)) >= 15 * 60_000) {
+      try { await ciclo(); } catch (e) { apuntar('error', `Cola: ${e.message}`); aj.guardar('rotacion_ciclo', ahora().getTime()); }
+      return 'cola';
     }
     return null;
   }
@@ -920,7 +994,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       fondo: { total: todos.length, activos: todos.filter((f) => f.activa && f.tipo).length, sinTipo: todos.filter((f) => !f.tipo && !f.revisar).length, revisar: todos.filter((f) => f.revisar).length, clasificando: clasificando.size, porTipo, pendientes: todos.filter((f) => f.pendiente).length },
       hoy: { fecha: hoy, plan: planHoy, publicadas: planHoy.filter((x) => x.pieza?.ig_estado === 'publicado').length, proxima: planHoy.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null },
       manana: { fecha: sumar(hoy, 1), plan: verPlan(sumar(hoy, 1)) },
-      trabajando,
+      cola: (() => { const fs = rows(db.prepare('SELECT fecha, pieza_id FROM rotacion_plan WHERE fecha >= ? AND pieza_id IS NOT NULL'), hoy).filter((pl) => { const p = piezaDe(pl.pieza_id); return p && p.ig_estado !== 'publicado' && p.ig_estado !== 'error'; }); return { total: fs.length, hasta: fs.map((x) => x.fecha).sort().pop() || null }; })(),
+      trabajando: trabajando || enCiclo,
       registro: rows(db.prepare('SELECT * FROM rotacion_registro ORDER BY id DESC LIMIT 15')),
       cupo: await cupoMeta(),
       jarvis: Boolean(redactar),
@@ -962,8 +1037,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const c = config();
     const plan = verPlan(dia());
     const ya = ahora().toTimeString().slice(0, 5);
-    return { activa: c.activa, trabajando, clasificando: clasificando.size, publicadas: plan.filter((x) => x.pieza?.ig_estado === 'publicado').length, total: plan.length, proxima: plan.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null };
+    return { activa: c.activa, trabajando: trabajando || enCiclo, clasificando: clasificando.size, publicadas: plan.filter((x) => x.pieza?.ig_estado === 'publicado').length, total: plan.length, proxima: plan.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null };
   }
 
-  return { actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, clasificarEnFondo, ingerir, planificar, completarYRepartir, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
+  return { actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, clasificarEnFondo, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
 }

@@ -396,6 +396,11 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
     app.post('/api/rotacion/fondo/eliminar', h((req) => rotacion.eliminarVarias(req.body?.ids), true));
     app.post('/api/rotacion/fondo/meter', h((req) => rotacion.meterVarias(req.body?.ids), true));
     app.post('/api/rotacion/ingerir', h(() => rotacion.ingerir(), true));
+    // Programar ya: lo nuevo delante y los huecos libres llenos hasta los días por delante (en segundo plano: renderiza)
+    app.post('/api/rotacion/ciclo', h(() => {
+      rotacion.ciclo().catch((e) => console.error(`Reel AI Engine: ${e.message}`));
+      return { enMarcha: true };
+    }, true));
     app.post('/api/rotacion/planificar', h((req) => { const f = req.body?.fecha ? String(req.body.fecha) : rotacion.sumar(rotacion.dia(), 1); return req.body?.completar ? rotacion.completarYRepartir(f) : rotacion.planificar(f, { rehacer: Boolean(req.body?.rehacer) }); }, true));
   }
 

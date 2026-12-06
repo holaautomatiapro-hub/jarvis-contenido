@@ -5,8 +5,9 @@ import { Modal, urlMiniatura } from './comun.jsx';
 import PanelRotacion from './PanelRotacion.jsx';
 
 // Rotación: muchas publicaciones al día reciclando tu contenido, sola cada noche. Entran las stories del día y lo que
-// añadas de la biblioteca; cada noche se prepara el día siguiente (lo que aún no ha salido, las stories nuevas y lo
-// publicado que lleva más sin salir; las versiones de un vídeo del Laboratorio, de una en una), con un caption nuevo + tu cierre y audio en los vídeos en los que no habla nadie.
+// añadas de la biblioteca; funciona como una cola que se publica sola (lo programado por delante, lo publicado vuelve al
+// final y lo nuevo se pone delante) que se llena con lo que aún no ha salido, las stories nuevas y lo
+// publicado que lleva más sin salir (las versiones de un vídeo del Laboratorio, de una en una), con un caption nuevo + tu cierre y audio en los vídeos en los que no habla nadie.
 
 const COLOR_TIPO = { grabado: '#3d8bff', testimonio: '#22c55e', exito: '#f59e0b', reflexion: '#a855f7', personal: '#ec4899', cta: '#ef4444' };
 const fechaBonita = (f) => new Date(`${f}T12:00:00`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -39,27 +40,20 @@ export default function Rotacion() {
       <PanelRotacion onAviso={setAviso} />
       <div className="panel panel-pad rot-cabecera">
         <div className="rot-estado">
-          <button className={`rot-interruptor${a.activa ? ' on' : ''}`} onClick={() => hacer(() => api('/api/rotacion/ajustes', { method: 'PUT', body: { activa: !a.activa } }), a.activa ? 'Reel AI Engine en pausa: no se preparan días nuevos (lo ya programado sigue saliendo).' : 'Reel AI Engine en marcha: cada noche a las ' + a.ingesta + ' trae las stories y prepara el día siguiente.')}>
+          <button className={`rot-interruptor${a.activa ? ' on' : ''}`} onClick={() => hacer(() => api('/api/rotacion/ajustes', { method: 'PUT', body: { activa: !a.activa } }), a.activa ? 'Reel AI Engine en pausa: no se programa nada nuevo (lo ya programado sigue saliendo).' : `Reel AI Engine en marcha: programa solo ${a.porDelante} días por delante, lo que se publica vuelve a la cola y lo nuevo se pone delante. Cada noche a las ${a.ingesta} trae las stories.`)}>
             <i /><span>{a.activa ? 'En marcha' : 'En pausa'}</span>
           </button>
           <div className="rot-cifras">
             <div><b>{d.hoy.plan.length || '—'}</b><span>del Engine hoy</span></div>
-            <div><b>{d.manana.plan.length || '—'}</b><span>{d.manana.plan.length ? 'listas para mañana' : `mañana se prepara a las ${a.ingesta}`}</span></div>
+            <div><b>{d.cola?.total || '—'}</b><span>{d.cola?.hasta ? `en la cola, hasta el ${new Date(`${d.cola.hasta}T12:00:00`).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })}` : 'en la cola'}</span></div>
             <div><b>{d.fondo.activos}</b><span>en el fondo{d.fondo.sinTipo ? ` · ${d.fondo.sinTipo} sin tipo` : ''}</span></div>
           </div>
         </div>
         <div className="motor-fila">
           <button className="btn btn-sec" disabled={d.trabajando} onClick={() => hacer(() => api('/api/rotacion/ingerir', { method: 'POST' }), (r) => `${r.nuevas} stories nuevas en la biblioteca y en el fondo (${r.yaEstaban} ya estaban). JARVIS las está clasificando.`)}><Icon name="publish" size={14} style={{ transform: 'rotate(180deg)' }} />Traer las stories de hoy</button>
-          {d.manana.plan.length ? (<>
-            <button className="btn btn-sec" disabled={d.trabajando} title="Añade a mañana lo del fondo que aún no está, sin tocar lo ya programado" onClick={() => hacer(() => api('/api/rotacion/planificar', { method: 'POST', body: { completar: true } }), (r) => { const otros = (r.otrosDias || []).map((x) => `${x.programadas} el ${new Date(`${x.fecha}T12:00:00`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric' })}`); return r.programadas || otros.length ? `${r.programadas ? `Mañana: ${r.programadas} nuevas añadidas.` : 'Mañana ya está completo.'}${otros.length ? ` Lo que no cabía va al siguiente día con hueco: ${otros.join(', ')}.` : ''}${r.errores?.length ? ` (${r.errores.length} con error)` : ''}` : r.lleno ? 'Mañana ya está completo y no hay nada nuevo que repartir.' : 'No había nada nuevo que añadir (si acabas de traer stories, espera a que JARVIS las clasifique).'; })}>
-              <Icon name="calendar" size={14} />{d.trabajando ? 'Preparando…' : 'Añadir lo nuevo a mañana'}
-            </button>
-            <button className="btn btn-sec" disabled={d.trabajando} title="Borra lo de mañana que aún no ha salido y lo prepara de cero" onClick={() => hacer(() => api('/api/rotacion/planificar', { method: 'POST', body: { rehacer: true } }), (r) => `Mañana: ${r.programadas} publicaciones programadas${r.errores?.length ? ` (${r.errores.length} con error)` : ''}.`)}>Rehacer mañana</button>
-          </>) : (
-            <button className="btn btn-sec" disabled={d.trabajando} onClick={() => hacer(() => api('/api/rotacion/planificar', { method: 'POST', body: {} }), (r) => `Mañana: ${r.programadas} publicaciones programadas${r.errores?.length ? ` (${r.errores.length} con error)` : ''}.`)}>
-              <Icon name="calendar" size={14} />{d.trabajando ? 'Preparando…' : 'Preparar mañana ahora'}
-            </button>
-          )}
+          <button className="btn" disabled={d.trabajando} title="Pone delante lo nuevo y llena ya todos los huecos libres hasta los días por delante de Ajustes" onClick={() => hacer(() => api('/api/rotacion/ciclo', { method: 'POST' }), 'Programando: lo nuevo va delante y se llenan los huecos libres. Lo verás aparecer aquí y en el calendario.')}>
+            <Icon name="calendar" size={14} />{d.trabajando ? 'Programando…' : 'Programar ya'}
+          </button>
         </div>
         {!a.activa && <small className="t-dim">Antes de ponerlo en marcha, quita la programación que hace Grok para no publicar dos veces.</small>}
         {!d.instagram?.disponible && <small className="motor-err">{d.instagram?.motivo || 'Conecta Instagram para que se publiquen solas.'}</small>}
@@ -76,7 +70,7 @@ export default function Rotacion() {
             </div>
             <small className="t-dim">{fechaBonita(plan.fecha)} · {plan.plan.length} publicaciones</small>
           </div>
-          {!plan.plan.length ? <div className="vacio">{cual === 'hoy' ? 'Hoy no hay publicaciones del Engine.' : `Se prepara solo a las ${a.ingesta} (o pulsa «Preparar mañana ahora»).`}</div> : (
+          {!plan.plan.length ? <div className="vacio">{cual === 'hoy' ? 'Hoy no hay publicaciones del Engine.' : a.activa ? 'Se programa solo en unos minutos (o pulsa «Programar ya»).' : 'Pulsa «Programar ya» o pon el Engine en marcha.'}</div> : (
             <div className="rot-plan">
               {plan.plan.map((x) => (
                 <div key={x.id} className={`rot-fila ${x.pieza?.ig_estado || (x.error ? 'error' : '')}`}>
@@ -131,7 +125,8 @@ function Ajustes({ a, tipos, hacer }) {
         <label className="lab-campo"><span className="label">Al día</span><input className="campo" type="number" min={1} max={50} value={f.porDia} onChange={(e) => setF({ ...f, porDia: Number(e.target.value) })} /></label>
         <label className="lab-campo"><span className="label">Desde</span><input className="campo" type="time" value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} /></label>
         <label className="lab-campo"><span className="label">Hasta</span><input className="campo" type="time" value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} /></label>
-        <label className="lab-campo"><span className="label">Cada noche a las</span><input className="campo" type="time" value={f.ingesta} onChange={(e) => setF({ ...f, ingesta: e.target.value })} /></label>
+        <label className="lab-campo"><span className="label">Días por delante</span><input className="campo" type="number" min={1} max={30} value={f.porDelante ?? 7} onChange={(e) => setF({ ...f, porDelante: Number(e.target.value) })} /></label>
+        <label className="lab-campo"><span className="label">Stories cada noche a las</span><input className="campo" type="time" value={f.ingesta} onChange={(e) => setF({ ...f, ingesta: e.target.value })} /></label>
         <label className="lab-campo lab-ancho"><span className="label">Objetivo del mes (0 = {f.porDia} al día × los días del mes)</span><input className="campo" type="number" min={0} max={5000} value={f.objetivoMes || 0} onChange={(e) => setF({ ...f, objetivoMes: Number(e.target.value) })} /></label>
       </div>
       <label className="lab-check rot-aprender"><input type="checkbox" checked={f.aprender !== false} onChange={(e) => setF({ ...f, aprender: e.target.checked })} /><span><b>Aprender de los resultados</b><small className="t-dim">Repite delante lo que más se ve, deja descansar lo flojo y pone lo mejor a las mejores horas. Apagado, se republica todo cada día.</small></span></label>

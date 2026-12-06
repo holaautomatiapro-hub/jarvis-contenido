@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, createReadStream, existsSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, createReadStream, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { openDb } from '../server/db.js';
 import { createVault } from '../server/vault.js';
 import { createJarvis } from '../server/jarvis.js';
@@ -158,6 +158,9 @@ describe('Rotación', () => {
       assert.match(sonido(de('personal')), /Audio: aac/, 'el vídeo sin voz lleva el audio del banco');
       assert.equal((await rot.planificar('2026-12-05')).yaEstaba, true, 'no se duplica');
 
+      // Lo del día 5 ya ha salido: vuelve a la cola
+      const salir = (fecha) => { for (const x of rot.verPlan(fecha)) db.prepare("UPDATE piezas SET ig_estado = 'publicado' WHERE id = ?").run(x.pieza.id); };
+      salir('2026-12-05');
       // Por la noche: entra la story del día (a la biblioteca y al fondo), JARVIS la clasifica y se planifica el día siguiente
       rot.ponerAjustes({ activa: true, porDia: 4 });
       ahora = new Date('2026-12-05T23:05:00');
@@ -168,9 +171,10 @@ describe('Rotación', () => {
       assert.equal(jarvis.leerPieza(story.pieza_id).carpeta, 'Stories/2026-12-04');
       const manana = rot.verPlan('2026-12-06');
       assert.equal(manana.length, 4);
-      assert.deepEqual(new Set(manana.map((x) => x.fondo.id)), new Set(rot.fondo().map((f) => f.id)), 'la story nueva + lo publicado más antiguo para llenar');
+      assert.deepEqual(new Set(manana.map((x) => x.fondo.id)), new Set(rot.fondo().map((f) => f.id)), 'la story nueva + lo ya publicado, que vuelve a la cola');
       assert.equal(await rot.revisar(), null, 'una vez por noche');
       // Con menos piezas que huecos, repartidas por el día
+      salir('2026-12-06');
       rot.ponerAjustes({ porDia: 30, desde: '07:00', hasta: '22:00' });
       const r7 = await rot.planificar('2026-12-07');
       assert.equal(r7.programadas, 4);
@@ -348,4 +352,55 @@ test('aprende: lo que va bien sale siempre y delante, lo flojo descansa y lo mej
   for (let i = 1; i < pares.length; i++) assert.notEqual(pares[i].item.tipo, pares[i - 1].item.tipo, 'los tipos siguen alternándose');
   // Sin datos: el orden de siempre (tipos alternados)
   assert.deepEqual(colocar({ items, horas, semilla: 's' }).map((x) => x.item.id), alternar(items, 's').map((x) => x.id));
+});
+
+test('autopublicación: programa ya los huecos libres, lo publicado vuelve al final de la cola y lo nuevo se pone delante', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-cola-'));
+  try {
+    const db = openDb(':memory:');
+    const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+    const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+    const vid = path.join(dir, 'v.mp4');
+    writeFileSync(vid, 'x');
+    let ahora = new Date('2026-12-10T08:00:00');
+    const rot = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), ahora: () => ahora, esperaMs: 5 });
+    rot.ponerAjustes({ porDia: 3, desde: '10:00', hasta: '20:00', porDelante: 3 });
+    // Vídeos donde hablas tú: salen tal cual (sin audio del banco)
+    const nueva = async (t) => { const p = jarvis.crearPieza({ titulo: t, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `${t}.mp4`, mime: 'video/mp4' })] }); rot.anadirDeBiblioteca({ piezas: [p.id], tipo: 'grabado' }); return rot.fondo().find((f) => f.pieza_id === p.id).id; };
+    const [A, B, C, D, E] = [await nueva('A'), await nueva('B'), await nueva('C'), await nueva('D'), await nueva('E')];
+    const ids = (fecha) => rot.verPlan(fecha).map((x) => x.fondo.id);
+
+    const r = await rot.ciclo();
+    assert.equal(r.programadas, 5, JSON.stringify(r));
+    assert.deepEqual(new Set(ids('2026-12-10')), new Set([A, B, C]), 'sin esperar a la noche: hoy ya está lleno');
+    assert.deepEqual(new Set(ids('2026-12-11')), new Set([D, E]));
+    assert.equal((await rot.ciclo()).programadas, 0, 'lo que ya está en la cola no se repite');
+    assert.equal((await rot.estado()).cola.total, 5);
+
+    // Sale la de las 10:00: vuelve a la cola, al primer hueco libre (el que queda mañana)
+    const primera = rot.verPlan('2026-12-10')[0];
+    const X = primera.fondo.id;
+    db.prepare("UPDATE piezas SET ig_estado = 'publicado' WHERE id = ?").run(primera.pieza.id);
+    ahora = new Date('2026-12-10T10:30:00');
+    assert.equal((await rot.ciclo()).programadas, 1);
+    assert.equal(ids('2026-12-11').length, 3);
+    assert.ok(ids('2026-12-11').includes(X), 'vuelve a programarse sola');
+
+    // Entra algo nuevo: se pone delante de esa republicación, que se retrasa al día siguiente
+    const F = await nueva('F');
+    const c = await rot.ciclo();
+    assert.equal(c.adelantadas, 1, JSON.stringify(c));
+    assert.ok(ids('2026-12-11').includes(F) && !ids('2026-12-11').includes(X), 'lo nuevo ocupa el hueco de la republicación');
+    assert.deepEqual(ids('2026-12-12'), [X], 'la republicación se pospone');
+    assert.equal(rot.verPlan('2026-12-10').length, 3, 'lo que sale hoy no se toca');
+    assert.ok([A, B, C, D, E].filter((x) => x !== X).every((x) => [...ids('2026-12-10'), ...ids('2026-12-11')].includes(x)), 'lo nuevo de antes tampoco');
+
+    // Con el Engine en marcha lo hace solo cada 15 minutos
+    rot.ponerAjustes({ activa: true });
+    ahora = new Date('2026-12-10T11:00:00');
+    assert.equal(await rot.revisar(), 'cola');
+    assert.equal(await rot.revisar(), null);
+    ahora = new Date('2026-12-10T11:20:00');
+    assert.equal(await rot.revisar(), 'cola');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
