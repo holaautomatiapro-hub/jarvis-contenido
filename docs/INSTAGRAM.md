@@ -302,7 +302,9 @@ y se acuerda del paso en el que te quedaste en cada grabación:
    **ojo** (vista previa: tu vídeo con el gancho, el título y los subtítulos encima, tal y como saldrá).
    **Los ganchos:** «Cambiar en la transcripción» abre todo lo que dices; tocas la primera palabra y la última (o
    arrastras) para elegir el trozo, lo escuchas con «Escuchar» y lo usas. Así lo alargas, lo acortas o eliges otro
-   distinto (lo subrayado ya es otro de tus ganchos). «Otro con IA» le pide a JARVIS uno nuevo en su lugar. También
+   distinto (lo subrayado ya es otro de tus ganchos). Con **«Añadir otro trozo»** el gancho lleva varios trozos de
+   distintas partes del vídeo: se montan seguidos, en el orden en que los eliges (numerados; toca uno para retocarlo o
+   quítalo con la ×), y «Escuchar todo» los reproduce juntos. Si sale de su sitio, cada trozo se quita del suyo. «Otro con IA» le pide a JARVIS uno nuevo en su lugar. También
    eliges si sale de su sitio (que no se oiga dos veces) o lo quitas con la papelera. Si falta un gancho, lo eliges tú
    en la transcripción o «Buscar con IA».
    **El estilo:** tipografía (10 libres: Instrument Serif, Inter, Montserrat, Poppins, Archivo Black, Anton, Bebas Neue,

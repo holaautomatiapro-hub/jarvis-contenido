@@ -196,10 +196,10 @@ function Entradas({ p, d, c, cambiar, hacer, alVer }) {
         <ElegirTramo
           p={p}
           titulo={eligiendo <= ganchos.length ? `Gancho ${eligiendo}: alárgalo, acórtalo o elige otro` : 'Elige el gancho en la transcripción'}
-          inicial={ganchos[eligiendo - 1]?.tramo || null}
+          inicial={ganchos[eligiendo - 1] ? ganchos[eligiendo - 1].tramos || [ganchos[eligiendo - 1].tramo] : null}
           quitarInicial={ganchos[eligiendo - 1]?.quitar ?? true}
           cerrar={() => setEligiendo(null)}
-          onElegir={async (tramo, quitar) => { if (await cambiar({ cambiarGancho: { g: eligiendo, tramo, quitar } })) setEligiendo(null); }}
+          onElegir={async (tramos, quitar) => { if (await cambiar({ cambiarGancho: { g: eligiendo, tramos, quitar } })) setEligiendo(null); }}
         />
       )}
       {viendo && <VistaPrevia p={p} receta={viendo.receta} titulo={viendo.titulo} cerrar={() => setViendo(null)} />}
