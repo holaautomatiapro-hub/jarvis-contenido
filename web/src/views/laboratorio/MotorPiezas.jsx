@@ -3,7 +3,7 @@ import Icon from '../../components/Icon.jsx';
 import { api } from '../../lib/api.js';
 import { urlMiniatura } from '../contenido/comun.jsx';
 import { ANIMACIONES, cssSubs, cuadrosSubtitulos, estiloSubs, estiloTitulo, huecosGancho, marcadoSubtitulo, restarTramos, trozosSubtitulos } from '../../lib/estiloReel.js';
-import { Color, ElegirFuente, Fuentes, Lienzo, Titulo, familia } from './MotorEstilo.jsx';
+import { Color, ElegirFuente, FondoHorizontal, Fuentes, Lienzo, Titulo, familia } from './MotorEstilo.jsx';
 
 // Las piezas del Motor que van en ventanas: elegir un trozo de la transcripción (los ganchos), ver cómo queda un vídeo
 // antes de montarlo, editar un vídeo ya montado y decir qué se hace con él al validarlo.
@@ -249,6 +249,7 @@ export function Reproductor({ p, receta, ancho = 300, auto = false }) {
         ancho={ancho}
         fondo={urlMiniatura(p.bruto)}
         encuadre={receta.encuadre || p.encuadre}
+        relleno={receta.fondo || p.fondo}
         arriba={urlMiniatura(p.arriba)}
         video={p.bruto ? <video ref={video} className="me-video" src={p.bruto.url} poster={urlMiniatura(p.bruto) || undefined} preload="auto" playsInline onLoadedMetadata={(e) => setFin(e.currentTarget.duration || 0)} onPause={() => setSonando(false)} onClick={tocar} /> : null}
       >
@@ -319,6 +320,7 @@ export function EditarVideo({ p, d, v, cerrar, hacer }) {
     if (JSON.stringify(r.subEstilo) !== JSON.stringify(estiloSubs(inicial.subEstilo || p.sub_estilo))) o.subEstilo = r.subEstilo;
     if (Boolean(r.subtitulos) !== Boolean(inicial.subtitulos)) o.subtitulos = Boolean(r.subtitulos);
     if ((r.encuadre || p.encuadre) !== (inicial.encuadre || p.encuadre)) o.encuadre = r.encuadre;
+    if ((r.fondo || p.fondo) !== (inicial.fondo || p.fondo)) o.fondo = r.fondo;
     if ((r.caption || '') !== (inicial.caption || '')) o.caption = r.caption;
     return o;
   };
@@ -397,6 +399,7 @@ export function EditarVideo({ p, d, v, cerrar, hacer }) {
           </div>
           <div className="mp-campo"><span className="label">Tipo de edición</span>
             <div className="me-fila">{d.encuadres.map((x) => <button key={x.id} type="button" className={`chip${(r.encuadre || p.encuadre) === x.id ? ' on' : ''}`} disabled={x.id === 'doble' && !p.arriba} title={x.ayuda} onClick={() => poner({ encuadre: x.id })}>{x.nombre}</button>)}</div>
+            {(r.encuadre || p.encuadre) === 'ajustar' && <><small className="t-dim">Fondo</small><FondoHorizontal valor={r.fondo || p.fondo} onChange={(fondo) => poner({ fondo })} /></>}
           </div>
           <label className="mp-campo"><span className="label">Caption</span>
             <textarea className="campo" rows={6} maxLength={2200} value={r.caption || ''} onChange={(ev) => poner({ caption: ev.target.value })} />

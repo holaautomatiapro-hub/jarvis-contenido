@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import Icon from '../../components/Icon.jsx';
 import { api, useRecurso } from '../../lib/api.js';
 import { subirArchivo, urlMiniatura } from '../contenido/comun.jsx';
-import { SeccionCaption, SeccionSubtitulos, SeccionTitulos } from './MotorEstilo.jsx';
+import { FondoHorizontal, SeccionCaption, SeccionSubtitulos, SeccionTitulos } from './MotorEstilo.jsx';
 import { fuenteDe } from '../../lib/estiloReel.js';
 import { EditarVideo, Validar, textoDestino } from './MotorPiezas.jsx';
 
@@ -172,6 +172,7 @@ function Encuadre({ p, d, cambiar }) {
           </button>
         ))}
       </div>
+      {p.encuadre === 'ajustar' && <div className="motor-fondo"><small className="t-dim">Color de fondo</small><FondoHorizontal valor={p.fondo} onChange={(fondo) => cambiar({ fondo })} /></div>}
       {p.encuadre === 'doble' && (p.arriba ? (
         <div className="motor-arriba"><video src={p.arriba.url} preload="none" controls playsInline /><small>Arriba: <b>{p.arriba.nombre}</b> (si es más corto, se repite)</small><button className="chip" onClick={() => cambiar({ arriba: null })}><Icon name="x" />Quitar</button></div>
       ) : <Subir etiqueta="Suelta aquí el vídeo de arriba" onSubidos={([a]) => cambiar({ arriba: a })} />)}
