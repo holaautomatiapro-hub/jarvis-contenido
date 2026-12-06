@@ -122,6 +122,55 @@ export function restarTramos(tramos, huecos = []) {
 // Los huecos que deja un gancho (uno por trozo elegido; los de antes, de un solo trozo, no los guardaban)
 export const huecosGancho = (g) => (g?.huecos?.length ? g.huecos : g?.trozos?.length ? [[g.trozos[0][0], g.trozos[g.trozos.length - 1][1]]] : []);
 
+// ---------- Limpiar el vídeo entero desde la transcripción ----------
+
+// Muletillas («eh», «em», «mmm»…) y tartamudeos («el el»: se queda la última)
+const MULETILLA = /^(e+h*|e+m+|m+|m+h+|a+h+|u+h+|u+m+|ehm+)$/;
+export const normalPalabra = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
+export const esMuletilla = (t) => MULETILLA.test(normalPalabra(t));
+export function sugerirQuitar(palabras = []) {
+  const out = [];
+  palabras.forEach((w, i) => {
+    const n = normalPalabra(w[2]);
+    if (!n) return;
+    if (MULETILLA.test(n) || (i + 1 < palabras.length && normalPalabra(palabras[i + 1][2]) === n)) out.push(i);
+  });
+  return out;
+}
+
+// Lo que se quita del vídeo: las palabras que marcas (muletillas, arranques en falso…) y, si quieres, los silencios de
+// más de `pausa` segundos. Devuelve los huecos de tiempo [[a, b]…] que se cortan; el margen no se mete en la palabra
+// que se queda (un pelín antes de cada una y algo más después, para que no suene cortado).
+export const LIMPIEZA = { pausa: 0.6, pausas: [0.3, 0.6, 1, 1.5], antes: 0.06, despues: 0.12 };
+export function huecosLimpieza(palabras = [], limpieza = null, fin = Infinity) {
+  const q = new Set(limpieza?.quitadas || []);
+  const sil = limpieza?.silencios ? Number(limpieza.pausa) || LIMPIEZA.pausa : 0;
+  if ((!q.size && !sil) || !palabras.length) return [];
+  const { antes, despues } = LIMPIEZA;
+  const quedan = [];
+  palabras.forEach((_, i) => { if (!q.has(i)) quedan.push(i); });
+  if (!quedan.length) return [[0, fin]];
+  const huecos = [];
+  const hueco = (a, b) => { if (b - a > 0.05) huecos.push([+Math.max(0, a).toFixed(3), Number.isFinite(b) ? +b.toFixed(3) : b]); };
+  const primera = palabras[quedan[0]];
+  if (quedan[0] > 0 || (sil && primera[0] > sil)) hueco(0, primera[0] - antes);
+  for (let j = 0; j + 1 < quedan.length; j++) {
+    const i = quedan[j];
+    const k = quedan[j + 1];
+    const A = palabras[i];
+    const B = palabras[k];
+    if (k > i + 1) {
+      // Palabras quitadas en medio: se corta desde mitad de camino hasta la primera quitada hasta mitad de camino desde la última
+      hueco(Math.min(A[1] + despues, (A[1] + palabras[i + 1][0]) / 2), Math.max(B[0] - antes, (palabras[k - 1][1] + B[0]) / 2));
+    } else if (sil && B[0] - A[1] > sil) hueco(A[1] + despues, B[0] - antes);
+  }
+  const ul = quedan[quedan.length - 1];
+  const U = palabras[ul];
+  if (ul < palabras.length - 1) hueco(Math.min(U[1] + despues, (U[1] + palabras[ul + 1][0]) / 2), fin);
+  else if (sil && Number.isFinite(fin) && fin - U[1] > sil + despues) hueco(U[1] + despues, fin);
+  return huecos;
+}
+
 export function trozosSubtitulos(palabras, partes, { maxPalabras = SUBTITULOS.maxPalabras, maxLetras = SUBTITULOS.maxLetras } = {}) {
   const enVideo = [];
   let base = 0;

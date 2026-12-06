@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { api } from '../../lib/api.js';
 import { urlMiniatura } from '../contenido/comun.jsx';
-import { ANIMACIONES, cssSubs, cuadrosSubtitulos, estiloSubs, estiloTitulo, huecosGancho, marcadoSubtitulo, restarTramos, trozosSubtitulos } from '../../lib/estiloReel.js';
+import { ANIMACIONES, cssSubs, cuadrosSubtitulos, estiloSubs, estiloTitulo, huecosGancho, huecosLimpieza, marcadoSubtitulo, restarTramos, trozosSubtitulos } from '../../lib/estiloReel.js';
 import { Color, ElegirFuente, FondoHorizontal, Fuentes, Lienzo, Titulo, familia } from './MotorEstilo.jsx';
 
 // Las piezas del Motor que van en ventanas: elegir un trozo de la transcripción (los ganchos), ver cómo queda un vídeo
@@ -48,7 +48,7 @@ export function Ventana({ titulo, cerrar, children, ancha = false, pie = null })
 // que se montan seguidos en el orden en que los eliges. Se puede escuchar antes de usarlo.
 // inicial: los trozos que ya tiene ([[primera, última]…]); onElegir(trozos, quitar)
 export function ElegirTramo({ p, titulo = 'Elige el gancho en la transcripción', inicial = null, quitarInicial = true, conQuitar = true, cerrar, onElegir }) {
-  const d = usePalabras(p.id, p.palabras);
+  const d = usePalabras(p.id, p.palabrasClave || p.palabras);
   const palabras = d?.palabras || [];
   const previos = (inicial || []).filter((t) => Array.isArray(t));
   const [piezas, setPiezas] = useState(previos.length > 1 ? previos : []);
@@ -182,22 +182,24 @@ export function ElegirTramo({ p, titulo = 'Elige el gancho en la transcripción'
 
 // Los trozos del vídeo original que se ven, en orden: el gancho (si lo hay) y el vídeo desde donde empieza, sin el
 // gancho si se quita de su sitio. Igual que el montaje del servidor.
-export function segmentos(r, fin) {
+// limpio: lo que quitaste desde la transcripción (huecosLimpieza), igual que al montar
+export function segmentos(r, fin, limpio = []) {
   if (!fin) return [];
-  if (!r.gancho?.trozos?.length) return [[0, fin]];
+  if (!r.gancho?.trozos?.length) return restarTramos([[0, fin]], limpio);
   const desde = r.inicio || 0;
   const resto = r.gancho.quitar ? restarTramos([[desde, fin]], huecosGancho(r.gancho)) : [[desde, fin]];
-  return [...r.gancho.trozos, ...resto].map(([x, y]) => [x, Math.min(y, fin)]).filter(([x, y]) => y - x > 0.05);
+  return [...restarTramos(r.gancho.trozos, limpio), ...restarTramos(resto, limpio)].map(([x, y]) => [x, Math.min(y, fin)]).filter(([x, y]) => y - x > 0.05);
 }
 
 // El reproductor: salta de trozo en trozo sobre el vídeo original, con el título y los subtítulos encima
 export function Reproductor({ p, receta, ancho = 300, auto = false }) {
-  const d = usePalabras(p.id, p.palabras);
+  const d = usePalabras(p.id, p.palabrasClave || p.palabras);
   const video = useRef(null);
   const [fin, setFin] = useState(0);
   const [t, setT] = useState(0);
   const [sonando, setSonando] = useState(false);
-  const segs = useMemo(() => segmentos(receta, fin), [JSON.stringify(receta.gancho), receta.inicio, fin]);
+  const limpio = useMemo(() => (d?.palabras?.length && fin ? huecosLimpieza(d.palabras, p.limpieza, fin) : []), [d, fin, JSON.stringify(p.limpieza)]);
+  const segs = useMemo(() => segmentos(receta, fin, limpio), [JSON.stringify(receta.gancho), receta.inicio, fin, limpio]);
   const total = segs.reduce((s, [x, y]) => s + (y - x), 0);
   const sub = estiloSubs(receta.subEstilo || {});
   const cuadros = useMemo(() => (receta.subtitulos && d?.palabras?.length && segs.length ? cuadrosSubtitulos(trozosSubtitulos(d.palabras, [{ trozos: segs }]), sub.animacion) : []), [d, segs, receta.subtitulos, sub.animacion]);
