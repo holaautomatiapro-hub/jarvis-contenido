@@ -1,42 +1,32 @@
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { rutaFfmpeg } from './diseno/motor.js';
-import { transcribir as sttTranscribir, sttConfigurado } from './stt.js';
+import { transcribir as sttTranscribir } from './stt.js';
 import { ajustes, rows } from './db.js';
 import { createGraph } from './integrations/meta.js';
 
-// Rotación (Contenido → Rotación): un sistema propio para publicar muchos reels al día reciclando tu contenido.
+// Reel AI Engine (antes Rotación): un sistema propio para publicar muchos reels al día reciclando tu contenido.
 //
-// 1. El fondo: lo que entra en la rotación. Cada noche entran solas las stories del día (se guardan en la biblioteca)
-//    y también se puede añadir lo que ya tienes en la biblioteca. Cada pieza tiene un tipo (grabado por ti, testimonio,
-//    captura de éxito, reflexión, personal, CTA); JARVIS lo pone mirándola y tú lo puedes cambiar.
-// 2. El plan: cada noche, después de traer las stories, JARVIS prepara las publicaciones del día siguiente (30 por
-//    defecto, de 7:00 a 22:00): los huecos libres se llenan con lo que aún no ha salido, las stories nuevas y lo
-//    publicado que lleva más tiempo sin salir. Las versiones de un vídeo del Laboratorio salen de una en una (agrupar).
-//    Los tipos se van alternando.
-// 3. Cada publicación lleva un caption nuevo (JARVIS lo escribe para esa pieza) y, al final, tu cierre fijo. Las
-//    fotos salen como un vídeo corto; los vídeos en los que no hablas tú ni un cliente llevan un audio de tu banco.
+// 1. El fondo: lo que entra en el Engine. Cada noche entran solas las stories del día (se guardan en la biblioteca) y
+//    también se puede añadir lo que ya tienes en la biblioteca. Sin tipos ni clasificar: entra todo tal cual.
+// 2. La cola (autopublicación): los huecos libres se llenan hasta los días por delante de Ajustes con lo que aún no ha
+//    salido, las stories nuevas y lo publicado que lleva más tiempo sin salir. Lo publicado vuelve al final de la cola y
+//    lo nuevo se pone delante. Las versiones de un vídeo del Laboratorio salen de una en una (agrupar). Fotos y vídeos
+//    se van alternando.
+// 3. Cada publicación lleva un caption nuevo (JARVIS lo escribe mirando la foto o un fotograma) y, al final, tu cierre
+//    fijo. Las fotos salen como un vídeo corto con un audio de tu banco; los vídeos, con su sonido (si no tienen, con
+//    uno del banco).
 // 4. JARVIS las publica solas a su hora con la conexión de Instagram (el publicador de siempre).
 
 export class RotacionError extends Error {
   constructor(m) { super(m); this.publico = true; }
 }
 
-// story: si las stories de ese tipo entran solas (las demás se descartan al clasificarlas y no se guardan)
-export const TIPOS = [
-  { id: 'grabado', nombre: 'Grabado por mí', audio: false, story: false },
-  { id: 'testimonio', nombre: 'Testimonio', audio: false, story: true },
-  { id: 'exito', nombre: 'Captura de éxito', audio: true, story: true },
-  { id: 'reflexion', nombre: 'Reflexión', audio: true, story: true },
-  { id: 'personal', nombre: 'Personal', audio: true, story: true },
-  { id: 'cta', nombre: 'CTA', audio: true, story: false },
-];
-const TIPO = Object.fromEntries(TIPOS.map((t) => [t.id, t]));
-export const AJUSTES = { activa: false, porDia: 30, porDelante: 7, desde: '07:00', hasta: '22:00', ingesta: '23:00', cierre: '', conAudio: Object.fromEntries(TIPOS.map((t) => [t.id, t.audio])), deStories: Object.fromEntries(TIPOS.map((t) => [t.id, t.story])), segundosFoto: 7, objetivoMes: 0, aprender: true };
+export const AJUSTES = { activa: false, porDia: 30, porDelante: 7, desde: '07:00', hasta: '22:00', ingesta: '23:00', cierre: '', segundosFoto: 7, objetivoMes: 0, aprender: true };
 const AUDIO = /\.(mp3|m4a|aac|wav|ogg)$/i;
 const VIDEO = /^video\//;
 const IMAGEN = /^image\//;
@@ -72,9 +62,11 @@ export function barajar(lista, semilla) {
 }
 
 // Alterna los tipos: va cogiendo del tipo que más le queda y nunca repite el de justo antes si puede evitarlo
+// Se alternan por grupo: fotos y vídeos (clase) o, si se pasa, el tipo
+const grupo = (it) => it.clase ?? it.tipo;
 export function alternar(items, semilla) {
   const grupos = new Map();
-  for (const it of barajar(items, semilla)) grupos.set(it.tipo, [...(grupos.get(it.tipo) || []), it]);
+  for (const it of barajar(items, semilla)) grupos.set(grupo(it), [...(grupos.get(grupo(it)) || []), it]);
   const out = [];
   let anterior = null;
   while (out.length < items.length) {
@@ -137,7 +129,7 @@ const franjaDe = (hora) => FRANJAS.findIndex(([a, b]) => { const h = Number(Stri
 // fondo: [{ id, tipo, veces, ultima, pendiente, activa, story_id?, nivel?, ratio? }] (las familias del Motor ya agrupadas)
 // Con aprender: lo que va muy bien sale siempre (tras lo nuevo) y lo que va muy flojo descansa (ver APRENDER).
 export function elegir({ fondo, n, aprender = false, fecha = null }) {
-  const usable = fondo.filter((f) => f.activa && TIPO[f.tipo]);
+  const usable = fondo.filter((f) => f.activa);
   const limite = aprender && fecha ? sumarDia(fecha, -(APRENDER.descanso + 1)) : null;
   const descansa = (f) => Boolean(limite && f.nivel === 'floja' && f.ultima && f.ultima > limite);
   const enMarcha = usable.filter((f) => !descansa(f));
@@ -171,7 +163,7 @@ export function agrupar(fondo, ocupadas = new Set()) {
   const reps = [];
   for (const g of familias.values()) {
     if (g.some((f) => ocupadas.has(f.id))) continue;
-    const vivas = g.filter((f) => f.activa && TIPO[f.tipo]);
+    const vivas = g.filter((f) => f.activa);
     if (!vivas.length) continue;
     const sig = [...vivas].sort((a, b) => (a.veces || 0) - (b.veces || 0) || (a.orden ?? 0) - (b.orden ?? 0) || a.id - b.id)[0];
     reps.push({ ...sig, veces: g.reduce((s, f) => s + (f.veces || 0), 0), ultima: g.map((f) => f.ultima).filter(Boolean).sort().pop() || null, pendiente: g.some((f) => f.pendiente), versiones: g.length });
@@ -198,11 +190,11 @@ export function colocar({ items, horas, semilla, valores = null }) {
   }
   pares.sort((a, b) => a.hora.localeCompare(b.hora));
   // Si aún quedan dos del mismo tipo seguidas, se cambia una por otra de su franja o, si no, por una que rinda parecido
-  const choques = (i) => [i - 1, i + 1].filter((k) => pares[k] && pares[k].item.tipo === pares[i].item.tipo).length;
+  const choques = (i) => [i - 1, i + 1].filter((k) => pares[k] && grupo(pares[k].item) === grupo(pares[i].item)).length;
   const parecido = (a, b) => Math.abs((a.ratio ?? 1) - (b.ratio ?? 1)) <= 0.25;
   const cambiar = (i, vecino) => {
     const mismaFranja = (k) => franjaDe(pares[k].hora) === franjaDe(pares[i].hora);
-    const cands = pares.map((_, k) => k).filter((k) => k !== i && k !== vecino && pares[k].item.tipo !== pares[i].item.tipo && (mismaFranja(k) || parecido(pares[k].item, pares[i].item)))
+    const cands = pares.map((_, k) => k).filter((k) => k !== i && k !== vecino && grupo(pares[k].item) !== grupo(pares[i].item) && (mismaFranja(k) || parecido(pares[k].item, pares[i].item)))
       .sort((x, y) => mismaFranja(y) - mismaFranja(x) || Math.abs(x - i) - Math.abs(y - i));
     for (const k of cands) {
       const antes = choques(i) + choques(k);
@@ -213,37 +205,18 @@ export function colocar({ items, horas, semilla, valores = null }) {
     return false;
   };
   for (let i = 1; i < pares.length; i++) {
-    if (pares[i].item.tipo === pares[i - 1].item.tipo) cambiar(i, i - 1) || cambiar(i - 1, i);
+    if (grupo(pares[i].item) === grupo(pares[i - 1].item)) cambiar(i, i - 1) || cambiar(i - 1, i);
   }
   return pares;
 }
 
-export function promptTipo({ fotos, transcripcion = '' }) {
-  return `Abre con la herramienta Read ${fotos.length === 1 ? 'esta imagen' : `estas ${fotos.length} imágenes (fotogramas de un mismo vídeo)`}:
-${fotos.join('\n')}
-${transcripcion ? `\nLo que se dice en el vídeo: «${transcripcion.slice(0, 1500)}»\n` : ''}
-Es una story de Instagram de la persona (coach de negocio online). Clasifícala en UNO de estos tipos:
-- grabado: la persona sale hablando a cámara
-- testimonio: un cliente habla, o es un testimonio de un cliente (vídeo o mensaje suyo contando su resultado)
-- exito: captura de un resultado (pagos, ventas, mensajes de clientes contentos, cifras, agendas llenas)
-- reflexion: una frase, idea u opinión escrita
-- personal: su día a día, vida personal, viajes, familia, deporte
-- cta: invita a hacer algo (comentar una palabra, escribir por privado, apuntarse, reservar)
-Responde SOLO con un JSON: {"tipo": "…", "descripcion": "qué se ve o se dice, en una frase, con los datos concretos que aparezcan"}`;
-}
-export function leerTipo(respuesta) {
-  const t = String(respuesta || '');
-  try {
-    const d = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
-    if (!TIPO[d.tipo]) return null;
-    return { tipo: d.tipo, descripcion: String(d.descripcion || '').replace(/\s+/g, ' ').trim().slice(0, 300) || null };
-  } catch { return null; }
-}
-
+// items: [{ descripcion?, transcripcion?, contexto?, vista? }] · vista: una imagen (la foto o un fotograma) para que JARVIS
+// la mire cuando no hay descripción
 export function promptCaptions(items) {
-  return `Escribe un caption de Instagram para cada uno de estos ${items.length} reels (se publican hoy, uno detrás de otro). Solo la parte de arriba: un gancho y 1-3 frases cortas sobre lo que se ve en ese reel. SIN llamada a la acción, sin hashtags y sin despedida: debajo va un cierre fijo que ya la lleva. Con su voz (_voz.md) y su negocio (CLAUDE.md), en español de España. Solo datos que aparezcan en la descripción: nunca inventes cifras ni nombres. Sin textos entre paréntesis. Que no se parezcan entre sí.
+  const conVista = items.some((it) => it.vista);
+  return `Escribe un caption de Instagram para cada uno de estos ${items.length} reels (se publican hoy, uno detrás de otro).${conVista ? ' Antes, abre con la herramienta Read la imagen de cada uno que la tenga, para ver de qué va.' : ''} Solo la parte de arriba: un gancho y 1-3 frases cortas sobre lo que se ve en ese reel. SIN llamada a la acción, sin hashtags y sin despedida: debajo va un cierre fijo que ya la lleva. Con su voz (_voz.md) y su negocio (CLAUDE.md), en español de España. Solo datos que se vean o aparezcan en la descripción: nunca inventes cifras ni nombres. Sin textos entre paréntesis. Que no se parezcan entre sí.
 
-${items.map((it, i) => `${i + 1}. [${TIPO[it.tipo]?.nombre || it.tipo}] ${it.descripcion || 'sin descripción'}${it.transcripcion ? ` · Dice: «${it.transcripcion.slice(0, 400)}»` : ''}`).join('\n')}
+${items.map((it, i) => `${i + 1}. ${[it.descripcion, it.contexto && `Texto que lo acompañaba: «${String(it.contexto).slice(0, 300)}»`, it.transcripcion && `Dice: «${it.transcripcion.slice(0, 400)}»`, it.vista && `Imagen: ${it.vista}`].filter(Boolean).join(' · ') || 'sin descripción'}`).join('\n')}
 
 Responde SOLO con un JSON: {"captions":["…", "…"]} con ${items.length} captions en el mismo orden.`;
 }
@@ -437,10 +410,15 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     try { db.prepare("DELETE FROM rotacion_descartadas WHERE creado >= datetime('now','localtime','-26 hours')").run(); } catch { /* nada */ }
     aj.guardar('rotacion_rescate_descartadas', true);
   }
+  // Sin tipos: lo que se apartó «Por decidir» por su tipo entra en el Engine (una vez)
+  if (!aj.leer('rotacion_sin_tipos', false)) {
+    try { db.prepare('UPDATE rotacion_fondo SET activa = 1, revisar = 0 WHERE revisar = 1').run(); } catch { /* nada */ }
+    aj.guardar('rotacion_sin_tipos', true);
+  }
   mkdirSync(dirAudios, { recursive: true });
   const config = () => {
-    const c = { ...AJUSTES, ...aj.leer('rotacion', {}) };
-    return { ...c, conAudio: { ...AJUSTES.conAudio, ...(c.conAudio || {}) }, deStories: { ...AJUSTES.deStories, ...(c.deStories || {}) } };
+    const { conAudio, deStories, ...c } = { ...AJUSTES, ...aj.leer('rotacion', {}) }; // conAudio y deStories: de cuando había tipos
+    return c;
   };
   const dia = (d = ahora()) => d.toLocaleDateString('sv-SE');
   const sumar = (f, n) => { const d = new Date(`${f}T12:00:00`); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
@@ -484,8 +462,6 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       if (!(o >= 0 && o <= 5000)) throw new RotacionError('El objetivo del mes va de 0 (automático) a 5000');
       n.objetivoMes = o;
     }
-    if (c.conAudio && typeof c.conAudio === 'object') for (const t of TIPOS) if (t.id in c.conAudio) n.conAudio[t.id] = Boolean(c.conAudio[t.id]);
-    if (c.deStories && typeof c.deStories === 'object') for (const t of TIPOS) if (t.id in c.deStories) n.deStories[t.id] = Boolean(c.deStories[t.id]);
     aj.guardar('rotacion', n);
     alCambiar();
     return config();
@@ -525,6 +501,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
 
   // ---------- El fondo ----------
   const conTipo = () => rows(db.prepare('SELECT * FROM rotacion_fondo')).map(fila);
+  const esFoto = (f) => IMAGEN.test(f.archivo?.mime || '');
   // Lo que entró del Laboratorio se enlaza con su vídeo: misma grabación y mismo corte = misma familia
   function enlazarLaboratorio() {
     try {
@@ -544,9 +521,9 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   }
   const descansaHasta = (f, ap) => (ap.activo && f.ultima && ap.porFondo.get(f.id)?.nivel === 'floja' ? sumar(f.ultima, APRENDER.descanso + 1) : null);
   const conRendimiento = (f, ap) => { const r = ap?.porFondo.get(f.id); return r ? { ...f, media: r.media, medida: r.n, ratio: r.ratio, nivel: r.nivel } : { ...f, media: null, medida: 0, ratio: null, nivel: null }; };
-  function anadir({ pieza_id, archivo, tipo = null, descripcion = null, story_id = null }) {
-    const { lastInsertRowid } = db.prepare('INSERT OR IGNORE INTO rotacion_fondo (pieza_id, archivo, tipo, descripcion, story_id) VALUES (?, ?, ?, ?, ?)')
-      .run(pieza_id || null, JSON.stringify(archivo), TIPO[tipo] ? tipo : null, descripcion, story_id);
+  function anadir({ pieza_id, archivo, descripcion = null, story_id = null }) {
+    const { lastInsertRowid } = db.prepare('INSERT OR IGNORE INTO rotacion_fondo (pieza_id, archivo, descripcion, story_id) VALUES (?, ?, ?, ?)')
+      .run(pieza_id || null, JSON.stringify(archivo), descripcion, story_id);
     return lastInsertRowid ? leerFondo(lastInsertRowid) : null;
   }
   // Lo de la biblioteca que puede entrar: con una foto o un vídeo, que no es ya del fondo ni una publicación de la rotación
@@ -555,7 +532,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return jarvis.listarPiezas().filter((p) => !ya.has(p.id) && !String(p.origen_ref || '').startsWith('rotacion:') && p.archivos?.[0] && (VIDEO.test(p.archivos[0].mime) || IMAGEN.test(p.archivos[0].mime)))
       .map((p) => ({ id: p.id, titulo: p.titulo, carpeta: p.carpeta, archivo: p.archivos[0], estado: p.estado, fecha: p.fecha }));
   }
-  function anadirDeBiblioteca({ piezas = [], tipo = null }) {
+  function anadirDeBiblioteca({ piezas = [] }) {
     const lista = (Array.isArray(piezas) ? piezas : []).map(Number).slice(0, 500);
     if (!lista.length) throw new RotacionError('Elige al menos una pieza');
     const nuevas = [];
@@ -564,20 +541,15 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const a = p?.archivos?.[0];
       if (!a || !(VIDEO.test(a.mime) || IMAGEN.test(a.mime))) continue;
       if (db.prepare('SELECT id FROM rotacion_fondo WHERE pieza_id = ?').get(p.id)) continue;
-      const f = anadir({ pieza_id: p.id, archivo: a, tipo });
+      const f = anadir({ pieza_id: p.id, archivo: a });
       if (f) nuevas.push(f);
     }
     alCambiar();
-    if (!tipo && nuevas.length) clasificarEnFondo(nuevas.map((f) => f.id));
     return { anadidas: nuevas.length };
   }
   function cambiarFondo(id, c = {}) {
     const f = leerFondo(id);
     if (!f) throw new RotacionError('Esa pieza ya no está en la rotación');
-    if ('tipo' in c) {
-      if (c.tipo !== null && !TIPO[c.tipo]) throw new RotacionError('Tipo no válido');
-      db.prepare('UPDATE rotacion_fondo SET tipo = ?, error = NULL WHERE id = ?').run(c.tipo, f.id);
-    }
     if ('activa' in c) db.prepare('UPDATE rotacion_fondo SET activa = ?, revisar = 0 WHERE id = ?').run(c.activa ? 1 : 0, f.id);
     alCambiar();
     return leerFondo(f.id);
@@ -613,57 +585,18 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const ultimoPlan = new Map(rows(db.prepare('SELECT fondo_id, MAX(fecha) AS f FROM rotacion_plan GROUP BY fondo_id')).map((r) => [r.fondo_id, r.f]));
     const ap = aprendizaje();
     const hoy = dia();
-    return conTipo().filter((f) => (tipo === 'revisar' ? f.revisar : f.revisar ? false : tipo === 'sin' ? !f.tipo : tipo ? f.tipo === tipo : true)).map((f) => {
+    return conTipo().filter((f) => (tipo === 'revisar' ? f.revisar : f.revisar ? false : tipo === 'foto' ? esFoto(f) : tipo === 'video' ? !esFoto(f) : true)).map((f) => {
       const hasta = descansaHasta(f, ap);
       return { ...conRendimiento(f, ap), transcripcion: undefined, proxima: ultimoPlan.get(f.id) || null, descansaHasta: hasta && hasta > hoy ? hasta : null };
     }).filter((f) => (nivel === 'descansando' ? f.descansaHasta : nivel === 'sin-datos' ? !f.medida : nivel ? f.nivel === nivel : true))
       .sort((a, b) => (nivel ? (b.ratio ?? 0) - (a.ratio ?? 0) : 0) || b.id - a.id);
   }
 
-  // ---------- Clasificar (JARVIS mira la imagen o unos fotogramas y, si es vídeo, lo que se dice) ----------
-  const clasificando = new Set();
+  // ---------- Info de un vídeo (duración y si tiene sonido) ----------
   async function info(ruta) {
     const err = await correr(await ff(), ['-hide_banner', '-i', ruta], ejecutar, { conSalida: true, limite: 60_000 }).catch(() => '');
     const m = String(err).match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
     return { duracion: m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null, audio: /Stream #.*Audio:/.test(err) };
-  }
-  async function clasificar(f) {
-    if (!redactar || !dirRevision) throw new RotacionError('JARVIS (Claude Code) no está disponible para clasificar');
-    const origen = archivos.ruta(f.archivo.path);
-    const dir = path.join(dirRevision, `rot-${f.id}-${Date.now()}`);
-    mkdirSync(dir, { recursive: true });
-    try {
-      let fotos = [];
-      let transcripcion = f.transcripcion || '';
-      if (IMAGEN.test(f.archivo.mime)) {
-        const foto = path.join(dir, `imagen${path.extname(origen) || '.jpg'}`);
-        await pipeline(createReadStream(origen), createWriteStream(foto));
-        fotos = [foto];
-      } else {
-        const d = await info(origen);
-        for (const [k, p] of [0.2, 0.6].entries()) {
-          const foto = path.join(dir, `fotograma-${k + 1}.jpg`);
-          await correr(await ff(), ['-v', 'error', '-y', '-ss', String(((d.duracion || 2) * p).toFixed(2)), '-i', origen, '-frames:v', '1', '-vf', 'scale=540:-2', '-q:v', '4', foto], ejecutar, { limite: 60_000 }).catch(() => {});
-          if (existsSync(foto)) fotos.push(foto);
-        }
-        if (!transcripcion && d.audio && sttConfigurado(env)) {
-          const audio = path.join(dir, 'audio.mp3');
-          await correr(await ff(), ['-v', 'error', '-y', '-i', origen, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '48k', audio], ejecutar).catch(() => {});
-          if (existsSync(audio)) transcripcion = String(await transcribirImpl(readFileSync(audio), { nombre: 'audio.mp3', tipo: 'audio/mpeg', env }).catch(() => '') || '');
-        }
-      }
-      if (!fotos.length) throw new RotacionError('No he podido sacar una imagen para mirarla');
-      const r = leerTipo(await redactar({ prompt: promptTipo({ fotos, transcripcion }), limiteMs: 3 * 60_000 }));
-      if (!r) throw new RotacionError('JARVIS no ha dicho de qué tipo es');
-      db.prepare('UPDATE rotacion_fondo SET tipo = COALESCE(tipo, ?), descripcion = ?, transcripcion = ?, error = NULL WHERE id = ?').run(r.tipo, r.descripcion, transcripcion.slice(0, 3000) || null, f.id);
-      const tipo = f.tipo || r.tipo;
-      if (f.story_id && !config().deStories[tipo]) {
-        db.prepare('UPDATE rotacion_fondo SET activa = 0, revisar = 1 WHERE id = ?').run(f.id);
-        apuntar('stories', `Story apartada (${TIPO[tipo]?.nombre || tipo}): ese tipo no entra solo; está en «Por decidir» hasta que la metas o la elimines`);
-        return { ...r, apartada: true };
-      }
-      return r;
-    } finally { rmSync(dir, { recursive: true, force: true }); }
   }
   // Una story que eliminas: fuera del fondo y de la biblioteca, y apuntada para no volver a bajarla
   function descartarStory(f, tipo, motivo = null) {
@@ -672,23 +605,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const borrar = new Set([f.archivo?.path].filter(Boolean));
     if (f.pieza_id) { try { for (const a of jarvis.borrarPieza(f.pieza_id).pieza?.archivos || []) borrar.add(a.path); } catch { /* ya no estaba */ } }
     for (const r of borrar) { try { archivos.borrar(r); } catch { /* ya no estaba */ } }
-    apuntar('stories', `Story eliminada (${TIPO[tipo]?.nombre || tipo || 'sin tipo'})${motivo ? `: ${motivo}` : ''}`);
+    apuntar('stories', `Story eliminada${motivo ? `: ${motivo}` : ''}`);
   }
-  // En segundo plano, de una en una
-  function clasificarEnFondo(ids) {
-    const lista = ids.map(Number).filter((id) => !clasificando.has(id));
-    lista.forEach((id) => clasificando.add(id));
-    (async () => {
-      for (const id of lista) {
-        const f = leerFondo(id);
-        try { if (f) await clasificar(f); } catch (e) { db.prepare('UPDATE rotacion_fondo SET error = ? WHERE id = ?').run(e.publico ? e.message : `No se pudo clasificar: ${e.message}`, id); }
-        clasificando.delete(id);
-        alCambiar();
-      }
-    })();
-    return { clasificando: lista.length };
-  }
-
   // ---------- Traer las stories del día a la biblioteca y al fondo ----------
   async function ingerir() {
     if (!instagram?.stories) throw new RotacionError('Instagram no está conectado');
@@ -709,7 +627,6 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const fo = anadir({ pieza_id: p.id, archivo: a, story_id: String(s.id) });
       if (fo) nuevas.push(fo.id);
     }
-    if (nuevas.length) clasificarEnFondo(nuevas);
     apuntar('stories', `${nuevas.length} nuevas, ${ya} ya estaban`);
     alCambiar();
     return { nuevas: nuevas.length, yaEstaban: ya };
@@ -720,18 +637,35 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   async function renderizar(f, tmp) {
     const c = config();
     const origen = archivos.ruta(f.archivo.path);
-    const audio = c.conAudio[f.tipo] ? siguienteAudio() : null;
     const base = `rotacion-${f.id}-${Date.now()}`;
+    // Las fotos salen con un audio del banco; los vídeos, con su sonido (y si no tienen, con uno del banco)
     if (IMAGEN.test(f.archivo.mime)) {
+      const audio = siguienteAudio();
       const salida = path.join(tmp, `${base}.mp4`);
       await correr(await ff(), argsFoto({ foto: origen, audio, segundos: c.segundosFoto, salida }), ejecutar);
       return { archivo: await archivos.guardar(createReadStream(salida), { nombre: `${base}.mp4`, mime: 'video/mp4' }), nuevo: true, audio: audio ? path.basename(audio) : null };
     }
-    if (!audio) return { archivo: f.archivo, nuevo: false, audio: null };
     const d = await info(origen);
+    const audio = d.audio ? null : siguienteAudio();
+    if (!audio) return { archivo: f.archivo, nuevo: false, audio: null };
     const salida = path.join(tmp, `${base}.mp4`);
     await correr(await ff(), argsVideoAudio({ video: origen, audio, duracion: d.duracion, salida }), ejecutar);
     return { archivo: await archivos.guardar(createReadStream(salida), { nombre: `${base}.mp4`, mime: 'video/mp4' }), nuevo: true, audio: path.basename(audio) };
+  }
+
+  // Una imagen para que JARVIS vea de qué va: la propia foto o un fotograma del vídeo
+  async function vistaDe(f, dir, k) {
+    mkdirSync(dir, { recursive: true });
+    const origen = archivos.ruta(f.archivo.path);
+    if (esFoto(f)) {
+      const foto = path.join(dir, `${k + 1}${path.extname(origen) || '.jpg'}`);
+      await pipeline(createReadStream(origen), createWriteStream(foto));
+      return foto;
+    }
+    const d = await info(origen);
+    const foto = path.join(dir, `${k + 1}.jpg`);
+    await correr(await ff(), ['-v', 'error', '-y', '-ss', String(((d.duracion || 2) * 0.3).toFixed(2)), '-i', origen, '-frames:v', '1', '-vf', 'scale=540:-2', '-q:v', '4', foto], ejecutar, { limite: 60_000 }).catch(() => {});
+    return existsSync(foto) ? foto : null;
   }
 
   let trabajando = false;
@@ -782,24 +716,35 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const ap = c.aprender ? aprendizaje() : null;
       const aprende = Boolean(ap?.activo);
       const soloIds = solo ? new Set(solo.map(Number)) : null;
-      const { elegidos, pendientes, descansan } = elegir({ fondo: candidatasPlan(usados).filter((f) => !soloIds || soloIds.has(f.id)).map((f) => conRendimiento(f, ap)), n: horas.length, aprender: aprende, fecha });
+      const { elegidos, pendientes, descansan } = elegir({ fondo: candidatasPlan(usados).filter((f) => !soloIds || soloIds.has(f.id)).map((f) => ({ ...conRendimiento(f, ap), clase: esFoto(f) ? 'foto' : 'video' })), n: horas.length, aprender: aprende, fecha });
       if (!elegidos.length) {
         if (quedan.length || soloIds) return { fecha, programadas: 0, nadaNuevo: true };
-        throw new RotacionError('No hay nada en la rotación con su tipo: añade contenido o clasifícalo');
+        throw new RotacionError('No hay nada en la rotación: añade contenido de la biblioteca');
       }
       if (!soloIds) {
         db.prepare('UPDATE rotacion_fondo SET pendiente = 0').run();
         for (const id of pendientes) db.prepare('UPDATE rotacion_fondo SET pendiente = 1 WHERE id = ?').run(id);
       }
-      // Los tipos alternados y, si está aprendiendo, lo mejor a las mejores horas. Si hay menos piezas que huecos, se
+      // Fotos y vídeos alternados y, si está aprendiendo, lo mejor a las mejores horas. Si hay menos piezas que huecos, se
       // reparten por todo el día (no todas por la mañana)
       const pares = colocar({ items: elegidos, horas, semilla: fecha, valores: aprende ? ap.valores : null });
       const orden = pares.map((x) => x.item);
       const usar = pares.map((x) => x.hora);
       // Captions: uno nuevo para cada publicación (una sola petición a JARVIS) + el cierre fijo
+      // Sin descripción, JARVIS mira la foto o un fotograma del vídeo
       let cuerpos = null;
       if (redactar) {
-        try { cuerpos = leerCaptions(await redactar({ prompt: promptCaptions(orden), limiteMs: 8 * 60_000 }), orden.length); } catch (e) { log(`Rotación: los captions no han salido (${e.message})`); }
+        const dirVista = dirRevision ? path.join(dirRevision, `rot-captions-${fecha}-${Date.now()}`) : null;
+        try {
+          const items = [];
+          for (const [k, f] of orden.entries()) {
+            const pz = piezaDe(f.pieza_id);
+            const it = { descripcion: f.descripcion, transcripcion: f.transcripcion, contexto: pz?.caption && !String(pz.origen_ref || '').startsWith('story:') ? pz.caption : null };
+            if (!f.descripcion && dirVista) it.vista = await vistaDe(f, dirVista, k);
+            items.push(it);
+          }
+          cuerpos = leerCaptions(await redactar({ prompt: promptCaptions(items), limiteMs: (items.some((x) => x.vista) ? 12 : 8) * 60_000 }), orden.length);
+        } catch (e) { log(`Rotación: los captions no han salido (${e.message})`); } finally { if (dirVista) rmSync(dirVista, { recursive: true, force: true }); }
       }
       // Las horas ocupadas por otras publicaciones de ese día se corren unos minutos
       const ocupadas = new Set(jarvis.listarPiezas().filter((p) => p.fecha === fecha && p.hora).map((p) => p.hora));
@@ -813,7 +758,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
         try {
           const r = await renderizar(f, tmp);
           const caption = [cuerpos?.[i] || '', c.cierre].map((x) => String(x || '').trim()).filter(Boolean).join('\n\n') || null;
-          const p = jarvis.crearPieza({ titulo: `${TIPO[f.tipo].nombre} · ${fecha} ${hora}`, estado: 'listo', formato: 'reel', carpeta: 'Rotación', archivos: [r.archivo], caption, fecha, hora, origen_ref: `rotacion:${f.id}`, origen: 'dashboard', registrarActividad: false });
+          const p = jarvis.crearPieza({ titulo: `Engine · ${fecha} ${hora}`, estado: 'listo', formato: 'reel', carpeta: 'Rotación', archivos: [r.archivo], caption, fecha, hora, origen_ref: `rotacion:${f.id}`, origen: 'dashboard', registrarActividad: false });
           db.prepare('INSERT INTO rotacion_plan (fecha, hora, fondo_id, pieza_id, render) VALUES (?, ?, ?, ?, ?)').run(fecha, hora, f.id, p.id, r.nuevo ? r.archivo.path : null);
           db.prepare('UPDATE rotacion_fondo SET veces = veces + 1, ultima = ? WHERE id = ?').run(fecha, f.id);
           if (publicadorIg) {
@@ -843,7 +788,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const otros = [];
     for (let k = 1; k <= 30; k++) {
       const enPlanes = new Set(rows(db.prepare('SELECT fondo_id FROM rotacion_plan WHERE fecha >= ?'), fecha).map((x) => x.fondo_id));
-      const nuevas = candidatasPlan(enPlanes).filter((f) => f.activa && TIPO[f.tipo] && !f.veces && !enPlanes.has(f.id)).map((f) => f.id);
+      const nuevas = candidatasPlan(enPlanes).filter((f) => f.activa && !f.veces && !enPlanes.has(f.id)).map((f) => f.id);
       if (!nuevas.length) break;
       const d = sumar(fecha, k);
       const x = await planificar(d, { completar: true, solo: nuevas });
@@ -899,7 +844,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     if (enCiclo || trabajando) return { ocupado: true, programadas: 0, dias: [], adelantadas: 0 };
     enCiclo = true;
     try {
-      const nuevas = agrupar((enlazarLaboratorio(), conTipo()), enCola()).filter((f) => f.activa && TIPO[f.tipo] && !f.veces).length;
+      const nuevas = agrupar((enlazarLaboratorio(), conTipo()), enCola()).filter((f) => f.activa && !f.veces).length;
       const apartadas = desplazar(nuevas);
       const r = await rellenar();
       if (r.programadas || apartadas) apuntar('cola', `${r.programadas} programadas (${r.dias.map((x) => `${x.fecha}: ${x.programadas}`).join(', ')})${apartadas ? ` · ${apartadas} republicaciones se retrasan para dejar sitio a lo nuevo` : ''}${r.errores.length ? ` · ${r.errores.length} con error` : ''}`);
@@ -931,8 +876,6 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     if (hora >= c.ingesta && aj.leer('rotacion_noche') !== hoy) {
       aj.guardar('rotacion_noche', hoy);
       try { await ingerir(); } catch (e) { apuntar('error', `Stories: ${e.message}`); }
-      // Que JARVIS termine de clasificar lo nuevo antes de ponerlo en la cola (como mucho 10 minutos)
-      for (let i = 0; i < 300 && clasificando.size; i++) await new Promise((ok) => setTimeout(ok, esperaMs));
       try { await ciclo(); } catch (e) { apuntar('error', `Cola: ${e.message}`); }
       try { limpiar(); } catch { /* otra vez será */ }
       return 'noche';
@@ -969,29 +912,27 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const f = leerFondo(pl.fondo_id);
       const r = f ? ap.porFondo.get(f.id) : null;
       const p = piezaDe(pl.pieza_id);
-      return { id: pl.id, hora: p?.hora || pl.hora, tipo: f?.tipo || null, fondo: f ? { id: f.id, descripcion: f.descripcion, archivo: f.archivo, nivel: r?.nivel || null, ratio: r?.ratio ?? null } : null, pieza: p ? { id: p.id, titulo: p.titulo, caption: p.caption, archivo: p.archivos?.[0] || null, ig_estado: p.ig_estado || null, ig_error: p.ig_error || null, ig_permalink: p.ig_permalink || null } : null, error: pl.error };
+      return { id: pl.id, hora: p?.hora || pl.hora, clase: f ? (esFoto(f) ? 'foto' : 'video') : null, fondo: f ? { id: f.id, descripcion: f.descripcion, archivo: f.archivo, nivel: r?.nivel || null, ratio: r?.ratio ?? null } : null, pieza: p ? { id: p.id, titulo: p.titulo, caption: p.caption, archivo: p.archivos?.[0] || null, ig_estado: p.ig_estado || null, ig_error: p.ig_error || null, ig_permalink: p.ig_permalink || null } : null, error: pl.error };
     }).sort((a, b) => a.hora.localeCompare(b.hora));
   }
   async function estado() {
     const c = config();
     const hoy = dia();
     const todos = conTipo();
-    const porTipo = Object.fromEntries(TIPOS.map((t) => [t.id, todos.filter((f) => f.tipo === t.id && f.activa).length]));
     const planHoy = verPlan(hoy);
     const ya = ahora().toTimeString().slice(0, 5);
     return {
       ajustes: c,
-      tipos: TIPOS,
       huecos: huecos(c.desde, c.hasta, c.porDia),
       audios: audios(),
       aprendizaje: (() => {
         const ap = aprendizaje();
         const hoyD = dia();
-        const l = todos.filter((f) => f.activa && f.tipo).map((f) => ({ ...conRendimiento(f, ap), hasta: descansaHasta(f, ap) }));
+        const l = todos.filter((f) => f.activa).map((f) => ({ ...conRendimiento(f, ap), hasta: descansaHasta(f, ap) }));
         const mejores = FRANJAS.map(([a, b], i) => ({ desde: a, hasta: b, valor: ap.valores[i] })).filter((x) => x.valor != null).sort((a, b) => b.valor - a.valor).slice(0, 2);
         return { activa: c.aprender, activo: ap.activo, base: ap.base, medidas: ap.medidas, faltan: Math.max(0, APRENDER.minMedidas - ap.medidas), top: l.filter((f) => f.nivel === 'top').length, flojas: l.filter((f) => f.nivel === 'floja').length, descansando: l.filter((f) => f.hasta && f.hasta > hoyD).length, sinDatos: l.filter((f) => !f.medida).length, mejoresHoras: mejores, reglas: APRENDER };
       })(),
-      fondo: { total: todos.length, activos: todos.filter((f) => f.activa && f.tipo).length, sinTipo: todos.filter((f) => !f.tipo && !f.revisar).length, revisar: todos.filter((f) => f.revisar).length, clasificando: clasificando.size, porTipo, pendientes: todos.filter((f) => f.pendiente).length },
+      fondo: { total: todos.length, activos: todos.filter((f) => f.activa).length, fotos: todos.filter((f) => f.activa && esFoto(f)).length, videos: todos.filter((f) => f.activa && !esFoto(f)).length, pausadas: todos.filter((f) => !f.activa && !f.revisar).length, revisar: todos.filter((f) => f.revisar).length, pendientes: todos.filter((f) => f.pendiente).length },
       hoy: { fecha: hoy, plan: planHoy, publicadas: planHoy.filter((x) => x.pieza?.ig_estado === 'publicado').length, proxima: planHoy.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null },
       manana: { fecha: sumar(hoy, 1), plan: verPlan(sumar(hoy, 1)) },
       cola: (() => { const fs = rows(db.prepare('SELECT fecha, pieza_id FROM rotacion_plan WHERE fecha >= ? AND pieza_id IS NOT NULL'), hoy).filter((pl) => { const p = piezaDe(pl.pieza_id); return p && p.ig_estado !== 'publicado' && p.ig_estado !== 'error'; }); return { total: fs.length, hasta: fs.map((x) => x.fecha).sort().pop() || null }; })(),
@@ -1037,8 +978,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const c = config();
     const plan = verPlan(dia());
     const ya = ahora().toTimeString().slice(0, 5);
-    return { activa: c.activa, trabajando: trabajando || enCiclo, clasificando: clasificando.size, publicadas: plan.filter((x) => x.pieza?.ig_estado === 'publicado').length, total: plan.length, proxima: plan.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null };
+    return { activa: c.activa, trabajando: trabajando || enCiclo, publicadas: plan.filter((x) => x.pieza?.ig_estado === 'publicado').length, total: plan.length, proxima: plan.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null };
   }
 
-  return { actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, clasificarEnFondo, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
+  return { actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
 }

@@ -476,7 +476,7 @@ describe('Motor de reels', () => {
       assert.throws(() => motor.aprobar(v1.id, { destino: 'programar', fecha: '2027-01-10', hora: '25:00' }), /la hora/);
       assert.throws(() => motor.aprobar(v1.id, { destino: 'otro' }), /qué hacer/);
       motor.aprobar(v1.id, { destino: 'engine' });
-      assert.deepEqual(enEngine, [{ piezas: [vs[0].pieza.id], tipo: 'grabado' }], 'el vídeo vuelto a montar');
+      assert.deepEqual(enEngine, [{ piezas: [vs[0].pieza.id] }], 'el vídeo vuelto a montar');
       motor.aprobar(v2.id, { destino: 'programar', fecha: '2027-01-10', hora: '10:00', prueba: 'manual' });
       const pz = jarvis.leerPieza(v2.pieza.id);
       assert.deepEqual([pz.fecha, pz.hora, pz.ig_prueba, pz.estado], ['2027-01-10', '10:00', 'manual', 'listo']);

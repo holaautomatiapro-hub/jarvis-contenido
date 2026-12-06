@@ -400,9 +400,8 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
 
 - **El fondo:** lo que entra en el Engine. Cada noche entran solas las stories del día (se guardan también en la
   biblioteca, en `Stories/<fecha>`), y puedes añadir lo que ya tengas en la biblioteca («Añadir de la biblioteca»).
-  Cada pieza tiene un tipo: grabado por mí, testimonio, captura de éxito, reflexión, personal o CTA. JARVIS lo pone
-  mirando la imagen (o unos fotogramas y lo que se dice, si es un vídeo) y tú lo puedes cambiar. Lo que no tiene tipo
-  no sale.
+  Todo entra directo, sin clasificar: no hay tipos. Lo que no quieras que salga lo pausas o lo eliminas (las stories
+  eliminadas no se vuelven a bajar). Lo que antes se quedaba «Por decidir» por su tipo entró en el Engine al actualizar.
 - **Autopublicación:** el Engine es una cola que se publica sola. Programa por delante todo lo que cabe en los huecos
   libres (30 al día de 7:00 a 22:00 y 7 días por delante, se puede cambiar en Ajustes), sin esperar a la noche:
   **Programar ya** lo hace al momento y, con el Engine en marcha, lo repasa solo cada 15 minutos.
@@ -412,17 +411,17 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
   - Lo nuevo (lo que añades, lo validado en el Laboratorio, las stories) se pone delante: ocupa el hueco de las
     republicaciones más cercanas (al menos 30 min por delante), que se retrasan al final de la cola. Lo nuevo ya
     programado no se mueve.
-  - Los tipos se alternan (nunca dos seguidos si se puede).
-- **Cada noche** (a las 23:00, se puede cambiar) trae las stories, espera a que JARVIS las clasifique y las pone delante
-  en la cola.
+  - Fotos y vídeos se alternan (nunca dos fotos o dos vídeos seguidos si se puede).
+- **Cada noche** (a las 23:00, se puede cambiar) trae las stories y las pone delante en la cola.
 - **Las versiones del Laboratorio** (el mismo vídeo con otros ganchos y títulos) no salen todas de golpe: cuentan como
   una sola pieza y en cada vuelta al fondo sale la siguiente, en este orden: sin gancho · título 1, gancho 1 · título 1,
   gancho 2 · título 1… y, al acabar los ganchos, lo mismo con el título 2. Al terminar todas, vuelve a empezar. Cada
   corte de una grabación va por su cuenta.
-- **Caption:** uno nuevo para cada publicación (JARVIS lo escribe con tu voz a partir de lo que se ve), y debajo tu
+- **Caption:** uno nuevo para cada publicación (JARVIS mira la foto, o un fotograma del vídeo, junto con su texto
+  y lo que se dice, y lo escribe con tu voz), y debajo tu
   cierre fijo (Ajustes → Cierre del caption).
-- **Audio:** las fotos salen como un vídeo de 7 s. Los tipos marcados con audio (por defecto todos menos «grabado por
-  mí» y «testimonio») llevan un audio de tu banco en lugar del suyo; van rotando. Por la API no se puede usar la música
+- **Audio:** las fotos salen como un vídeo de 7 s. Las fotos llevan un audio de tu banco (van rotando); los vídeos
+  mantienen su sonido y solo llevan uno del banco si no tienen audio. Por la API no se puede usar la música
   de Instagram: sube audios propios o libres de derechos.
 - JARVIS las publica solo a su hora. Ves el plan de hoy y de mañana con su estado, el cupo de publicaciones de Meta y lo
   último que ha hecho. Con «En pausa» no prepara días nuevos (lo ya programado sigue saliendo).
@@ -435,7 +434,7 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
   - las que van ×0,6 o menos, medidas al menos 2 veces («flojas»), descansan 3 días entre salida y salida (si no hay
     con qué llenar el día, salen igual);
   - las mejores piezas van a las franjas horarias que mejor funcionan en tu cuenta (últimos 30 días), sin dejar de
-    alternar los tipos.
+    alternar fotos y vídeos.
   Hasta que no hay 10 publicaciones medidas no cambia nada. El cuadro «Lo que va aprendiendo» enseña cuántas van muy
   bien, cuántas son flojas (y cuántas descansan), las que aún no se han medido y la mejor hora; al pulsar se ven cuáles
   son. Apagado, se republica todo cada día como antes.

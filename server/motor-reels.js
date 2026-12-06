@@ -1640,7 +1640,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
     if (v.pieza_id) jarvis.actualizarPieza(v.pieza_id, { estado: 'listo' });
     const dest = { tipo: destino, cuando: new Date(ahora()).toISOString() };
     let aviso = null;
-    if (destino === 'engine') rotacion.anadirDeBiblioteca({ piezas: [v.pieza_id], tipo: 'grabado' });
+    if (destino === 'engine') rotacion.anadirDeBiblioteca({ piezas: [v.pieza_id] });
     if (destino === 'programar') {
       jarvis.actualizarPieza(v.pieza_id, { fecha, hora, ig_prueba: PRUEBAS[prueba] });
       Object.assign(dest, { fecha, hora, prueba });
