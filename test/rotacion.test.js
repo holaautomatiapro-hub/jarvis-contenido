@@ -918,6 +918,40 @@ test('«Aún no han salido» es solo lo nuevo sin programar: las versiones de un
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('de un vídeo del Laboratorio, en el contenedor va la versión que toca: sin gancho · título 1, gancho 1 · título 1, sin gancho · título 2…', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-cajas-orden-'));
+  try {
+    const db = openDb(':memory:');
+    const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+    const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+    const vid = path.join(dir, 'v.mp4');
+    writeFileSync(vid, 'x');
+    const ahora = new Date('2026-12-10T08:00:00');
+    const rot = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), ahora: () => ahora, esperaMs: 5 });
+    rot.ponerAjustes({ porDia: 4, desde: '10:00', hasta: '20:00', porDelante: 1 });
+    const nueva = async (t) => { const p = jarvis.crearPieza({ titulo: t, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `${t}.mp4`, mime: 'video/mp4' })] }); rot.anadirDeBiblioteca({ piezas: [p.id] }); return rot.fondo().find((x) => x.pieza_id === p.id).id; };
+    // Se añaden desordenadas: gancho 1 · título 2, sin gancho · título 2, gancho 1 · título 1, sin gancho · título 1
+    const ids = {};
+    for (const [nombre, orden] of [['G1-T2', 101], ['G0-T2', 100], ['G1-T1', 1], ['G0-T1', 0]]) ids[orden] = await nueva(nombre);
+    for (const [orden, id] of Object.entries(ids)) db.prepare("UPDATE rotacion_fondo SET familia = 'motor:1:1', orden = ? WHERE id = ?").run(Number(orden), id);
+    const enCaja = () => { rot.llenarCajas(); const c = rot.verCajas(); return [...c.nuevo, ...c.repe, ...c.publicacion].filter((x) => x.version); };
+    const salir = (id) => db.prepare("UPDATE rotacion_fondo SET veces = veces + 1, ultima = '2026-12-09' WHERE id = ?").run(id);
+    let l = enCaja();
+    assert.equal(l.length, 1, 'el vídeo, una sola vez');
+    assert.deepEqual([l[0].id, l[0].version], [ids[0], { texto: 'Sin gancho · título 1', puesto: 1, de: 4 }]);
+    salir(ids[0]);
+    l = enCaja();
+    assert.deepEqual([l.length, l[0].id, l[0].version.texto, l[0].version.puesto], [1, ids[1], 'Gancho 1 · título 1', 2], 'la siguiente vez, la siguiente versión');
+    salir(ids[1]);
+    l = enCaja();
+    assert.deepEqual([l[0].id, l[0].version.texto], [ids[100], 'Sin gancho · título 2'], 'acabados los ganchos del título 1, sin gancho con el título 2');
+    salir(ids[100]);
+    salir(ids[101]);
+    l = enCaja();
+    assert.deepEqual([l[0].id, l[0].version.texto], [ids[0], 'Sin gancho · título 1'], 'al acabar, vuelta a empezar');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 describe('Tipos de contenido: cada día alterna testimonio, reflexión, éxito, tú hablando…', () => {
   test('el nombre delante del guion es el cliente; los tipos se reparten y se alternan', () => {
     assert.equal(personaDelTitulo('Rober - Beneficio personal'), 'Rober');
