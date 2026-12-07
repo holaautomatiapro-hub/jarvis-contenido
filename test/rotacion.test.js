@@ -552,6 +552,14 @@ describe('Clientes hablando: cada día con su mezcla', () => {
       db.prepare("UPDATE rotacion_fondo SET tipo = CASE WHEN id = ? THEN 'testimonio' ELSE 'exito' END").run(mios[1]);
       const rot2 = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), ahora: () => ahora });
       assert.deepEqual(rot2.fondo({ tipo: 'cliente' }).map((x) => x.id), [mios[1]]);
+      assert.equal(rot2.fondo().find((x) => x.id === clientes[0]).cliente, null, 'con otro tipo de antes: lo mira JARVIS, no se da por «no es cliente»');
+      // Quien ya tenía la primera versión: los vídeos dados por «no es cliente» se vuelven a mirar (lo tuyo se queda)
+      db.prepare('UPDATE rotacion_fondo SET cliente = 0, cliente_fijo = 0').run();
+      rot2.cambiarFondo(mios[2], { cliente: false });
+      db.prepare("DELETE FROM ajustes WHERE clave = 'rotacion_clientes_v2'").run();
+      const rot3 = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), ahora: () => ahora });
+      const f3 = (id) => rot3.fondo().find((x) => x.id === id);
+      assert.deepEqual([f3(clientes[0]).cliente, f3(mios[0]).cliente, f3(mios[2]).cliente], [null, null, false]);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
