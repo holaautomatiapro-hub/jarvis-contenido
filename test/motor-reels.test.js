@@ -740,3 +740,22 @@ describe('Motor de reels', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
+
+test('el vídeo de una grabación se puede coger de la biblioteca (la pieza se queda donde está)', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-motor-bib-'));
+  try {
+    const db = openDb(':memory:');
+    const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+    const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+    const vid = path.join(dir, 'v.mp4');
+    writeFileSync(vid, 'x');
+    const pieza = jarvis.crearPieza({ titulo: 'Grabación larga', estado: 'idea', archivos: [await archivos.guardar(createReadStream(vid), { nombre: 'larga.mp4', mime: 'video/mp4' })] });
+    const foto = jarvis.crearPieza({ titulo: 'Foto', estado: 'idea', archivos: [await archivos.guardar(createReadStream(vid), { nombre: 'f.jpg', mime: 'image/jpeg' })] });
+    const motor = createMotor({ db, jarvis, archivos, env: {} });
+    const p = motor.crear({ nombre: 'De la biblioteca' });
+    const r = motor.actualizar(p.id, { bruto: jarvis.leerPieza(pieza.id).archivos[0] });
+    assert.equal(r.bruto.path, pieza.archivos[0].path);
+    assert.ok(jarvis.leerPieza(pieza.id), 'la pieza sigue en la biblioteca');
+    assert.throws(() => motor.actualizar(p.id, { bruto: foto.archivos[0] }), /tiene que ser un vídeo/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
