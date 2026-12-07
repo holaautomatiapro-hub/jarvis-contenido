@@ -15,8 +15,8 @@ function Mini({ a }) {
   const src = urlMiniatura(a);
   return <span className="rot-mini">{src ? <img src={src} alt="" loading="lazy" /> : <Icon name={/^video/.test(a?.mime || '') ? 'play' : 'eye'} size={14} />}</span>;
 }
-function Chip({ clase, cliente }) {
-  if (cliente) return <span className="rot-chip" style={{ '--c': '#10b981' }} title="Cliente hablando: nunca salen dos seguidos">Cliente</span>;
+function Chip({ clase, cliente, persona }) {
+  if (cliente) return <span className="rot-chip" style={{ '--c': '#10b981' }} title="Cliente hablando: nunca salen dos seguidos y van por turnos">{persona ? `Cliente · ${persona}` : 'Cliente'}</span>;
   return <span className="rot-chip" style={{ '--c': clase === 'foto' ? '#f59e0b' : '#3d8bff' }}>{clase === 'foto' ? 'Foto' : 'Vídeo'}</span>;
 }
 
@@ -78,7 +78,7 @@ export default function Rotacion() {
                   <b className="rot-hora">{x.hora}</b>
                   <Mini a={x.pieza?.archivo || x.fondo?.archivo} />
                   <div className="rot-txt">
-                    <span className="rot-chips"><Chip clase={x.clase} cliente={x.cliente} />{x.fondo?.nivel === 'top' && <span className="rot-nivel top" title={`Va ×${String(x.fondo.ratio).replace('.', ',')} frente a la media`}>★ de las que mejor van</span>}</span>
+                    <span className="rot-chips"><Chip clase={x.clase} cliente={x.cliente} persona={x.persona} />{x.fondo?.nivel === 'top' && <span className="rot-nivel top" title={`Va ×${String(x.fondo.ratio).replace('.', ',')} frente a la media`}>★ de las que mejor van</span>}</span>
                     <small>{x.error || x.pieza?.ig_error || (x.pieza?.caption || '').split('\n')[0] || x.fondo?.descripcion || ''}</small>
                   </div>
                   <span className="rot-est">
@@ -98,7 +98,7 @@ export default function Rotacion() {
               <button className="rot-tipo" style={{ '--c': 'var(--marca-violeta, #8b5cf6)' }} onClick={() => setVerFondo('todo')}><b>{d.fondo.activos}</b><span>Todo</span><small>en la rotación</small></button>
               <button className="rot-tipo" style={{ '--c': '#f59e0b' }} onClick={() => setVerFondo('foto')}><b>{d.fondo.fotos}</b><span>Fotos</span><small>con audio del banco</small></button>
               <button className="rot-tipo" style={{ '--c': '#3d8bff' }} onClick={() => setVerFondo('video')}><b>{d.fondo.videos}</b><span>Vídeos</span><small>con su sonido</small></button>
-              <button className="rot-tipo" style={{ '--c': '#10b981' }} onClick={() => setVerFondo('cliente')} title="JARVIS los detecta solo; si se equivoca, cámbialo en la pieza"><b>{d.fondo.clientes ?? 0}</b><span>Clientes</span><small>{d.fondo.sinMirar ? `${d.fondo.sinMirar} por mirar` : 'nunca dos seguidos'}</small></button>
+              <button className="rot-tipo" style={{ '--c': '#10b981' }} onClick={() => setVerFondo('cliente')} title="JARVIS los detecta solo; si se equivoca, cámbialo en la pieza"><b>{d.fondo.clientes ?? 0}</b><span>Clientes</span><small>{d.fondo.sinMirar ? `${d.fondo.sinMirar} por mirar` : d.fondo.personas ? `${d.fondo.personas} personas, por turnos` : 'nunca dos seguidos'}</small></button>
               {d.fondo.pausadas > 0 && <button className="rot-tipo" style={{ '--c': 'var(--muted)' }} onClick={() => setVerFondo('todo')}><b>{d.fondo.pausadas}</b><span>Pausadas</span><small>no salen</small></button>}
               {d.fondo.revisar > 0 && <button className="rot-tipo rot-revisar" style={{ '--c': 'var(--marca-naranja)' }} onClick={() => setVerFondo('revisar')}><b>{d.fondo.revisar}</b><span>Por decidir</span><small>stories apartadas</small></button>}
             </div>
@@ -181,6 +181,7 @@ function Fondo({ tipo: cual, onClose }) {
               <div className="motor-fila">
                 <button className="chip" onClick={() => hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'PATCH', body: { activa: !x.activa } }))}>{x.activa ? 'Pausar' : 'Reactivar'}</button>
                 <button className={`chip${x.cliente ? ' on' : ''}`} title={x.cliente_fijo ? 'Lo has dicho tú' : x.cliente == null ? 'JARVIS aún no lo ha mirado' : 'Lo ha detectado JARVIS: pulsa para cambiarlo'} onClick={() => hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'PATCH', body: { cliente: !x.cliente } }))}>{x.cliente ? 'Cliente hablando ✓' : x.cliente == null ? '¿Cliente? (sin mirar)' : 'No es cliente'}</button>
+                {x.cliente && <button className="chip" title="Los testimonios van por turnos de cliente: corrige el nombre si JARVIS se ha equivocado (el mismo nombre = la misma persona)" onClick={() => { const n = window.prompt('¿Quién es el cliente? (nombre y apellido; vacío si no se sabe)', x.persona || ''); if (n !== null) hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'PATCH', body: { persona: n } })); }}>{x.persona || '¿Quién es?'}</button>}
                 <button className="chip" onClick={() => window.confirm('¿Sacarla del Engine? (Sigue en la biblioteca.)') && hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'DELETE' }))}><Icon name="x" />Sacar</button>
               </div>
               )}

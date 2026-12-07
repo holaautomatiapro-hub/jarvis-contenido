@@ -197,19 +197,42 @@ export function encajar({ items, horas, existentes = [] }) {
 }
 
 // Lo que se le pide a JARVIS para saber qué vídeos son de clientes hablando (mira un fotograma de cada uno)
-export function promptClientes(items) {
-  return `Para cada uno de estos ${items.length} vídeos de Instagram, di si es un CLIENTE hablando: un testimonio en el que un cliente o alumno (no el dueño de la cuenta) cuenta su experiencia o sus resultados, a cámara, en una videollamada o en una entrevista. NO cuentan: el dueño de la cuenta hablando (su negocio está en CLAUDE.md), capturas de pantalla, textos, b-roll o vídeos en los que no habla nadie. Antes, abre con la herramienta Read las imágenes de cada uno (fotogramas del vídeo). Fíjate en quién habla: si el título lleva el nombre de otra persona o habla alguien que no es el dueño de la cuenta contando su experiencia, es un cliente.
+export function promptClientes(items, conocidos = []) {
+  return `Para cada uno de estos ${items.length} vídeos de Instagram, di si es un CLIENTE hablando y, si lo es, QUIÉN es (nombre y apellido si aparecen en el título, el texto o la imagen): un testimonio en el que un cliente o alumno (no el dueño de la cuenta) cuenta su experiencia o sus resultados, a cámara, en una videollamada o en una entrevista. NO cuentan: el dueño de la cuenta hablando (su negocio está en CLAUDE.md), capturas de pantalla, textos, b-roll o vídeos en los que no habla nadie. Antes, abre con la herramienta Read las imágenes de cada uno (fotogramas del vídeo). Fíjate en quién habla: si el título lleva el nombre de otra persona o habla alguien que no es el dueño de la cuenta contando su experiencia, es un cliente.
 
-${items.map((it, i) => `${i + 1}. ${[it.titulo && `Título: «${String(it.titulo).slice(0, 120)}»`, it.contexto && `Texto: «${String(it.contexto).slice(0, 300)}»`, it.vistas?.length && `Imágenes: ${it.vistas.join(' ')}`, it.vista && `Imagen: ${it.vista}`].filter(Boolean).join(' · ') || 'sin datos'}`).join('\n')}
+${conocidos.length ? `Clientes que ya conoces (si es uno de ellos, escribe su nombre EXACTAMENTE igual): ${conocidos.slice(0, 200).join(', ')}.\n\n` : ''}${items.map((it, i) => `${i + 1}. ${[it.titulo && `Título: «${String(it.titulo).slice(0, 120)}»`, it.contexto && `Texto: «${String(it.contexto).slice(0, 300)}»`, it.vistas?.length && `Imágenes: ${it.vistas.join(' ')}`, it.vista && `Imagen: ${it.vista}`].filter(Boolean).join(' · ') || 'sin datos'}`).join('\n')}
 
-Responde SOLO con un JSON: {"clientes":[true, false, …]} con ${items.length} valores en el mismo orden.`;
+Responde SOLO con un JSON: {"clientes":[{"cliente": true, "nombre": "Nombre Apellido"}, {"cliente": false, "nombre": null}, …]} con ${items.length} elementos en el mismo orden (nombre null si es cliente pero no sabes quién es).`;
 }
 export function leerClientes(respuesta, n) {
   const t = String(respuesta || '');
   try {
     const d = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
-    return Array.isArray(d.clientes) && d.clientes.length >= n ? d.clientes.slice(0, n).map((v) => v === true || v === 1 || v === 'true') : null;
+    const si = (v) => v === true || v === 1 || v === 'true';
+    return Array.isArray(d.clientes) && d.clientes.length >= n
+      ? d.clientes.slice(0, n).map((v) => (v && typeof v === 'object' ? { cliente: si(v.cliente), nombre: si(v.cliente) && v.nombre ? String(v.nombre).trim().slice(0, 80) || null : null } : { cliente: si(v), nombre: null }))
+      : null;
   } catch { return null; }
+}
+
+// Quién es: el mismo cliente con distinta forma de escribirlo (mayúsculas, tildes) es la misma persona; sin nombre,
+// cada vídeo (o cada vídeo del Laboratorio con sus versiones) cuenta como una persona distinta
+export const clavePersona = (f) => {
+  const n = String(f?.persona || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return n ? `p:${n}` : `f:${f?.familia || f?.id}`;
+};
+// Los testimonios van por turnos de cliente: primero los clientes que hace más tiempo que no salen (o que nunca han
+// salido) y, de cada uno, su mejor vídeo (lo que aún no ha salido, luego lo que mejor va, luego lo más antiguo). Cuando
+// han salido todos, vuelve a empezar con el siguiente vídeo de cada uno. ultima: Map clave → última fecha en el plan.
+export function ordenClientes(clientes, ultima = new Map()) {
+  const grupos = new Map();
+  for (const f of clientes) { const k = clavePersona(f); grupos.set(k, [...(grupos.get(k) || []), f]); }
+  const mejor = (a, b) => Number(Boolean(a.veces)) - Number(Boolean(b.veces)) || Number(Boolean(b.pendiente)) - Number(Boolean(a.pendiente)) || (b.ratio ?? 1) - (a.ratio ?? 1) || antiguo(a, b);
+  const personas = [...grupos.entries()].map(([k, l]) => ({ l: [...l].sort(mejor), u: ultima.get(k) || '' }))
+    .sort((a, b) => a.u.localeCompare(b.u) || a.l[0].id - b.l[0].id);
+  const out = [];
+  for (let r = 0; personas.some((p) => p.l[r]); r++) for (const p of personas) if (p.l[r]) out.push(p.l[r]);
+  return out;
 }
 
 // Las versiones de un mismo vídeo del Laboratorio (el mismo vídeo con otros ganchos y títulos) salen de una en una: la
@@ -488,6 +511,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     } catch { /* nada */ }
     aj.guardar('rotacion_clientes_v2', true);
   }
+  // Quién es el cliente (null = aún no se ha preguntado; '' = no se sabe): para que salgan por turnos
+  if (!columnas.has('persona')) db.exec('ALTER TABLE rotacion_fondo ADD COLUMN persona TEXT');
   // Las que se programaron pero no se pudieron marcar para Instagram (p. ej. faltaba Supabase): se reintenta en cada vuelta
   const colPlan = new Set(rows(db.prepare('PRAGMA table_info(rotacion_plan)')).map((c) => c.name));
   if (!colPlan.has('sin_marcar')) {
@@ -646,6 +671,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     if (!f) throw new RotacionError('Esa pieza ya no está en la rotación');
     if ('activa' in c) db.prepare('UPDATE rotacion_fondo SET activa = ?, revisar = 0 WHERE id = ?').run(c.activa ? 1 : 0, f.id);
     if ('cliente' in c) marcarCliente(f, Boolean(c.cliente), true);
+    if ('persona' in c) ponerPersona(f, String(c.persona || '').trim().slice(0, 80));
     alCambiar();
     return leerFondo(f.id);
   }
@@ -814,9 +840,11 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const soloIds = solo ? new Set(solo.map(Number)) : null;
       const preparar = (f) => ({ ...conRendimiento(paraMezcla(f), ap), clase: esFoto(f) ? 'foto' : 'video' });
       const pool = candidatasPlan(usados).filter((f) => !soloIds || soloIds.has(f.id)).map(preparar);
-      const eleccion = elegir({ fondo: pool, n: horas.length, aprender: aprende, fecha });
+      // Lo que no es de clientes, como siempre; los clientes, por turnos (ordenClientes)
+      const eleccion = elegir({ fondo: pool.filter((f) => !esCliente(f)), n: horas.length, aprender: aprende, fecha });
       const { pendientes, descansan } = eleccion;
-      if (!eleccion.elegidos.length) {
+      const turnos = ordenClientes(pool.filter((f) => f.activa && esCliente(f)), ultimaPorPersona());
+      if (!eleccion.elegidos.length && !turnos.length) {
         if (quedan.length || soloIds) return { fecha, programadas: 0, nadaNuevo: true };
         throw new RotacionError('No hay nada en la rotación: añade contenido de la biblioteca');
       }
@@ -831,7 +859,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
         ...pool.filter((f) => f.activa && !esCliente(f)).sort(antiguo),
         ...agrupar(fondoMezcla(), new Set(quedan.map((q) => q.fondo_id))).filter((f) => f.activa && !esCliente(f) && !enPool.has(f.id)).map(preparar).sort(antiguo),
       ];
-      const mz = mezclar({ elegidos: eleccion.elegidos, n: horas.length, reserva, yaClientes, yaOtros: delDia.length - yaClientes });
+      const mz = mezclar({ elegidos: [...turnos, ...eleccion.elegidos], n: horas.length, reserva, yaClientes, yaOtros: delDia.length - yaClientes });
       const elegidos = mz.elegidos;
       if (!elegidos.length) return { fecha, programadas: 0, lleno: true, mezcla: true };
       if (!soloIds) {
@@ -965,6 +993,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       if (!p || p.ig_estado === 'error') continue;
       dias.set(pl.fecha, [...(dias.get(pl.fecha) || []), { pl, p, cliente: esCliente(porId.get(pl.fondo_id)) }]);
     }
+    // Clientes que podrían salir y no están en la cola (para saber si un día con un cliente repetido tiene arreglo)
+    const libres = new Set(agrupar(fondoMezcla(), enCola()).filter((f) => f.activa && esCliente(f)).map(clavePersona));
     let quitadas = 0;
     let nDias = 0;
     for (const [fecha, l] of dias) {
@@ -974,14 +1004,17 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const orden = [...l].sort((a, b) => String(a.p.hora || a.pl.hora).localeCompare(String(b.p.hora || b.pl.hora)));
       const c = l.filter((x) => x.cliente).length;
       const seguidos = orden.some((x, i) => i > 0 && x.cliente && orden[i - 1].cliente && movible(x) && movible(orden[i - 1]));
-      if (c <= l.length - c + 1 && !seguidos) continue;
+      const claves = l.filter((x) => x.cliente).map((x) => clavePersona(porId.get(x.pl.fondo_id)));
+      const repetido = l.some((x) => x.cliente && movible(x) && claves.filter((k) => k === clavePersona(porId.get(x.pl.fondo_id))).length > 1);
+      const conArreglo = repetido && [...libres].some((k) => !claves.includes(k));
+      if (c <= l.length - c + 1 && !seguidos && !conArreglo) continue;
       const movibles = l.filter(movible);
       if (!movibles.some((x) => x.cliente)) continue;
       for (const x of movibles) { quitarDelPlan(x.pl, x.p); quitadas++; }
       rehechos.set(fecha, ahora().getTime());
       nDias++;
     }
-    if (quitadas) apuntar('cola', `Mezcla: se rehacen ${nDias} ${nDias === 1 ? 'día que tenía' : 'días que tenían'} clientes hablando juntos (${quitadas} publicaciones vuelven a la cola)`);
+    if (quitadas) apuntar('cola', `Mezcla: se rehacen ${nDias} ${nDias === 1 ? 'día que tenía' : 'días que tenían'} clientes juntos o repetidos (${quitadas} publicaciones vuelven a la cola)`);
     return quitadas;
   }
 
@@ -998,15 +1031,33 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const donde = f.familia ? 'familia = ?' : 'id = ?';
     db.prepare(`UPDATE rotacion_fondo SET cliente = ?, cliente_fijo = ? WHERE ${donde}${fijo ? '' : ' AND cliente_fijo = 0'}`).run(si ? 1 : 0, fijo ? 1 : 0, f.familia || f.id);
   }
+  function ponerPersona(f, nombre) {
+    db.prepare(`UPDATE rotacion_fondo SET persona = ? WHERE ${f.familia ? 'familia = ?' : 'id = ?'}`).run(nombre, f.familia || f.id);
+  }
+  // Los nombres ya conocidos, tal cual se escribieron (para que JARVIS use siempre la misma forma)
+  const personasConocidas = () => [...new Set(rows(db.prepare("SELECT persona FROM rotacion_fondo WHERE persona IS NOT NULL AND persona <> '' AND cliente = 1")).map((r) => r.persona))];
+  // Última vez que sale (o está programado) cada cliente
+  function ultimaPorPersona() {
+    const porId = new Map(conTipo().map((f) => [f.id, f]));
+    const m = new Map();
+    for (const r of rows(db.prepare('SELECT fondo_id, MAX(fecha) AS f FROM rotacion_plan WHERE pieza_id IS NOT NULL GROUP BY fondo_id'))) {
+      const f = porId.get(r.fondo_id);
+      if (!f) continue;
+      const k = clavePersona(f);
+      if (!m.has(k) || m.get(k) < r.f) m.set(k, r.f);
+    }
+    return m;
+  }
   async function detectarClientes({ max = 120, lote = 8 } = {}) {
     for (const f of conTipo()) {
       if (f.cliente != null) continue;
       if (esFoto(f)) { db.prepare('UPDATE rotacion_fondo SET cliente = 0 WHERE id = ?').run(f.id); continue; }
-      const sabida = f.familia && db.prepare('SELECT cliente FROM rotacion_fondo WHERE familia = ? AND cliente IS NOT NULL ORDER BY cliente_fijo DESC LIMIT 1').get(f.familia);
-      if (sabida) db.prepare('UPDATE rotacion_fondo SET cliente = ? WHERE id = ?').run(sabida.cliente, f.id);
+      const sabida = f.familia && db.prepare('SELECT cliente, persona FROM rotacion_fondo WHERE familia = ? AND cliente IS NOT NULL ORDER BY cliente_fijo DESC, persona IS NULL LIMIT 1').get(f.familia);
+      if (sabida) db.prepare('UPDATE rotacion_fondo SET cliente = ?, persona = ? WHERE id = ?').run(sabida.cliente, sabida.persona, f.id);
     }
     if (!redactar || ahora().getTime() < sinDetectarHasta) return { revisadas: 0, clientes: 0 };
-    const faltan = agrupar(conTipo().filter((f) => f.cliente == null)).slice(0, max);
+    // Lo que no se ha mirado y los clientes de los que aún no se sabe quiénes son (los de antes de los turnos)
+    const faltan = agrupar(conTipo().filter((f) => f.cliente == null || (f.cliente && f.persona == null))).slice(0, max);
     let revisadas = 0;
     let clientes = 0;
     for (let i = 0; i < faltan.length; i += lote) {
@@ -1019,11 +1070,15 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
           const story = String(pz?.origen_ref || '').startsWith('story:');
           items.push({ titulo: story ? null : pz?.titulo, contexto: (!story && pz?.caption) || f.descripcion || null, vistas: dir ? [await vistaDe(f, dir, k, 0.25), await vistaDe(f, dir, k, 0.65)].filter(Boolean) : [] });
         }
-        const r = leerClientes(await redactar({ prompt: promptClientes(items), limiteMs: 8 * 60_000 }), tanda.length);
+        const r = leerClientes(await redactar({ prompt: promptClientes(items, personasConocidas()), limiteMs: 8 * 60_000 }), tanda.length);
         if (!r) throw new Error('no ha respondido con el JSON');
-        tanda.forEach((f, k) => marcarCliente(f, r[k]));
+        tanda.forEach((f, k) => {
+          marcarCliente(f, r[k].cliente);
+          const es = f.cliente_fijo ? f.cliente : r[k].cliente;
+          ponerPersona(f, es ? r[k].nombre || '' : '');
+        });
         revisadas += tanda.length;
-        clientes += r.filter(Boolean).length;
+        clientes += r.filter((x) => x.cliente).length;
       } catch (e) {
         log(`Rotación: no se ha podido ver qué vídeos son de clientes (${e.message})`);
         sinDetectarHasta = ahora().getTime() + 60 * 60_000;
@@ -1081,9 +1136,11 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const vistas = await detectarClientes();
       // Mientras JARVIS aún tiene vídeos por mirar, solo se preparan hoy y mañana: así la pasada acaba pronto y en la
       // siguiente sigue mirando (lo que no ha mirado cuenta como posible cliente)
-      const mirando = dudoso() && conTipo().some((f) => f.activa && f.cliente == null);
+      const mirando = dudoso() && conTipo().some((f) => f.activa && (f.cliente == null || (f.cliente && f.persona == null)));
       const rehechas = equilibrar({ hasta: mirando ? sumar(dia(), 1) : null });
-      const lasNuevas = agrupar(fondoMezcla(), enCola()).filter((f) => f.activa && !f.veces);
+      // Un cliente nuevo solo adelanta si es de alguien que aún no ha salido (si no, espera su turno)
+      const vistos = ultimaPorPersona();
+      const lasNuevas = agrupar(fondoMezcla(), enCola()).filter((f) => f.activa && !f.veces && !(esCliente(f) && vistos.has(clavePersona(f))));
       const nuevas = lasNuevas.length;
       const apartadas = desplazar({ clientes: lasNuevas.filter(esCliente).length, otros: lasNuevas.filter((f) => !esCliente(f)).length });
       const r = await rellenar(mirando ? 1 : null);
@@ -1152,7 +1209,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const f = leerFondo(pl.fondo_id);
       const r = f ? ap.porFondo.get(f.id) : null;
       const p = piezaDe(pl.pieza_id);
-      return { id: pl.id, hora: p?.hora || pl.hora, clase: f ? (esFoto(f) ? 'foto' : 'video') : null, cliente: esCliente(f), fondo: f ? { id: f.id, descripcion: f.descripcion, archivo: f.archivo, nivel: r?.nivel || null, ratio: r?.ratio ?? null } : null, pieza: p ? { id: p.id, titulo: p.titulo, caption: p.caption, archivo: p.archivos?.[0] || null, ig_estado: p.ig_estado || null, ig_error: p.ig_error || null, ig_permalink: p.ig_permalink || null } : null, error: pl.error };
+      return { id: pl.id, hora: p?.hora || pl.hora, clase: f ? (esFoto(f) ? 'foto' : 'video') : null, cliente: esCliente(f), persona: esCliente(f) ? f.persona || null : null, fondo: f ? { id: f.id, descripcion: f.descripcion, archivo: f.archivo, nivel: r?.nivel || null, ratio: r?.ratio ?? null } : null, pieza: p ? { id: p.id, titulo: p.titulo, caption: p.caption, archivo: p.archivos?.[0] || null, ig_estado: p.ig_estado || null, ig_error: p.ig_error || null, ig_permalink: p.ig_permalink || null } : null, error: pl.error };
     }).sort((a, b) => a.hora.localeCompare(b.hora));
   }
   async function estado() {
@@ -1172,7 +1229,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
         const mejores = FRANJAS.map(([a, b], i) => ({ desde: a, hasta: b, valor: ap.valores[i] })).filter((x) => x.valor != null).sort((a, b) => b.valor - a.valor).slice(0, 2);
         return { activa: c.aprender, activo: ap.activo, base: ap.base, medidas: ap.medidas, faltan: Math.max(0, APRENDER.minMedidas - ap.medidas), top: l.filter((f) => f.nivel === 'top').length, flojas: l.filter((f) => f.nivel === 'floja').length, descansando: l.filter((f) => f.hasta && f.hasta > hoyD).length, sinDatos: l.filter((f) => !f.medida).length, mejoresHoras: mejores, reglas: APRENDER };
       })(),
-      fondo: { total: todos.length, activos: todos.filter((f) => f.activa).length, fotos: todos.filter((f) => f.activa && esFoto(f)).length, videos: todos.filter((f) => f.activa && !esFoto(f)).length, clientes: todos.filter((f) => f.activa && esCliente(f)).length, otros: todos.filter((f) => f.activa && !esCliente(f)).length, sinMirar: todos.filter((f) => f.activa && f.cliente == null).length, pausadas: todos.filter((f) => !f.activa && !f.revisar).length, revisar: todos.filter((f) => f.revisar).length, pendientes: todos.filter((f) => f.pendiente).length },
+      fondo: { total: todos.length, activos: todos.filter((f) => f.activa).length, fotos: todos.filter((f) => f.activa && esFoto(f)).length, videos: todos.filter((f) => f.activa && !esFoto(f)).length, clientes: todos.filter((f) => f.activa && esCliente(f)).length, otros: todos.filter((f) => f.activa && !esCliente(f)).length, sinMirar: todos.filter((f) => f.activa && (f.cliente == null || (f.cliente && f.persona == null))).length, personas: new Set(todos.filter((f) => f.activa && esCliente(f) && f.persona).map(clavePersona)).size, pausadas: todos.filter((f) => !f.activa && !f.revisar).length, revisar: todos.filter((f) => f.revisar).length, pendientes: todos.filter((f) => f.pendiente).length },
       hoy: { fecha: hoy, plan: planHoy, publicadas: planHoy.filter((x) => x.pieza?.ig_estado === 'publicado').length, proxima: planHoy.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null },
       manana: { fecha: sumar(hoy, 1), plan: verPlan(sumar(hoy, 1)) },
       cola: (() => { const fs = rows(db.prepare('SELECT fecha, pieza_id FROM rotacion_plan WHERE fecha >= ? AND pieza_id IS NOT NULL'), hoy).filter((pl) => { const p = piezaDe(pl.pieza_id); return p && p.ig_estado !== 'publicado' && p.ig_estado !== 'error'; }); return { total: fs.length, hasta: fs.map((x) => x.fecha).sort().pop() || null }; })(),
