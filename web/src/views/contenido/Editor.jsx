@@ -132,7 +132,7 @@ function CampoCategoria({ valor, story, onCambio }) {
   );
 }
 
-export function EditorContenido({ pieza, carpetas, ig, onClose, onGuardado, onVisor, onRepublicar, piezas = [], pilares = [], onAbrir, onDerivada }) {
+export function EditorContenido({ pieza, carpetas, ig, onClose, onGuardado, onVisor, onRepublicar, piezas = [], pilares = [], onAbrir, onDerivada, nav = null, marca = null, onMarca }) {
   const ESTADOS = useFases();
   const nueva = !pieza.id;
   const [d, setD] = useState(() => ({
@@ -184,6 +184,23 @@ export function EditorContenido({ pieza, carpetas, ig, onClose, onGuardado, onVi
     for (const a of archivos) if (subidos.current.has(a.path)) borrarArchivo(a);
     onClose();
   };
+  // Pasar a la publicación de antes o de después sin cerrar la ventana (si hay cambios sin guardar, se pregunta)
+  const inicial = useRef(null);
+  if (inicial.current === null) inicial.current = JSON.stringify({ d, archivos: archivos.map((a) => a.path), portada: portada?.path || null });
+  const cambiado = () => JSON.stringify({ d, archivos: archivos.map((a) => a.path), portada: portada?.path || null }) !== inicial.current;
+  const ir = (p) => {
+    if (!p || ocupado) return;
+    if (cambiado() && !window.confirm('Tienes cambios sin guardar en esta publicación. ¿Pasar a la otra sin guardarlos?')) return;
+    for (const a of archivos) if (subidos.current.has(a.path)) borrarArchivo(a);
+    onAbrir?.(p);
+  };
+  useEffect(() => {
+    if (!nav) return undefined;
+    // Alt + ← / → también pasa de una a otra
+    const tecla = (e) => { if (!e.altKey) return; if (e.key === 'ArrowLeft') { e.preventDefault(); ir(nav.anterior); } if (e.key === 'ArrowRight') { e.preventDefault(); ir(nav.siguiente); } };
+    window.addEventListener('keydown', tecla);
+    return () => window.removeEventListener('keydown', tecla);
+  });
 
   // De uno en uno y en orden: no satura la conexión y conserva el orden del carrusel
   const subir = async (lista) => {
@@ -310,7 +327,13 @@ export function EditorContenido({ pieza, carpetas, ig, onClose, onGuardado, onVi
   // Una story solo lleva título, fecha, tipo de contenido y guion (el resto, con «Ver todos los campos»)
   const soloStory = d.formato === 'Story' && !fichaCompleta;
   return (
-    <Modal titulo={nueva ? 'Nuevo contenido' : soloStory ? 'Story' : 'Editar contenido'} onClose={cerrar} ancho={soloStory ? 860 : 960} cerrarFuera={false} clase="editor-c">
+    <Modal titulo={nav && !nueva ? (
+      <span className="editor-nav">
+        <button type="button" className="icon-btn" disabled={!nav.anterior} onClick={() => ir(nav.anterior)} title={nav.anterior ? `Anterior: ${nav.anterior.titulo || 'Sin título'} (Alt + ←)` : 'No hay ninguna antes'} aria-label="Publicación anterior">‹</button>
+        <span>{nav.texto}</span>
+        <button type="button" className="icon-btn" disabled={!nav.siguiente} onClick={() => ir(nav.siguiente)} title={nav.siguiente ? `Siguiente: ${nav.siguiente.titulo || 'Sin título'} (Alt + →)` : 'No hay ninguna después'} aria-label="Publicación siguiente">›</button>
+      </span>
+    ) : nueva ? 'Nuevo contenido' : soloStory ? 'Story' : 'Editar contenido'} onClose={cerrar} ancho={soloStory ? 860 : 960} cerrarFuera={false} clase="editor-c">
       <form className={`editor-grid${soloStory ? ' solo-story' : ''}`} onSubmit={guardar}>
         <div className="editor-datos">
           <label className="campo-et">Título</label>
@@ -327,7 +350,14 @@ export function EditorContenido({ pieza, carpetas, ig, onClose, onGuardado, onVi
           {!soloStory && (padre || pieza.origen_ref || derivadas.length > 0 || (!nueva && onDerivada)) && (
             <div className="origen-pieza">
               {padre && <span>Sale de <button type="button" className="link-btn" onClick={() => onAbrir?.(padre)}>«{padre.titulo}»</button></span>}
-              {!padre && pieza.origen_ref && <span>Sale de {pieza.origen_ref.replace(/^laboratorio:/, 'Laboratorio · ')}</span>}
+              {!padre && pieza.origen_ref && !marca && <span>Sale de {pieza.origen_ref.replace(/^laboratorio:/, 'Laboratorio · ').replace(/^rotacion:\d+$/, 'el Reel AI Engine')}</span>}
+              {marca && (
+                <span className="editor-marca">
+                  Del Reel AI Engine ·
+                  <button type="button" className={`chip${marca.cliente ? ' on' : ''}`} title={marca.fijo ? 'Lo has dicho tú' : marca.cliente == null ? 'JARVIS aún no lo ha mirado' : 'Lo ha detectado JARVIS: pulsa para cambiarlo'} onClick={() => onMarca?.({ cliente: !marca.cliente })}>{marca.cliente ? 'Cliente hablando ✓' : marca.cliente == null ? '¿Cliente? (sin mirar)' : 'No es cliente'}</button>
+                  {marca.cliente && <button type="button" className="chip" title="Los testimonios van por turnos de cliente (el mismo nombre = la misma persona)" onClick={() => { const n = window.prompt('¿Quién es el cliente? (nombre y apellido; vacío si no se sabe)', marca.persona || ''); if (n !== null) onMarca?.({ persona: n }); }}>{marca.persona || '¿Quién es?'}</button>}
+                </span>
+              )}
               {derivadas.length > 0 && (
                 <span>De aquí {derivadas.length === 1 ? 'sale' : 'salen'}: {derivadas.map((x, i) => <span key={x.id}>{i ? ', ' : ''}<button type="button" className="link-btn" onClick={() => onAbrir?.(x)}>«{x.titulo}»</button></span>)}</span>
               )}

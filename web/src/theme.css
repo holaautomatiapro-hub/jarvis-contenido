@@ -2909,3 +2909,10 @@ a.ini-kpi:hover { transform: translateY(-2px); box-shadow: 0 18px 40px var(--som
 .mt-pal.vacia { opacity: .5; }
 .mt-pausa { display: inline-block; margin: 0 4px; padding: 0 6px; border-radius: 999px; font-size: 11px; line-height: 18px; color: var(--dim); background: color-mix(in srgb, var(--accent) 8%, transparent); vertical-align: 1px; }
 .mt-pausa.fuera { text-decoration: line-through; opacity: .5; }
+
+/* Calendario: publicaciones de clientes hablando y pasar de una a otra sin cerrar */
+.cal-chip-cli { display: inline-flex; align-items: center; justify-content: center; min-width: 14px; height: 12px; padding: 0 3px; margin-right: 3px; border-radius: 6px; background: #10b981; color: #fff; font-size: 8px; font-weight: 700; vertical-align: 1px; }
+.editor-nav { display: inline-flex; align-items: center; gap: 6px; }
+.editor-nav .icon-btn { font-size: 18px; line-height: 1; }
+.editor-nav .icon-btn:disabled { opacity: .3; cursor: default; }
+.editor-marca { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }

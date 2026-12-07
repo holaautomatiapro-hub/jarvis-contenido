@@ -538,6 +538,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   }
   // Las que se programaron pero no se pudieron marcar para Instagram (p. ej. faltaba Supabase): se reintenta en cada vuelta
   const colPlan = new Set(rows(db.prepare('PRAGMA table_info(rotacion_plan)')).map((c) => c.name));
+  // El título que le puso el Engine a la pieza (el del reel en la biblioteca): si lo cambias tú en el calendario, ya no lo toca
+  if (!colPlan.has('titulo_auto')) db.exec('ALTER TABLE rotacion_plan ADD COLUMN titulo_auto TEXT');
   if (!colPlan.has('sin_marcar')) {
     db.exec('ALTER TABLE rotacion_plan ADD COLUMN sin_marcar INTEGER NOT NULL DEFAULT 0');
     // Las de antes de esta columna: lo programado por delante que se quedó sin la casilla de Instagram
@@ -688,6 +690,12 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     }
     alCambiar();
     return { anadidas: nuevas.length };
+  }
+  // Para el calendario: de cada pieza del fondo, si es un cliente hablando y quién
+  function marcas() {
+    const porFondo = {};
+    for (const f of conTipo()) porFondo[f.id] = { cliente: f.cliente, persona: f.persona || null, fijo: f.cliente_fijo, personaFija: f.persona_fija };
+    return { porFondo };
   }
   function cambiarFondo(id, c = {}) {
     const f = leerFondo(id);
@@ -926,8 +934,9 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
         try {
           const r = await renderizar(f, tmp);
           const caption = [cuerpos?.[i] || '', c.cierre].map((x) => String(x || '').trim()).filter(Boolean).join('\n\n') || null;
-          const p = jarvis.crearPieza({ titulo: `Engine · ${fecha} ${hora}`, estado: 'listo', formato: 'reel', carpeta: 'Rotación', archivos: [r.archivo], caption, fecha, hora, origen_ref: `rotacion:${f.id}`, origen: 'dashboard', registrarActividad: false });
-          const fila = db.prepare('INSERT INTO rotacion_plan (fecha, hora, fondo_id, pieza_id, render) VALUES (?, ?, ?, ?, ?)').run(fecha, hora, f.id, p.id, r.nuevo ? r.archivo.path : null);
+          const titulo = nombreReel(f);
+          const p = jarvis.crearPieza({ titulo, estado: 'listo', formato: 'reel', carpeta: 'Rotación', archivos: [r.archivo], caption, fecha, hora, origen_ref: `rotacion:${f.id}`, origen: 'dashboard', registrarActividad: false });
+          const fila = db.prepare('INSERT INTO rotacion_plan (fecha, hora, fondo_id, pieza_id, render, titulo_auto) VALUES (?, ?, ?, ?, ?, ?)').run(fecha, hora, f.id, p.id, r.nuevo ? r.archivo.path : null, titulo);
           db.prepare('UPDATE rotacion_fondo SET veces = veces + 1, ultima = CASE WHEN ultima IS NULL OR ultima < ? THEN ? ELSE ultima END WHERE id = ?').run(fecha, fecha, f.id);
           if (publicadorIg) {
             try { publicadorIg.marcar(p.id, true); } catch (e) {
@@ -1045,6 +1054,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   // son; lo que se sabe de una versión del Laboratorio vale para todas; lo que dices tú no se cambia. Si falla, espera
   // una hora para volver a intentarlo.
   let sinDetectarHasta = 0;
+  let errorDetectar = null;
   // Para la mezcla, un vídeo que JARVIS aún no ha mirado cuenta como posible cliente mientras JARVIS pueda mirarlo (si
   // no puede, como lo demás, para no dejar los días medio vacíos)
   const dudoso = () => Boolean(redactar) && ahora().getTime() >= sinDetectarHasta;
@@ -1065,6 +1075,37 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const pz = piezaDe(f.pieza_id);
     return pz && !String(pz.origen_ref || '').startsWith('story:') ? pz.titulo || null : null;
   };
+  // El nombre del reel en el calendario: el título de la biblioteca (o su descripción, o el nombre del archivo)
+  const nombreReel = (f) => String(tituloDe(f) || f.descripcion || String(f.archivo?.nombre || '').replace(/\.[a-z0-9]+$/i, '') || 'Reel').trim().slice(0, 200);
+  // Las piezas del Engine llevan el nombre de su reel: las de antes («Engine · fecha hora») y las que siguen con el que
+  // puso el Engine se ponen al día si el título de la biblioteca cambia (si lo cambiaste tú en el calendario, no se toca)
+  function retitular() {
+    let n = 0;
+    const filas = rows(db.prepare(`SELECT pl.id, pl.fondo_id, pl.titulo_auto, p.id AS pieza, p.titulo FROM rotacion_plan pl JOIN piezas p ON p.id = pl.pieza_id
+      WHERE p.titulo LIKE 'Engine · %' OR p.titulo = pl.titulo_auto`));
+    for (const r of filas) {
+      const f = leerFondo(r.fondo_id);
+      if (!f) continue;
+      const t = nombreReel(f);
+      if (t !== r.titulo) { db.prepare('UPDATE piezas SET titulo = ? WHERE id = ?').run(t, r.pieza); n++; }
+      if (t !== r.titulo_auto) db.prepare('UPDATE rotacion_plan SET titulo_auto = ? WHERE id = ?').run(t, r.id);
+    }
+    return n;
+  }
+  // Un cliente sin nombre cuyo título lleva el de un cliente ya conocido es esa persona
+  function nombresEnTitulo() {
+    const norm = (x) => ` ${String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim()} `;
+    const conocidos = personasConocidas().filter((x) => norm(x).trim().length >= 3).sort((a, b) => b.length - a.length);
+    if (!conocidos.length) return 0;
+    let n = 0;
+    for (const r of rows(db.prepare(`SELECT f.id, f.familia, COALESCE(p.titulo, '') AS titulo FROM rotacion_fondo f JOIN piezas p ON p.id = f.pieza_id
+      WHERE f.cliente = 1 AND COALESCE(f.persona, '') = '' AND f.persona_fija = 0 AND f.story_id IS NULL`))) {
+      const t = norm(r.titulo);
+      const quien = conocidos.find((x) => t.includes(norm(x)));
+      if (quien) { ponerPersona(r, quien); n++; }
+    }
+    return n;
+  }
   // Apunta el título que ha visto JARVIS en cada versión de la familia
   function verTitulos(f) {
     const filas = f.familia ? rows(db.prepare('SELECT id, pieza_id, story_id FROM rotacion_fondo WHERE familia = ?'), f.familia) : [f];
@@ -1136,9 +1177,11 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       } catch (e) {
         log(`Rotación: no se ha podido ver qué vídeos son de clientes (${e.message})`);
         sinDetectarHasta = ahora().getTime() + 60 * 60_000;
+        errorDetectar = String(e.message || e).slice(0, 300);
         break;
       } finally { if (dir) rmSync(dir, { recursive: true, force: true }); }
     }
+    if (revisadas) errorDetectar = null;
     if (revisadas) apuntar('clientes', `JARVIS ha mirado ${revisadas} vídeos: ${clientes} con clientes hablando`);
     return { revisadas, clientes };
   }
@@ -1188,10 +1231,12 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const { marcadas } = remarcar();
       enlazarLaboratorio();
       const vistas = await detectarClientes();
+      try { nombresEnTitulo(); } catch (e) { log(`Rotación: no se han podido leer los nombres de los títulos (${e.message})`); }
       // Mientras JARVIS aún tiene vídeos por mirar, solo se preparan hoy y mañana: así la pasada acaba pronto y en la
       // siguiente sigue mirando (lo que no ha mirado cuenta como posible cliente)
       const mirando = dudoso() && conTipo().some((f) => f.activa && (f.cliente == null || (f.cliente && f.persona == null)));
-      const rehechas = equilibrar({ hasta: mirando ? sumar(dia(), 1) : null });
+      // Los días mal repartidos se rehacen todos (aunque JARVIS aún esté mirando: esos días se vuelven a llenar al terminar)
+      const rehechas = equilibrar();
       // Un cliente nuevo solo adelanta si es de alguien que aún no ha salido (si no, espera su turno)
       const vistos = ultimaPorPersona();
       const lasNuevas = agrupar(fondoMezcla(), enCola()).filter((f) => f.activa && !f.veces && !(esCliente(f) && vistos.has(clavePersona(f))));
@@ -1199,6 +1244,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const apartadas = desplazar({ clientes: lasNuevas.filter(esCliente).length, otros: lasNuevas.filter((f) => !esCliente(f)).length });
       const r = await rellenar(mirando ? 1 : null);
       if (r.programadas || apartadas) apuntar('cola', `${r.programadas} programadas (${r.dias.map((x) => `${x.fecha}: ${x.programadas}`).join(', ')})${apartadas ? ` · ${apartadas} republicaciones se retrasan para dejar sitio a lo nuevo` : ''}${r.errores.length ? ` · ${r.errores.length} con error` : ''}`);
+      try { retitular(); } catch (e) { log(`Rotación: no se han podido poner los nombres de los reels (${e.message})`); }
       aj.guardar('rotacion_ciclo', ahora().getTime());
       return { ...r, adelantadas: Math.min(nuevas, apartadas), nuevas, marcadas, rehechas, clientesVistos: vistas.revisadas, mirando };
     } finally {
@@ -1288,6 +1334,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       manana: { fecha: sumar(hoy, 1), plan: verPlan(sumar(hoy, 1)) },
       cola: (() => { const fs = rows(db.prepare('SELECT fecha, pieza_id FROM rotacion_plan WHERE fecha >= ? AND pieza_id IS NOT NULL'), hoy).filter((pl) => { const p = piezaDe(pl.pieza_id); return p && p.ig_estado !== 'publicado' && p.ig_estado !== 'error'; }); return { total: fs.length, hasta: fs.map((x) => x.fecha).sort().pop() || null }; })(),
       trabajando: trabajando || enCiclo,
+      sinPoderMirar: errorDetectar && ahora().getTime() < sinDetectarHasta ? errorDetectar : null,
       registro: rows(db.prepare('SELECT * FROM rotacion_registro ORDER BY id DESC LIMIT 15')),
       cupo: await cupoMeta(),
       jarvis: Boolean(redactar),
@@ -1333,5 +1380,5 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return { activa: c.activa, trabajando: trabajando || enCiclo, publicadas: plan.filter((x) => x.pieza?.ig_estado === 'publicado').length, total: plan.length, proxima: plan.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null };
   }
 
-  return { actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
+  return { actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
 }
