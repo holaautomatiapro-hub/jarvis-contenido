@@ -131,7 +131,7 @@ function ElegirPieza({ fecha, piezas, carpetas = [], onCerrar, onElegida, onNuev
 }
 
 // versiones: las de otras redes. Salen con su pieza (se cuentan en su chip) o, si tienen otro día, con su propio chip.
-export function Calendario({ piezas, versiones = [], carpetas = [], dia, setDia, onAbrir, onNuevo, onMover, onProgramar }) {
+export function Calendario({ piezas, marcaDe = () => null, versiones = [], carpetas = [], dia, setDia, onAbrir, onNuevo, onMover, onProgramar }) {
   const ESTADOS = useFases();
   const [mes, setMes] = useState(() => mesDe(dia));
   const [sobre, setSobre] = useState(null);
@@ -223,6 +223,7 @@ export function Calendario({ piezas, versiones = [], carpetas = [], dia, setDia,
                     >
                       {(p.publicar_ig || p.ig_estado) ? <span className={`cal-chip-ig ${p.ig_estado || 'pendiente'}`}><Icon name="instagram" size={9} /></span> : null}
                       {p.leadmagnet ? <span className="cal-chip-lm" title="Lleva lead magnet"><Icon name="target" size={9} /></span> : null}
+                      {marcaDe(p)?.cliente ? <span className="cal-chip-cli" title={`Cliente hablando${marcaDe(p).persona ? ` · ${marcaDe(p).persona}` : ''}`}>{(marcaDe(p).persona || 'C').trim().split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toUpperCase()}</span> : null}
                       <span className="cal-chip-tipo">{tipoDe(p.formato)?.corto || ''}</span>
                       {p.categoria && <span className="cal-chip-cat" style={{ '--cat': colorCategoria(p.categoria) }}>{p.categoria}</span>}
                       {tituloCorto(p)}
@@ -261,7 +262,7 @@ export function Calendario({ piezas, versiones = [], carpetas = [], dia, setDia,
           </a>
         )}
         {!delDia.length && !(aparte.get(dia) || []).length && <div className="vacio">Nada planificado este día.</div>}
-        {delDia.map((p) => <FilaDia key={p.id} p={p} redes={redesTxt(p)} onAbrir={onAbrir} />)}
+        {delDia.map((p) => <FilaDia key={p.id} p={p} marca={marcaDe(p)} redes={redesTxt(p)} onAbrir={onAbrir} />)}
         {(aparte.get(dia) || []).map((v) => (
           <div key={`v${v.id}`} className="fila-c" tabIndex={0} onClick={() => onAbrir(v.pieza)} onKeyDown={(e) => e.key === 'Enter' && onAbrir(v.pieza)}>
             <span className="insignia" style={{ width: 28, height: 28, '--c': redDe(v.red).color }}>{redDe(v.red).corto.slice(0, 2).toUpperCase()}</span>
@@ -277,9 +278,9 @@ export function Calendario({ piezas, versiones = [], carpetas = [], dia, setDia,
   );
 }
 
-function FilaDia({ p, redes, onAbrir }) {
+function FilaDia({ p, marca, redes, onAbrir }) {
   const ig = p.ig_estado === 'publicado' ? 'publicado en Instagram' : p.ig_estado === 'error' ? 'error al publicar en Instagram' : p.publicar_ig ? `se publica sola en Instagram${p.ig_prueba ? ' (reel de prueba)' : ''}` : null;
-  const extra = [textoTipo(p.formato), p.hora, ig, p.archivos.length ? `🎞 ${p.archivos.length}` : null, redes && `también en ${redes}`].filter(Boolean).join(' · ');
+  const extra = [textoTipo(p.formato), p.hora, marca?.cliente ? `cliente hablando${marca.persona ? ` · ${marca.persona}` : ''}` : null, ig, p.archivos.length ? `🎞 ${p.archivos.length}` : null, redes && `también en ${redes}`].filter(Boolean).join(' · ');
   return (
     <div className="fila-c" tabIndex={0} onClick={() => onAbrir(p)} onKeyDown={(e) => e.key === 'Enter' && onAbrir(p)}>
       <Miniatura p={p} className="peque" />

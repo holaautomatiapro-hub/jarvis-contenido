@@ -200,7 +200,7 @@ describe('Rotación', () => {
       assert.equal(rep.programadas, 0, 'el 7 ya tenía sus 5');
       assert.deepEqual(rep.otrosDias, [{ fecha: '2026-12-08', programadas: 1 }]);
       assert.equal(rot.verPlan('2026-12-07').length, 5);
-      assert.deepEqual(rot.verPlan('2026-12-08').map((x) => x.pieza.titulo.startsWith('Engine · 2026-12-08')), [true]);
+      assert.deepEqual(rot.verPlan('2026-12-08').map((x) => x.pieza.titulo), ['Story de hoy'], 'la pieza lleva el nombre del reel');
       // Lo programado por otro lado (Grok, tú) también llena el día
       for (let i = 0; i < 5; i++) { const g = jarvis.crearPieza({ titulo: `De Grok ${i}`, estado: 'listo', formato: 'reel', fecha: '2026-12-09', hora: `1${i}:00` }); db.prepare('UPDATE piezas SET publicar_ig = 1 WHERE id = ?').run(g.id); }
       assert.equal((await rot.planificar('2026-12-09')).lleno, true, 'el 9 ya está completo con lo de Grok');
@@ -680,6 +680,52 @@ describe('Testimonios por turnos de cliente', () => {
       assert.equal(de(ids['Testimonio Bea 1']).persona, 'Beatriz Ruiz', '…pero el nombre que le pusiste tú no lo toca');
       assert.equal((await rot.ciclo()).rehechas, 0);
       assert.equal(miradas, 8);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test('en el calendario cada pieza lleva el nombre de su reel; un cliente sin nombre con el de otro en el título es esa persona', { timeout: 60_000 }, async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-nombres-'));
+    try {
+      const db = openDb(':memory:');
+      const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+      const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+      const vid = path.join(dir, 'v.mp4');
+      writeFileSync(vid, 'x');
+      const ahora = new Date('2026-12-10T08:00:00');
+      const redactar = async ({ prompt }) => {
+        if (/CLIENTE hablando/.test(prompt)) return JSON.stringify({ clientes: prompt.split('\n').filter((x) => /^\d+\. /.test(x)).map((x) => { const m = x.match(/Testimonio (\w+)/); return { cliente: Boolean(m) || /Charla/.test(x), nombre: m ? m[1] : null }; }) });
+        const n = Number(prompt.match(/para cada uno de estos (\d+) reels/)[1]);
+        return JSON.stringify({ captions: [...Array(n)].map((_, i) => `C${i}`) });
+      };
+      const rot = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), redactar, ahora: () => ahora, esperaMs: 5 });
+      rot.ponerAjustes({ porDia: 4, desde: '10:00', hasta: '20:00', porDelante: 2 });
+      const ids = {};
+      for (const t of ['Testimonio Ana 1', 'Charla con Ana sobre su negocio', 'Mío 1', 'Mío 2', 'Mío 3', 'Mío 4']) {
+        const p = jarvis.crearPieza({ titulo: t, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: 'clip.mp4', mime: 'video/mp4' })] });
+        rot.anadirDeBiblioteca({ piezas: [p.id] });
+        ids[t] = p.id;
+      }
+      await rot.ciclo();
+      const plan = () => ['2026-12-10', '2026-12-11', '2026-12-12'].flatMap((f) => rot.verPlan(f));
+      assert.ok(plan().length >= 4);
+      for (const x of plan()) assert.equal(x.pieza.titulo, x.fondo.titulo, 'la pieza se llama como el reel');
+      // Lo de antes («Engine · fecha hora») se pone al día; si cambias el título en la biblioteca, también; lo que
+      // cambias tú en el calendario se queda
+      const [a, b, c] = plan();
+      db.prepare("UPDATE piezas SET titulo = 'Engine · 2026-12-10 10:00' WHERE id = ?").run(a.pieza.id);
+      jarvis.actualizarPieza(c.pieza.id, { titulo: 'Lo he cambiado yo' });
+      const fondoB = rot.fondo().find((x) => x.id === b.fondo.id);
+      jarvis.actualizarPieza(fondoB.pieza_id, { titulo: `${fondoB.titulo} (nuevo)` });
+      await rot.ciclo();
+      const pz = (id) => jarvis.leerPieza(id).titulo;
+      assert.equal(pz(a.pieza.id), a.fondo.titulo);
+      assert.equal(pz(b.pieza.id), `${fondoB.titulo} (nuevo)`);
+      assert.equal(pz(c.pieza.id), 'Lo he cambiado yo');
+      // «Charla con Ana…»: JARVIS dice que es cliente pero no quién; el título lleva a Ana, que ya se conoce
+      const charla = rot.fondo().find((x) => x.pieza_id === ids['Charla con Ana sobre su negocio']);
+      assert.equal(charla.cliente, true);
+      assert.equal(charla.persona, 'Ana');
+      assert.equal(rot.marcas().porFondo[charla.id].persona, 'Ana');
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 

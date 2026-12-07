@@ -424,7 +424,14 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
     **El título manda:** el fondo y el plan enseñan el título que tiene la pieza en la biblioteca. Si le cambias el
     título (p. ej. le pones el nombre del cliente), en la siguiente vuelta JARVIS vuelve a mirar ese vídeo (y sus
     versiones) y usa el nombre del título; lo que marcaste tú a mano se respeta. Al actualizar, lo ya mirado cuyo
-    título se cambió después de entrar en el Engine se vuelve a mirar una vez.
+    título se cambió después de entrar en el Engine se vuelve a mirar una vez. Si JARVIS dice que es un cliente pero no
+    sabe quién, y el título lleva el nombre de un cliente que ya conoce, es esa persona.
+    **En el calendario** cada publicación del Engine se llama como su reel (el título de la biblioteca; si lo cambias
+    allí, se cambia también en lo programado, salvo que le hayas puesto tú otro título en el calendario). Las de
+    clientes llevan una marca verde con las iniciales del cliente. Al abrir una, las flechas ‹ › de arriba (o Alt + ← / →)
+    pasan a la publicación anterior o siguiente sin cerrar la ventana, y desde ahí puedes corregir «Cliente hablando» y
+    el nombre. Los días mal repartidos se rehacen todos en cada vuelta, también mientras JARVIS mira vídeos (esos días se
+    vuelven a llenar al terminar). Si JARVIS no puede mirar los vídeos, el Engine lo avisa con el motivo.
     Los clientes que no caben esperan, delante, al siguiente día con hueco. Mientras JARVIS tiene vídeos por mirar, los
     que no ha mirado cuentan como posibles clientes y solo se preparan hoy y mañana (así termina antes de mirar). Si JARVIS se equivoca, en el fondo pulsas
     «Cliente hablando» / «No es cliente» en la pieza y ya no lo cambia. Los días ya programados que tenían clientes

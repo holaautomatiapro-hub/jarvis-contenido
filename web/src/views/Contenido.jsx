@@ -41,6 +41,29 @@ export default function Contenido() {
     return true;
   });
   const carpetas = data?.carpetas || [];
+  // Del Reel AI Engine: qué publicaciones son de clientes hablando y de quién
+  const [marcas, recargarMarcas] = useRecurso('/api/rotacion/marcas', null);
+  const marcaDe = useCallback((p) => {
+    const m = String(p?.origen_ref || '').match(/^rotacion:(\d+)$/);
+    const x = m && marcas?.porFondo?.[m[1]];
+    return x ? { ...x, fondo: Number(m[1]) } : null;
+  }, [marcas]);
+  const cambiarMarca = async (p, cambios) => {
+    const m = marcaDe(p);
+    if (!m) return;
+    try { await api(`/api/rotacion/fondo/${m.fondo}`, { method: 'PATCH', body: cambios }); recargarMarcas(); setAviso(''); }
+    catch (e) { setAviso(`No se pudo guardar. ${e.message}`); }
+  };
+  // En el calendario, pasar de una publicación a otra (por fecha y hora) sin cerrar la ventana
+  const enOrden = useMemo(() => piezas.filter((p) => p.fecha).sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.hora || '').localeCompare(b.hora || '') || a.id - b.id), [piezas]);
+  const navDe = (p) => {
+    if (vista !== 'calendario' || !p?.id) return null;
+    const i = enOrden.findIndex((x) => x.id === p.id);
+    if (i < 0) return null;
+    const delDia = enOrden.filter((x) => x.fecha === enOrden[i].fecha);
+    const f = new Date(`${enOrden[i].fecha}T12:00:00`).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' });
+    return { anterior: enOrden[i - 1] || null, siguiente: enOrden[i + 1] || null, texto: `${f} · ${delDia.findIndex((x) => x.id === p.id) + 1} de ${delDia.length}` };
+  };
   // Biblioteca: lo que tiene archivos o ya está en marcha y aún no tiene día (también lo que estaba en reserva)
   const biblioteca = useMemo(() => piezas.filter((p) => !p.fecha && p.estado !== 'publicado' && (p.estado !== 'idea' || p.archivos.length)), [piezas]);
   const publicados = useMemo(() => piezas.filter((p) => p.estado === 'publicado' || p.ig_estado === 'publicado'), [piezas]);
@@ -90,13 +113,13 @@ export default function Contenido() {
       {fallidas.map((p) => <div key={`e${p.id}`} className="aviso error ig-aviso"><Icon name="instagram" size={14} /><span>No se pudo publicar «{p.titulo}»: {p.ig_error}</span><button className="link-btn" onClick={() => setEditando(p)}>Abrir</button></div>)}
       {recientes.map((p) => <div key={`r${p.id}`} className="aviso ok ig-aviso"><Icon name="instagram" size={14} /><span>Publicado en Instagram: «{p.titulo}»</span>{p.ig_permalink && <a className="link-btn" href={p.ig_permalink} target="_blank" rel="noreferrer">Verlo ↗</a>}</div>)}
 
-      {vista === 'calendario' && <Calendario piezas={piezas} versiones={data?.versiones || []} carpetas={carpetas} dia={dia} setDia={setDia} onAbrir={setEditando} onNuevo={nuevo} onMover={mover} onProgramar={(p, f) => setProgramando({ p, f })} />}
+      {vista === 'calendario' && <Calendario piezas={piezas} marcaDe={marcaDe} versiones={data?.versiones || []} carpetas={carpetas} dia={dia} setDia={setDia} onAbrir={setEditando} onNuevo={nuevo} onMover={mover} onProgramar={(p, f) => setProgramando({ p, f })} />}
       {vista === 'biblioteca' && <Biblioteca piezas={biblioteca} publicados={publicados} carpetas={carpetas} onAbrir={setEditando} onProgramar={(p) => setProgramando({ p })} onRepublicar={republicar} recargar={recargar} />}
       {vista === 'biblioteca' && <LeadMagnetsBiblioteca />}
       {vista === 'rotacion' && <Rotacion />}
 
       {editando && esReferencia(editando) && !editando.comoPieza && <FichaReferencia key={`ref-${editando.id}`} pieza={editando} onClose={() => { setEditando(null); recargar(); }} onGuardado={recargar} onEditar={() => setEditando({ ...editando, comoPieza: true })} />}
-      {editando && (!esReferencia(editando) || editando.comoPieza) && <EditorContenido key={editando.id || `nuevo-${editando.padre_id || ''}`} pieza={editando} carpetas={carpetas} ig={data?.instagram} piezas={piezas} pilares={data?.pilares || []} onAbrir={setEditando} onDerivada={setEditando} onClose={() => setEditando(null)} onGuardado={recargar} onVisor={abrirVisor} onRepublicar={republicar} />}
+      {editando && (!esReferencia(editando) || editando.comoPieza) && <EditorContenido key={editando.id || `nuevo-${editando.padre_id || ''}`} pieza={editando} carpetas={carpetas} ig={data?.instagram} piezas={piezas} pilares={data?.pilares || []} onAbrir={setEditando} onDerivada={setEditando} onClose={() => setEditando(null)} onGuardado={recargar} onVisor={abrirVisor} onRepublicar={republicar} nav={navDe(editando)} marca={marcaDe(editando)} onMarca={(c) => cambiarMarca(editando, c)} />}
       {programando && <ProgramarContenido pieza={programando.p} fecha={programando.f} ig={data?.instagram} onClose={() => setProgramando(null)} onGuardado={recargar} />}
       {visor && <Visor archivos={visor.archivos} inicio={visor.inicio} onClose={() => setVisor(null)} />}
       {subiendoStories && <ProgramarStories ig={data?.instagram} titulo="Stories" onClose={() => setSubiendoStories(false)} onHecho={(n, conErrores) => { setAviso(''); recargar(); if (!conErrores) setSubiendoStories(false); }} />}
