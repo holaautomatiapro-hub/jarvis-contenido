@@ -539,13 +539,19 @@ describe('Clientes hablando: cada día con su mezcla', () => {
       }
       assert.equal(['2026-12-10', '2026-12-11', '2026-12-12'].map(ids).join('|'), antes);
       assert.equal(detecciones + captions * 1000, pedidosAntes, 'sin nada que hacer no se le pide nada a JARVIS');
+      // Entra algo que JARVIS aún no ha mirado: mientras tanto cuenta como posible cliente (no se junta)
+      for (const t of ['Nuevo 1', 'Nuevo 2', 'Nuevo 3', 'Nuevo 4']) await nueva(t);
+      await rot.planificar('2026-12-20');
+      const dia20 = rot.verPlan('2026-12-20');
+      const deMios = dia20.filter((x) => mios.includes(x.fondo.id)).length;
+      assert.ok(dia20.length - deMios <= deMios + 1, `el 20: ${dia20.length - deMios} posibles clientes y ${deMios} míos`);
       assert.equal(detecciones, 2, 'no se vuelven a mirar');
       // Si JARVIS se equivoca, lo cambias tú y no lo vuelve a tocar
       rot.cambiarFondo(mios[0], { cliente: true });
       const m = rot.fondo().find((x) => x.id === mios[0]);
       assert.deepEqual([m.cliente, m.cliente_fijo], [true, true]);
       const e = await rot.estado();
-      assert.deepEqual([e.fondo.clientes, e.fondo.otros, e.fondo.sinMirar], [13, 2, 0]);
+      assert.deepEqual([e.fondo.clientes, e.fondo.otros, e.fondo.sinMirar], [13, 6, 4]);
       // Al actualizar: lo que ya tenía tipo de antes (testimonio = cliente)
       db.exec('ALTER TABLE rotacion_fondo DROP COLUMN cliente');
       db.exec('ALTER TABLE rotacion_fondo DROP COLUMN cliente_fijo');

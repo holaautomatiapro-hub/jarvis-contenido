@@ -416,7 +416,8 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
     nunca salen dos clientes seguidos ni más clientes que lo demás + 1. Si no hay bastante de lo demás, se reutiliza
     lo que no es de clientes (primero lo que no está en la cola y luego lo publicado hace más tiempo), pero nada sale
     dos veces el mismo día: si aun así falta, el día sale más corto antes que con clientes seguidos (el Engine avisa).
-    Los clientes que no caben esperan, delante, al siguiente día con hueco. Si JARVIS se equivoca, en el fondo pulsas
+    Los clientes que no caben esperan, delante, al siguiente día con hueco. Mientras JARVIS tiene vídeos por mirar, los
+    que no ha mirado cuentan como posibles clientes y solo se preparan hoy y mañana (así termina antes de mirar). Si JARVIS se equivoca, en el fondo pulsas
     «Cliente hablando» / «No es cliente» en la pieza y ya no lo cambia. Los días ya programados que tenían clientes
     juntos se rehacen solos (lo que aún no ha salido y está al menos a 30 min).
   - Fotos y vídeos también se alternan.

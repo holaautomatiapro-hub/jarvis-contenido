@@ -57,6 +57,7 @@ export default function Rotacion() {
         {!a.activa && <small className="t-dim">Antes de ponerlo en marcha, quita la programación que hace Grok para no publicar dos veces.</small>}
         {(!d.instagram?.disponible || d.instagram?.motivo) && <small className="motor-err">{d.instagram?.motivo || 'Conecta Instagram para que se publiquen solas.'}{d.sinMarcar ? ` · ${d.sinMarcar} programadas esperan para salir solas: se marcan en cuanto lo arregles (o pulsa «Programar ya»).` : ''}</small>}
         {d.fondo.clientes > 0 && d.fondo.otros < Math.ceil(a.porDia / 2) && <small className="motor-err">Para alternar tus {a.porDia} al día con los clientes hacen falta al menos {Math.ceil(a.porDia / 2)} piezas que no sean de clientes y tienes {d.fondo.otros}: se reutilizan las publicadas hace más tiempo, pero ninguna sale dos veces el mismo día, así que algunos días saldrán menos. Añade más fotos, stories o vídeos tuyos.</small>}
+        {d.fondo.sinMirar > 0 && <small className="t-dim">JARVIS está mirando qué vídeos son de clientes hablando ({d.fondo.sinMirar} por mirar). Mientras, los que no ha mirado cuentan como posibles clientes y solo se preparan hoy y mañana; al terminar se programan los {a.porDelante} días.</small>}
         {!a.cierre && <small className="motor-err">Falta tu cierre del caption (en Ajustes): sin él, los captions salen sin tu llamada a la acción.</small>}
       </div>
       {aviso && <div className={`aviso ${aviso.tipo}`}>{aviso.texto}</div>}
