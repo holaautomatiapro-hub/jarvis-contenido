@@ -187,7 +187,7 @@ function ItemCaja({ x, primero, ultimo, acciones, ordenable, onMover, onQuitar, 
       <div className="rot-item-txt">
         <span className="rot-item-titulo" title={x.titulo}>{x.titulo}</span>
         <span className="rot-item-fila">
-          <span className="rot-chips"><Chip clase={x.clase} cliente={x.cliente} persona={x.persona} contenido={x.contenido} />{x.fecha && <span className="rot-chip" style={{ '--c': '#10b981' }} title="A la hora que has elegido">🕒 {diaCorto(x.fecha)} {x.hora}</span>}</span>
+          <span className="rot-chips"><Chip clase={x.clase} cliente={x.cliente} persona={x.persona} contenido={x.contenido} />{x.version && <span className="rot-chip" style={{ '--c': '#94a3b8' }} title={`Versión ${x.version.puesto} de ${x.version.de} de este vídeo del Laboratorio: salen de una en una, una por vuelta, en orden (sin gancho · título 1, gancho 1 · título 1…)`}>{x.version.puesto}/{x.version.de} · {x.version.texto}</span>}{x.fecha && <span className="rot-chip" style={{ '--c': '#10b981' }} title="A la hora que has elegido">🕒 {diaCorto(x.fecha)} {x.hora}</span>}</span>
         <span className="rot-item-acc">
           {acciones ? acciones(x) : (<>
             {ordenable && <button className="icon-btn" disabled={primero} onClick={() => onMover(x.id, -1)} title="Antes" aria-label="Subir">↑</button>}

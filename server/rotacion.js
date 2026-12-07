@@ -759,7 +759,15 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   const fueraHoy = () => new Set([...rows(db.prepare('SELECT fondo_id FROM rotacion_caja_fuera')).map((r) => r.fondo_id), ...rows(db.prepare('SELECT id FROM rotacion_fondo WHERE util IS NULL')).map((r) => r.id)]);
   const candidatasPlan = (ocupadas) => { enlazarLaboratorio(); return agrupar(conTipo(), new Set([...ocupadas, ...fueraHoy()])); };
   // El orden que le diste en los contenedores (lo de antes, primero)
-  const prioridadCajas = () => new Map(rows(db.prepare('SELECT fondo_id FROM rotacion_caja ORDER BY orden, fondo_id')).map((r, i) => [r.fondo_id, i]));
+  // El orden de los contenedores (por pieza y, de las versiones del Laboratorio, por vídeo: sale la versión que toca)
+  const prioridadCajas = () => {
+    const m = new Map();
+    rows(db.prepare('SELECT c.fondo_id, f.familia FROM rotacion_caja c LEFT JOIN rotacion_fondo f ON f.id = c.fondo_id ORDER BY c.orden, c.fondo_id')).forEach((r, i) => {
+      m.set(r.fondo_id, i);
+      if (r.familia && !m.has(`fam:${r.familia}`)) m.set(`fam:${r.familia}`, i);
+    });
+    return m;
+  };
 
   // ---------- Lo aprendido: reproducciones de cada pieza del fondo y de cada franja horaria ----------
   function aprendizaje() {
@@ -986,7 +994,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const aprende = Boolean(ap?.activo);
       const soloIds = solo ? new Set(solo.map(Number)) : null;
       const prio = prioridadCajas();
-      const preparar = (f) => ({ ...conRendimiento(paraMezcla(f), ap), clase: esFoto(f) ? 'foto' : 'video', prioridad: prio.get(f.id) });
+      const preparar = (f) => ({ ...conRendimiento(paraMezcla(f), ap), clase: esFoto(f) ? 'foto' : 'video', prioridad: prio.get(f.id) ?? (f.familia ? prio.get(`fam:${f.familia}`) : undefined) });
       const pool = candidatasPlan(usados).filter((f) => !soloIds || soloIds.has(f.id)).map(preparar).sort(porPrioridad);
       // Lo que no es de clientes, como siempre; los clientes, por turnos (ordenClientes)
       const eleccion = elegir({ fondo: pool.filter((f) => !esCliente(f)), n: horas.length, aprender: aprende, fecha });
@@ -1500,6 +1508,17 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       if (!f || !f.activa || f.revisar || cola.has(id) || colaFam.has(famDe(f)) || fuera.has(id) || vistas.has(famDe(f))) { quitar.run(id); caja.delete(id); continue; }
       vistas.add(famDe(f));
     }
+    // De un vídeo del Laboratorio, en el contenedor va la versión que toca ahora (sin gancho · título 1, gancho 1 ·
+    // título 1…; ver agrupar): cuando sale una, la siguiente vez va la siguiente. Si la elegiste tú, se queda la tuya.
+    const toca = new Map(agrupar(conTipo().filter((f) => f.familia)).map((f) => [f.familia, f.id]));
+    for (const [id, r] of [...caja]) {
+      const f = porId.get(id);
+      const sig = f?.familia ? toca.get(f.familia) : null;
+      if (!sig || sig === id || r.fijo || caja.has(sig)) continue;
+      db.prepare('UPDATE rotacion_caja SET fondo_id = ? WHERE fondo_id = ?').run(sig, id);
+      caja.delete(id);
+      caja.set(sig, { ...r, fondo_id: sig });
+    }
     // Lo que sale a lo largo del día cambia de contenedor (p. ej. lo nuevo que ya se publicó vuelve como republicación)
     for (const [id, r] of caja) { const k = cajaF(porId.get(id)); if (r.caja !== 'publicacion' && k !== r.caja) { db.prepare('UPDATE rotacion_caja SET caja = ? WHERE fondo_id = ?').run(k, id); r.caja = k; } }
     let orden = Math.max(0, ...[...caja.values()].map((r) => r.orden)) + 1;
@@ -1535,11 +1554,21 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   }
   function verCajas() {
     const porId = new Map(conTipo().map((f) => [f.id, f]));
+    // De las versiones del Laboratorio: cuál es y en qué puesto va de su vídeo (en el orden en que salen)
+    const familias = new Map();
+    for (const f of porId.values()) if (f.familia) familias.set(f.familia, [...(familias.get(f.familia) || []), f]);
+    for (const l of familias.values()) l.sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0) || a.id - b.id);
+    const version = (f) => {
+      const l = f.familia && familias.get(f.familia);
+      if (!l || l.length < 2) return null;
+      const g = (f.orden ?? 0) % 100;
+      return { texto: `${g ? `Gancho ${g}` : 'Sin gancho'} · título ${Math.floor((f.orden ?? 0) / 100) + 1}`, puesto: l.indexOf(f) + 1, de: l.length };
+    };
     const item = (r) => {
       const f = porId.get(r.fondo_id);
       if (!f) return null;
       const m = paraMezcla(f);
-      return { id: f.id, titulo: nombreReel(f), archivo: f.archivo, clase: esFoto(f) ? 'foto' : 'video', contenido: tipoDe(m), cliente: esCliente(m), persona: esCliente(f) ? f.persona || null : null, veces: f.veces, ultima: f.ultima, fecha: r.fecha || null, hora: r.hora || null, fijo: Boolean(r.fijo) };
+      return { id: f.id, version: version(f), titulo: nombreReel(f), archivo: f.archivo, clase: esFoto(f) ? 'foto' : 'video', contenido: tipoDe(m), cliente: esCliente(m), persona: esCliente(f) ? f.persona || null : null, veces: f.veces, ultima: f.ultima, fecha: r.fecha || null, hora: r.hora || null, fijo: Boolean(r.fijo) };
     };
     const filas = rows(db.prepare('SELECT * FROM rotacion_caja ORDER BY orden, fondo_id'));
     const out = Object.fromEntries(CAJAS.map((k) => [k, filas.filter((r) => r.caja === k).map(item).filter(Boolean)]));
