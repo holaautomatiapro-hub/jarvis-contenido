@@ -15,7 +15,8 @@ function Mini({ a }) {
   const src = urlMiniatura(a);
   return <span className="rot-mini">{src ? <img src={src} alt="" loading="lazy" /> : <Icon name={/^video/.test(a?.mime || '') ? 'play' : 'eye'} size={14} />}</span>;
 }
-function Chip({ clase }) {
+function Chip({ clase, cliente }) {
+  if (cliente) return <span className="rot-chip" style={{ '--c': '#10b981' }} title="Cliente hablando: nunca salen dos seguidos">Cliente</span>;
   return <span className="rot-chip" style={{ '--c': clase === 'foto' ? '#f59e0b' : '#3d8bff' }}>{clase === 'foto' ? 'Foto' : 'Vídeo'}</span>;
 }
 
@@ -55,6 +56,7 @@ export default function Rotacion() {
         </div>
         {!a.activa && <small className="t-dim">Antes de ponerlo en marcha, quita la programación que hace Grok para no publicar dos veces.</small>}
         {(!d.instagram?.disponible || d.instagram?.motivo) && <small className="motor-err">{d.instagram?.motivo || 'Conecta Instagram para que se publiquen solas.'}{d.sinMarcar ? ` · ${d.sinMarcar} programadas esperan para salir solas: se marcan en cuanto lo arregles (o pulsa «Programar ya»).` : ''}</small>}
+        {d.fondo.clientes > 0 && d.fondo.otros < Math.ceil(a.porDia / 2) && <small className="motor-err">Para alternar tus {a.porDia} al día con los clientes hacen falta al menos {Math.ceil(a.porDia / 2)} piezas que no sean de clientes y tienes {d.fondo.otros}: se reutilizan las publicadas hace más tiempo, pero ninguna sale dos veces el mismo día, así que algunos días saldrán menos. Añade más fotos, stories o vídeos tuyos.</small>}
         {!a.cierre && <small className="motor-err">Falta tu cierre del caption (en Ajustes): sin él, los captions salen sin tu llamada a la acción.</small>}
       </div>
       {aviso && <div className={`aviso ${aviso.tipo}`}>{aviso.texto}</div>}
@@ -75,7 +77,7 @@ export default function Rotacion() {
                   <b className="rot-hora">{x.hora}</b>
                   <Mini a={x.pieza?.archivo || x.fondo?.archivo} />
                   <div className="rot-txt">
-                    <span className="rot-chips"><Chip clase={x.clase} />{x.fondo?.nivel === 'top' && <span className="rot-nivel top" title={`Va ×${String(x.fondo.ratio).replace('.', ',')} frente a la media`}>★ de las que mejor van</span>}</span>
+                    <span className="rot-chips"><Chip clase={x.clase} cliente={x.cliente} />{x.fondo?.nivel === 'top' && <span className="rot-nivel top" title={`Va ×${String(x.fondo.ratio).replace('.', ',')} frente a la media`}>★ de las que mejor van</span>}</span>
                     <small>{x.error || x.pieza?.ig_error || (x.pieza?.caption || '').split('\n')[0] || x.fondo?.descripcion || ''}</small>
                   </div>
                   <span className="rot-est">
@@ -95,6 +97,7 @@ export default function Rotacion() {
               <button className="rot-tipo" style={{ '--c': 'var(--marca-violeta, #8b5cf6)' }} onClick={() => setVerFondo('todo')}><b>{d.fondo.activos}</b><span>Todo</span><small>en la rotación</small></button>
               <button className="rot-tipo" style={{ '--c': '#f59e0b' }} onClick={() => setVerFondo('foto')}><b>{d.fondo.fotos}</b><span>Fotos</span><small>con audio del banco</small></button>
               <button className="rot-tipo" style={{ '--c': '#3d8bff' }} onClick={() => setVerFondo('video')}><b>{d.fondo.videos}</b><span>Vídeos</span><small>con su sonido</small></button>
+              <button className="rot-tipo" style={{ '--c': '#10b981' }} onClick={() => setVerFondo('cliente')} title="JARVIS los detecta solo; si se equivoca, cámbialo en la pieza"><b>{d.fondo.clientes ?? 0}</b><span>Clientes</span><small>{d.fondo.sinMirar ? `${d.fondo.sinMirar} por mirar` : 'nunca dos seguidos'}</small></button>
               {d.fondo.pausadas > 0 && <button className="rot-tipo" style={{ '--c': 'var(--muted)' }} onClick={() => setVerFondo('todo')}><b>{d.fondo.pausadas}</b><span>Pausadas</span><small>no salen</small></button>}
               {d.fondo.revisar > 0 && <button className="rot-tipo rot-revisar" style={{ '--c': 'var(--marca-naranja)' }} onClick={() => setVerFondo('revisar')}><b>{d.fondo.revisar}</b><span>Por decidir</span><small>stories apartadas</small></button>}
             </div>
@@ -143,7 +146,7 @@ function Fondo({ tipo: cual, onClose }) {
   const [lista, recargar] = useRecurso(nivel ? `/api/rotacion/fondo?nivel=${nivel}` : `/api/rotacion/fondo?tipo=${tipo}`, null);
   const [error, setError] = useState(null);
   const hacer = async (fn) => { setError(null); try { await fn(); recargar(); } catch (e) { setError(e.message); } };
-  const nombre = nivel ? NIVELES[nivel] : { revisar: 'Por decidir', foto: 'Fotos', video: 'Vídeos' }[tipo] || 'Todo';
+  const nombre = nivel ? NIVELES[nivel] : { revisar: 'Por decidir', foto: 'Fotos', video: 'Vídeos', cliente: 'Clientes hablando', otros: 'Lo demás' }[tipo] || 'Todo';
   const items = lista?.fondo || [];
   const revisar = tipo === 'revisar';
   const eliminar = (ids) => window.confirm(ids.length === 1 ? '¿Eliminarla? Se borra de la biblioteca y no se vuelve a traer.' : `¿Eliminar las ${ids.length}? Se borran de la biblioteca y no se vuelven a traer.`) && hacer(() => api('/api/rotacion/fondo/eliminar', { method: 'POST', body: { ids } }));
@@ -176,6 +179,7 @@ function Fondo({ tipo: cual, onClose }) {
               ) : (
               <div className="motor-fila">
                 <button className="chip" onClick={() => hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'PATCH', body: { activa: !x.activa } }))}>{x.activa ? 'Pausar' : 'Reactivar'}</button>
+                <button className={`chip${x.cliente ? ' on' : ''}`} title={x.cliente_fijo ? 'Lo has dicho tú' : x.cliente == null ? 'JARVIS aún no lo ha mirado' : 'Lo ha detectado JARVIS: pulsa para cambiarlo'} onClick={() => hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'PATCH', body: { cliente: !x.cliente } }))}>{x.cliente ? 'Cliente hablando ✓' : x.cliente == null ? '¿Cliente? (sin mirar)' : 'No es cliente'}</button>
                 <button className="chip" onClick={() => window.confirm('¿Sacarla del Engine? (Sigue en la biblioteca.)') && hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'DELETE' }))}><Icon name="x" />Sacar</button>
               </div>
               )}

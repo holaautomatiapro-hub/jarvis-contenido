@@ -9,7 +9,7 @@ import { createVault } from '../server/vault.js';
 import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
-import { huecos, alternar, elegir, agrupar, leerCaptions, promptCaptions, argsFoto, argsVideoAudio, createRotacion, resumenPanel, rendimiento, valorFranjas, colocar } from '../server/rotacion.js';
+import { huecos, alternar, elegir, agrupar, mezclar, esCliente, leerClientes, promptClientes, leerCaptions, promptCaptions, argsFoto, argsVideoAudio, createRotacion, resumenPanel, rendimiento, valorFranjas, colocar } from '../server/rotacion.js';
 
 describe('Rotación', () => {
   test('30 publicaciones de 7:00 a 22:00, repartidas', () => {
@@ -111,7 +111,8 @@ describe('Rotación', () => {
       const pedidos = [];
       const redactar = async ({ prompt }) => {
         pedidos.push(prompt);
-        if (/herramienta Read/.test(prompt)) for (const f of prompt.match(/\S+\.(?:jpg|jpeg|png)/g)) assert.ok(existsSync(f), 'la imagen existe mientras JARVIS la mira');
+        if (/herramienta Read/.test(prompt)) for (const f of prompt.match(/\S+\.(?:jpg|jpeg|png)/g) || []) assert.ok(existsSync(f), 'la imagen existe mientras JARVIS la mira');
+        if (/CLIENTE hablando/.test(prompt)) return JSON.stringify({ clientes: prompt.split('\n').filter((l) => /^\d+\. /.test(l)).map((l) => /Hablando/.test(l)) });
         const n = Number(prompt.match(/para cada uno de estos (\d+) reels/)[1]);
         return JSON.stringify({ captions: [...Array(n)].map((_, i) => `Gancho ${i + 1}`) });
       };
@@ -168,6 +169,8 @@ describe('Rotación', () => {
       assert.equal(await rot.revisar(), 'noche');
       const story = rot.fondo().find((f) => f.story_id === 'S1');
       assert.equal(story.activa, true, 'la story entra directa al Engine');
+      const porPieza = (p) => rot.fondo().find((f) => f.pieza_id === p.id);
+      assert.deepEqual([porPieza(p1).cliente, porPieza(p2).cliente, porPieza(p3).cliente, story.cliente], [false, true, false, false], 'JARVIS ve que en «Hablando» sale un cliente; las fotos nunca lo son');
       assert.equal(jarvis.leerPieza(story.pieza_id).carpeta, 'Stories/2026-12-04');
       const manana = rot.verPlan('2026-12-06');
       assert.equal(manana.length, 4);
@@ -445,4 +448,110 @@ test('lo programado cuando aún no se podía publicar (p. ej. faltaba Supabase) 
     assert.ok(esperan.includes(sinCasilla.id), 'la de antes sin casilla');
     assert.ok(!marcadas.some((id) => esperan.includes(id)), 'las ya marcadas no');
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+describe('Clientes hablando: cada día con su mezcla', () => {
+  const f = (id, cliente, o = {}) => ({ id, cliente, veces: 0, activa: true, ...o });
+  test('como mucho lo demás + 1 y, si falta, se reutiliza lo publicado hace más tiempo; si tampoco hay, el día sale más corto', () => {
+    const clientes = [...Array(10)].map((_, i) => f(i + 1, true));
+    const otros = [f(20, false), f(21, false)];
+    const reserva = [f(30, false, { ultima: '2026-11-01' }), f(31, false, { ultima: '2026-11-02' }), f(32, true, { ultima: '2026-10-01' })];
+    const a = mezclar({ elegidos: [...clientes, ...otros], n: 8, reserva });
+    assert.equal(a.elegidos.length, 8);
+    assert.equal(a.elegidos.filter(esCliente).length, 4);
+    assert.deepEqual(a.elegidos.filter((x) => !esCliente(x)).map((x) => x.id).sort(), [20, 21, 30, 31], 'la reserva sin clientes');
+    assert.equal(a.reutilizadas, 2);
+    assert.equal(a.fuera.length, 6, 'los clientes que no caben esperan');
+    const b = mezclar({ elegidos: clientes, n: 30 });
+    assert.equal(b.elegidos.length, 1, 'sin nada más: un cliente, no 30 seguidos');
+    const c = mezclar({ elegidos: clientes, n: 5, yaClientes: 3, yaOtros: 1, reserva });
+    assert.deepEqual(c.elegidos.map((x) => x.id), [30, 31, 1], 'cuenta lo que el día ya tenía: primero lo que separa');
+    const d = mezclar({ elegidos: [...otros, f(40, null)], n: 3 });
+    assert.equal(d.elegidos.length, 3, 'lo que JARVIS aún no ha mirado cuenta como lo demás');
+    // Colocadas: nunca dos clientes seguidos
+    const pares = colocar({ items: a.elegidos.map((x) => ({ ...x, clase: 'video' })), horas: huecos('10:00', '20:00', 8), semilla: 's' });
+    for (let i = 1; i < pares.length; i++) assert.ok(!(esCliente(pares[i].item) && esCliente(pares[i - 1].item)), `posición ${i}`);
+  });
+
+  test('lo que se pide a JARVIS y cómo se lee', () => {
+    const pc = promptClientes([{ titulo: 'Miguel - Resultados', vista: '/x/1.jpg' }, { contexto: 'Mi rutina' }]);
+    assert.match(pc, /CLIENTE hablando/);
+    assert.match(pc, /herramienta Read/);
+    assert.match(pc, /1\. Título: «Miguel - Resultados» · Imagen: \/x\/1\.jpg/);
+    assert.deepEqual(leerClientes('ok {"clientes":[true,false,"true"]}', 3), [true, false, true]);
+    assert.equal(leerClientes('{"clientes":[true]}', 2), null);
+  });
+
+  test('JARVIS los detecta, cada día alterna clientes con lo demás (reutilizándolo) y los días de antes se rehacen', { timeout: 60_000 }, async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-clientes-'));
+    try {
+      const db = openDb(':memory:');
+      const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+      const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+      const vid = path.join(dir, 'v.mp4');
+      writeFileSync(vid, 'x');
+      const ahora = new Date('2026-12-10T08:00:00');
+      let detecciones = 0;
+      let captions = 0;
+      let conJarvis = false;
+      const redactar = async ({ prompt }) => {
+        if (/CLIENTE hablando/.test(prompt)) { detecciones++; return JSON.stringify({ clientes: prompt.split('\n').filter((l) => /^\d+\. /.test(l)).map((l) => /Cliente/.test(l)) }); }
+        captions++;
+        const n = Number(prompt.match(/para cada uno de estos (\d+) reels/)[1]);
+        return JSON.stringify({ captions: [...Array(n)].map((_, i) => `C${i}`) });
+      };
+      const rot = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), redactar: (o) => (conJarvis ? redactar(o) : Promise.reject(new Error('sin JARVIS'))), ahora: () => ahora, esperaMs: 5 });
+      rot.ponerAjustes({ porDia: 6, desde: '10:00', hasta: '20:00', porDelante: 2 });
+      const nueva = async (t) => { const p = jarvis.crearPieza({ titulo: t, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `${t}.mp4`, mime: 'video/mp4' })] }); rot.anadirDeBiblioteca({ piezas: [p.id] }); return rot.fondo().find((x) => x.pieza_id === p.id).id; };
+      const clientes = [];
+      for (let i = 0; i < 12; i++) clientes.push(await nueva(`Cliente ${i}`));
+      const mios = [await nueva('Mío A'), await nueva('Mío B'), await nueva('Mío C')];
+      // Sin JARVIS no se sabe: se programa como siempre (todo cuenta como lo demás)
+      await rot.ciclo();
+      assert.equal(rot.verPlan('2026-12-10').length, 6);
+      const deClientes = (fecha) => rot.verPlan(fecha).filter((x) => clientes.includes(x.fondo.id)).length;
+      assert.ok(deClientes('2026-12-10') > 3, 'sin saberlo, el día sale con demasiados clientes');
+      // Vuelve JARVIS (pasada la hora de espera): los mira y el día se rehace con la mezcla
+      conJarvis = true;
+      ahora.setHours(9, 30);
+      const r = await rot.ciclo();
+      assert.equal(r.clientesVistos, 15, JSON.stringify(r));
+      assert.equal(detecciones, 2, 'de 8 en 8');
+      assert.ok(r.rehechas > 0);
+      assert.deepEqual(rot.fondo({ tipo: 'cliente' }).map((x) => x.id).sort((a, b) => a - b), clientes);
+      for (const fecha of ['2026-12-10', '2026-12-11', '2026-12-12']) {
+        const plan = rot.verPlan(fecha);
+        const c = plan.filter((x) => x.cliente).length;
+        assert.ok(c <= plan.length - c + 1, `${fecha}: ${c} de ${plan.length}`);
+        for (let i = 1; i < plan.length; i++) assert.ok(!(plan[i].cliente && plan[i - 1].cliente), `${fecha}: dos clientes seguidos a las ${plan[i].hora}`);
+        assert.equal(new Set(plan.map((x) => x.fondo.id)).size, plan.length, `${fecha}: nada sale dos veces el mismo día`);
+      }
+      assert.equal(rot.verPlan('2026-12-10').length, 6, 'los míos se reutilizan para llenar el día');
+      assert.equal(rot.verPlan('2026-12-11').length, 6);
+      assert.ok(mios.every((m) => rot.verPlan('2026-12-11').some((x) => x.fondo.id === m)), 'lo mismo de ayer vuelve a salir para separar a los clientes');
+      assert.equal(rot.verPlan('2026-12-12').length, 5, 'el 12 ya tenía los 3 míos: un hueco se queda libre antes que juntar dos clientes');
+      const pedidosAntes = detecciones + captions * 1000;
+      const ids = (fecha) => rot.verPlan(fecha).map((x) => x.pieza.id).join();
+      const antes = ['2026-12-10', '2026-12-11', '2026-12-12'].map(ids).join('|');
+      for (let i = 0; i < 2; i++) {
+        const otra = await rot.ciclo();
+        assert.deepEqual([otra.rehechas, otra.programadas, otra.adelantadas], [0, 0, 0], 'ya está bien: los 3 clientes que no caben esperan sin mover nada');
+      }
+      assert.equal(['2026-12-10', '2026-12-11', '2026-12-12'].map(ids).join('|'), antes);
+      assert.equal(detecciones + captions * 1000, pedidosAntes, 'sin nada que hacer no se le pide nada a JARVIS');
+      assert.equal(detecciones, 2, 'no se vuelven a mirar');
+      // Si JARVIS se equivoca, lo cambias tú y no lo vuelve a tocar
+      rot.cambiarFondo(mios[0], { cliente: true });
+      const m = rot.fondo().find((x) => x.id === mios[0]);
+      assert.deepEqual([m.cliente, m.cliente_fijo], [true, true]);
+      const e = await rot.estado();
+      assert.deepEqual([e.fondo.clientes, e.fondo.otros, e.fondo.sinMirar], [13, 2, 0]);
+      // Al actualizar: lo que ya tenía tipo de antes (testimonio = cliente)
+      db.exec('ALTER TABLE rotacion_fondo DROP COLUMN cliente');
+      db.exec('ALTER TABLE rotacion_fondo DROP COLUMN cliente_fijo');
+      db.prepare("UPDATE rotacion_fondo SET tipo = CASE WHEN id = ? THEN 'testimonio' ELSE 'exito' END").run(mios[1]);
+      const rot2 = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), ahora: () => ahora });
+      assert.deepEqual(rot2.fondo({ tipo: 'cliente' }).map((x) => x.id), [mios[1]]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
 });

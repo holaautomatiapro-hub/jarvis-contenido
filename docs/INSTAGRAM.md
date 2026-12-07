@@ -411,7 +411,15 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
   - Lo nuevo (lo que añades, lo validado en el Laboratorio, las stories) se pone delante: ocupa el hueco de las
     republicaciones más cercanas (al menos 30 min por delante), que se retrasan al final de la cola. Lo nuevo ya
     programado no se mueve.
-  - Fotos y vídeos se alternan (nunca dos fotos o dos vídeos seguidos si se puede).
+  - **Cada día lleva su mezcla:** JARVIS detecta solo qué vídeos son de **clientes hablando** (mira un fotograma, el
+    título y su texto; las fotos nunca lo son, y lo que sabe de una versión del Laboratorio vale para todas). En un día
+    nunca salen dos clientes seguidos ni más clientes que lo demás + 1. Si no hay bastante de lo demás, se reutiliza
+    lo que no es de clientes (primero lo que no está en la cola y luego lo publicado hace más tiempo), pero nada sale
+    dos veces el mismo día: si aun así falta, el día sale más corto antes que con clientes seguidos (el Engine avisa).
+    Los clientes que no caben esperan, delante, al siguiente día con hueco. Si JARVIS se equivoca, en el fondo pulsas
+    «Cliente hablando» / «No es cliente» en la pieza y ya no lo cambia. Los días ya programados que tenían clientes
+    juntos se rehacen solos (lo que aún no ha salido y está al menos a 30 min).
+  - Fotos y vídeos también se alternan.
 - **Cada noche** (a las 23:00, se puede cambiar) trae las stories y las pone delante en la cola.
 - **Las versiones del Laboratorio** (el mismo vídeo con otros ganchos y títulos) no salen todas de golpe: cuentan como
   una sola pieza y en cada vuelta al fondo sale la siguiente, en este orden: sin gancho · título 1, gancho 1 · título 1,
@@ -437,7 +445,7 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
   - las que van ×0,6 o menos, medidas al menos 2 veces («flojas»), descansan 3 días entre salida y salida (si no hay
     con qué llenar el día, salen igual);
   - las mejores piezas van a las franjas horarias que mejor funcionan en tu cuenta (últimos 30 días), sin dejar de
-    alternar fotos y vídeos.
+    alternar clientes, fotos y vídeos.
   Hasta que no hay 10 publicaciones medidas no cambia nada. El cuadro «Lo que va aprendiendo» enseña cuántas van muy
   bien, cuántas son flojas (y cuántas descansan), las que aún no se han medido y la mejor hora; al pulsar se ven cuáles
   son. Apagado, se republica todo cada día como antes.
