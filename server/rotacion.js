@@ -63,9 +63,35 @@ export function barajar(lista, semilla) {
 }
 
 // Alterna los grupos: va cogiendo del grupo que más le queda y nunca repite el de justo antes si puede evitarlo
-// Grupos: los clientes hablando por un lado y, lo demás, fotos y vídeos (clase) o, si se pasa, el tipo
+// Grupos: los tipos de contenido (testimonio de cliente, reflexión, pantallazo de éxito, tú hablando, otro); lo que aún no
+// tiene tipo, por fotos y vídeos (clase) o, si se pasa, el tipo de antes
 export const esCliente = (it) => it?.cliente === true || it?.cliente === 1;
-const grupo = (it) => (esCliente(it) ? 'cliente' : it.clase ?? it.tipo);
+export const TIPOS = { testimonio: 'Testimonio de cliente', reflexion: 'Reflexión', exito: 'Pantallazo de éxito', yo: 'Tú hablando', otro: 'Otro' };
+export const leerTipo = (x) => { const t = String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); return t in TIPOS ? t : null; };
+// El tipo de una pieza: un cliente hablando es siempre un testimonio; lo demás, el que le puso JARVIS o tú
+export const tipoDe = (it) => (esCliente(it) ? 'testimonio' : it?.categoria && it.categoria !== 'testimonio' ? it.categoria : null);
+const grupo = (it) => tipoDe(it) ?? it.clase ?? it.tipo;
+
+// De una lista ya ordenada, n repartidos por tipos: cada vez, del tipo que menos lleva (a igualdad, el que va antes en la
+// lista). ya: lo que ya se ha elegido (cuenta para el reparto).
+export function porTipos(lista, n, ya = []) {
+  const cuenta = new Map();
+  for (const f of ya) cuenta.set(grupo(f), (cuenta.get(grupo(f)) || 0) + 1);
+  const colas = new Map();
+  lista.forEach((f, i) => { const g = grupo(f); if (!colas.has(g)) colas.set(g, { l: [], i }); colas.get(g).l.push(f); });
+  const out = [];
+  while (out.length < n) {
+    const vivos = [...colas.entries()].filter(([, c]) => c.l.length);
+    if (!vivos.length) break;
+    vivos.sort((a, b) => (cuenta.get(a[0]) || 0) - (cuenta.get(b[0]) || 0) || lista.indexOf(a[1].l[0]) - lista.indexOf(b[1].l[0]));
+    const [g, c] = vivos[0];
+    out.push(c.l.shift());
+    cuenta.set(g, (cuenta.get(g) || 0) + 1);
+  }
+  return out;
+}
+// Cuántos tipos distintos hay para repartir
+export const cuantosTipos = (lista) => new Set(lista.map(grupo)).size;
 export function alternar(items, semilla) {
   const grupos = new Map();
   for (const it of barajar(items, semilla)) grupos.set(grupo(it), [...(grupos.get(grupo(it)) || []), it]);
@@ -138,12 +164,14 @@ export function elegir({ fondo, n, aprender = false, fecha = null }) {
   const mejorPrimero = (a, b) => (b.ratio ?? 1) - (a.ratio ?? 1);
   const nuevos = enMarcha.filter((f) => !f.veces).sort((a, b) => Number(Boolean(b.pendiente)) - Number(Boolean(a.pendiente)) || (a.prioridad ?? 1e9) - (b.prioridad ?? 1e9));
   const top = aprender ? enMarcha.filter((f) => f.nivel === 'top' && f.veces).sort(mejorPrimero) : [];
-  const orden = [...nuevos.filter((f) => !f.story_id), ...nuevos.filter((f) => f.story_id), ...top];
-  const elegidos = orden.slice(0, n);
-  const sobran = orden.slice(n).filter((f) => !f.veces);
+  // Lo nuevo primero y lo que mejor va después, cada uno repartido por tipos
+  const nuevosEnOrden = [...nuevos.filter((f) => !f.story_id), ...nuevos.filter((f) => f.story_id)];
+  const elegidos = porTipos(nuevosEnOrden, n);
+  elegidos.push(...porTipos(top, n - elegidos.length, elegidos));
+  const sobran = nuevosEnOrden.filter((f) => !elegidos.includes(f));
   if (elegidos.length < n) {
     const ya = new Set(elegidos.map((f) => f.id));
-    elegidos.push(...enMarcha.filter((f) => !ya.has(f.id)).sort(porPrioridad).slice(0, n - elegidos.length));
+    elegidos.push(...porTipos(enMarcha.filter((f) => !ya.has(f.id)).sort(porPrioridad), n - elegidos.length, elegidos));
     // Si aun así falta, salen también las que descansaban (el día se llena igual)
     if (elegidos.length < n) elegidos.push(...usable.filter(descansa).sort(antiguo).slice(0, n - elegidos.length));
   }
@@ -159,7 +187,8 @@ const porPrioridad = (a, b) => (a.prioridad ?? 1e9) - (b.prioridad ?? 1e9) || an
 // alternar). Si de lo elegido no hay bastante de lo otro, se reutiliza de la reserva (lo que no es de clientes, lo
 // publicado hace más tiempo primero) y, si tampoco queda, el día sale más corto antes que con clientes seguidos.
 // yaClientes / yaOtros: lo que ese día ya tenía programado. fuera: los clientes que no caben (esperan a otro día).
-export function mezclar({ elegidos, n, reserva = [], yaClientes = 0, yaOtros = 0 }) {
+// tope: cuántos testimonios como mucho ese día (lo que toca al repartir el día entre los tipos que hay)
+export function mezclar({ elegidos, n, reserva = [], yaClientes = 0, yaOtros = 0, tope = Infinity }) {
   const C = elegidos.filter(esCliente);
   const O = elegidos.filter((f) => !esCliente(f));
   const usados = new Set(elegidos.map((f) => f.id));
@@ -169,7 +198,7 @@ export function mezclar({ elegidos, n, reserva = [], yaClientes = 0, yaOtros = 0
   let o = yaOtros;
   let reutilizadas = 0;
   while (out.length < n) {
-    if (C.length && c <= o) { out.push(C.shift()); c++; } else if (O.length) { out.push(O.shift()); o++; } else if (C.length && R.length) { out.push(R.shift()); o++; reutilizadas++; } else break;
+    if (C.length && c <= o && c < tope) { out.push(C.shift()); c++; } else if (O.length) { out.push(O.shift()); o++; } else if (C.length && R.length) { out.push(R.shift()); o++; reutilizadas++; } else break;
   }
   return { elegidos: out, fuera: C.map((f) => f.id), reutilizadas };
 }
@@ -200,6 +229,7 @@ export function encajar({ items, horas, existentes = [] }) {
 
 // La entrada: JARVIS mira cada story nueva y dice si sirve para republicarla como reel otro día, si no sirve (va a
 // residuos) o si no lo sabe (queda pendiente para que decidas tú), con un nombre corto para el calendario
+const LISTA_TIPOS = `"testimonio" (un cliente o alumno, no el dueño de la cuenta, cuenta su experiencia o sus resultados), "reflexion" (una idea, opinión o reflexión, en texto o hablada), "exito" (pantallazo o captura de un resultado: ventas, mensajes, métricas, pagos…), "yo" (el dueño de la cuenta hablando a cámara: consejos, explicaciones, su día a día) u "otro"`;
 export function promptEntrada(items) {
   return `Estas son ${items.length} stories de Instagram del dueño de la cuenta (su negocio está en CLAUDE.md). Se quieren republicar como reels otro día. Antes, abre con la herramienta Read la imagen de cada una (la story o un fotograma).
 
@@ -210,7 +240,9 @@ Para cada una decide:
 
 ${items.map((it, i) => `${i + 1}. ${[it.contexto && `Texto: «${String(it.contexto).slice(0, 300)}»`, it.vista && `Imagen: ${it.vista}`].filter(Boolean).join(' · ') || 'sin datos'}`).join('\n')}
 
-Responde SOLO con un JSON: {"stories":[{"decision":"sirve","nombre":"De qué va, en pocas palabras","motivo":"por qué, en una frase"}, …]} con ${items.length} elementos en el mismo orden. El nombre, de 3 a 8 palabras, sin comillas ni emojis.`;
+Di también de qué tipo es: ${LISTA_TIPOS}.
+
+Responde SOLO con un JSON: {"stories":[{"decision":"sirve","tipo":"reflexion","nombre":"De qué va, en pocas palabras","motivo":"por qué, en una frase"}, …]} con ${items.length} elementos en el mismo orden. El nombre, de 3 a 8 palabras, sin comillas ni emojis.`;
 }
 export function leerEntrada(respuesta, n) {
   const t = String(respuesta || '');
@@ -220,6 +252,7 @@ export function leerEntrada(respuesta, n) {
     return d.stories.slice(0, n).map((x) => ({
       decision: ['sirve', 'no', 'duda'].includes(String(x?.decision || '').toLowerCase()) ? String(x.decision).toLowerCase() : 'duda',
       nombre: String(x?.nombre || '').replace(/["«»]/g, '').trim().slice(0, 80) || null,
+      tipo: leerTipo(x?.tipo),
       motivo: String(x?.motivo || '').trim().slice(0, 200) || null,
     }));
   } catch { return null; }
@@ -227,11 +260,13 @@ export function leerEntrada(respuesta, n) {
 
 // Lo que se le pide a JARVIS para saber qué vídeos son de clientes hablando (mira un fotograma de cada uno)
 export function promptClientes(items, conocidos = []) {
-  return `Para cada uno de estos ${items.length} vídeos de Instagram, di si es un CLIENTE hablando y, si lo es, QUIÉN es (nombre y apellido si aparecen en el título, el texto o la imagen): un testimonio en el que un cliente o alumno (no el dueño de la cuenta) cuenta su experiencia o sus resultados, a cámara, en una videollamada o en una entrevista. NO cuentan: el dueño de la cuenta hablando (su negocio está en CLAUDE.md), capturas de pantalla, textos, b-roll o vídeos en los que no habla nadie. Antes, abre con la herramienta Read las imágenes de cada uno (fotogramas del vídeo). Fíjate en quién habla: si el título lleva el nombre de otra persona o habla alguien que no es el dueño de la cuenta contando su experiencia, es un cliente. El título lo pone el dueño de la cuenta: si dice quién es el cliente, usa ese nombre (manda sobre lo que creas ver).
+  return `Para cada una de estas ${items.length} publicaciones de Instagram (vídeos o fotos), di de qué tipo es: ${LISTA_TIPOS}.
+
+Y di si es un CLIENTE hablando y, si lo es, QUIÉN es (nombre y apellido si aparecen en el título, el texto o la imagen): un testimonio en el que un cliente o alumno (no el dueño de la cuenta) cuenta su experiencia o sus resultados, a cámara, en una videollamada o en una entrevista. NO cuentan: el dueño de la cuenta hablando (su negocio está en CLAUDE.md), capturas de pantalla, textos, b-roll o vídeos en los que no habla nadie. Antes, abre con la herramienta Read las imágenes de cada uno (fotogramas del vídeo). Fíjate en quién habla: si el título lleva el nombre de otra persona o habla alguien que no es el dueño de la cuenta contando su experiencia, es un cliente. El título lo pone el dueño de la cuenta: si dice quién es el cliente, usa ese nombre (manda sobre lo que creas ver).
 
 ${conocidos.length ? `Clientes que ya conoces (si es uno de ellos, escribe su nombre EXACTAMENTE igual): ${conocidos.slice(0, 200).join(', ')}.\n\n` : ''}${items.map((it, i) => `${i + 1}. ${[it.titulo && `Título: «${String(it.titulo).slice(0, 120)}»`, it.contexto && `Texto: «${String(it.contexto).slice(0, 300)}»`, it.vistas?.length && `Imágenes: ${it.vistas.join(' ')}`, it.vista && `Imagen: ${it.vista}`].filter(Boolean).join(' · ') || 'sin datos'}`).join('\n')}
 
-Responde SOLO con un JSON: {"clientes":[{"cliente": true, "nombre": "Nombre Apellido"}, {"cliente": false, "nombre": null}, …]} con ${items.length} elementos en el mismo orden (nombre null si es cliente pero no sabes quién es).`;
+Responde SOLO con un JSON: {"clientes":[{"tipo": "testimonio", "cliente": true, "nombre": "Nombre Apellido"}, {"tipo": "reflexion", "cliente": false, "nombre": null}, …]} con ${items.length} elementos en el mismo orden (nombre null si es cliente pero no sabes quién es; un testimonio es siempre un cliente).`;
 }
 export function leerClientes(respuesta, n) {
   const t = String(respuesta || '');
@@ -239,9 +274,25 @@ export function leerClientes(respuesta, n) {
     const d = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
     const si = (v) => v === true || v === 1 || v === 'true';
     return Array.isArray(d.clientes) && d.clientes.length >= n
-      ? d.clientes.slice(0, n).map((v) => (v && typeof v === 'object' ? { cliente: si(v.cliente), nombre: si(v.cliente) && v.nombre ? String(v.nombre).trim().slice(0, 80) || null : null } : { cliente: si(v), nombre: null }))
+      ? d.clientes.slice(0, n).map((v) => {
+        if (!v || typeof v !== 'object') return { cliente: si(v), nombre: null, tipo: si(v) ? 'testimonio' : null };
+        const tipo = leerTipo(v.tipo);
+        const cliente = si(v.cliente) || (v.cliente == null && tipo === 'testimonio');
+        return { cliente, nombre: cliente && v.nombre ? String(v.nombre).trim().slice(0, 80) || null : null, tipo: cliente ? 'testimonio' : tipo === 'testimonio' ? 'otro' : tipo };
+      })
       : null;
   } catch { return null; }
+}
+
+// «Rober - Beneficio personal» → «Rober»: el nombre delante de un guion en el título (si parece un nombre)
+// Palabras que van delante de un guion y no son el nombre de nadie («Reflexión - …», «Tips - …»)
+const NO_SON_NOMBRES = new Set('reflexion reflexiones exito exitos resultado resultados testimonio testimonios tip tips consejo consejos story stories reel reels video videos semana dia hoy clase clases live directo directos mentoria podcast yo mio parte capitulo episodio tema idea ideas pregunta preguntas faq caso casos frase frases motivacion historia historias sorteo oferta lanzamiento'.split(' '));
+export function personaDelTitulo(titulo) {
+  const m = String(titulo || '').match(/^\s*([^\-–—·|:]{2,30}?)\s+[-–—]\s+\S/);
+  if (!m) return null;
+  const n = m[1].trim();
+  const llano = n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return /\d/.test(n) || n.split(/\s+/).length > 3 || !/^\p{Lu}/u.test(n) || llano.split(/\s+/).some((w) => NO_SON_NOMBRES.has(w)) ? null : n;
 }
 
 // Quién es: el mismo cliente con distinta forma de escribirlo (mayúsculas, tildes) es la misma persona; sin nombre,
@@ -548,6 +599,9 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   if (!columnas.has('titulo_visto')) db.exec('ALTER TABLE rotacion_fondo ADD COLUMN titulo_visto TEXT');
   // Si una story sirve para republicarla (null = en la entrada, JARVIS aún no la ha mirado). Lo de antes, sirve.
   if (!columnas.has('nota')) db.exec('ALTER TABLE rotacion_fondo ADD COLUMN nota TEXT');
+  // El tipo de contenido (testimonio, reflexión, éxito, tú hablando, otro): null = JARVIS aún no lo ha mirado;
+  // categoria_fija = lo has dicho tú
+  if (!columnas.has('categoria')) { db.exec('ALTER TABLE rotacion_fondo ADD COLUMN categoria TEXT'); db.exec('ALTER TABLE rotacion_fondo ADD COLUMN categoria_fija INTEGER NOT NULL DEFAULT 0'); }
   if (!columnas.has('util')) { db.exec('ALTER TABLE rotacion_fondo ADD COLUMN util INTEGER'); db.exec('UPDATE rotacion_fondo SET util = 1'); }
   // Una vez: lo que ya estaba mirado y cuyo título se cambió en la biblioteca después de entrar en el Engine se vuelve a
   // mirar (no se sabe qué título vio JARVIS); a lo demás se le apunta el título de ahora
@@ -738,21 +792,33 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const f = anadir({ pieza_id: p.id, archivo: a });
       if (f) nuevas.push(f);
     }
+    cajasAlDia(true);
     alCambiar();
     return { anadidas: nuevas.length };
   }
   // Para el calendario: de cada pieza del fondo, si es un cliente hablando y quién
   function marcas() {
     const porFondo = {};
-    for (const f of conTipo()) porFondo[f.id] = { cliente: f.cliente, persona: f.persona || null, fijo: f.cliente_fijo, personaFija: f.persona_fija };
+    for (const f of conTipo()) porFondo[f.id] = { cliente: f.cliente, persona: f.persona || null, fijo: f.cliente_fijo, personaFija: f.persona_fija, contenido: tipoDe(f), contenidoFijo: f.categoria_fija };
     return { porFondo };
   }
   function cambiarFondo(id, c = {}) {
     const f = leerFondo(id);
     if (!f) throw new RotacionError('Esa pieza ya no está en la rotación');
     if ('activa' in c) db.prepare('UPDATE rotacion_fondo SET activa = ?, revisar = 0 WHERE id = ?').run(c.activa ? 1 : 0, f.id);
-    if ('cliente' in c) marcarCliente(f, Boolean(c.cliente), true);
+    if ('cliente' in c) {
+      marcarCliente(f, Boolean(c.cliente), true);
+      // Si deja de ser un testimonio, JARVIS vuelve a mirar de qué tipo es
+      if (!c.cliente) db.prepare(`UPDATE rotacion_fondo SET categoria = NULL, categoria_fija = 0 WHERE ${f.familia ? 'familia = ?' : 'id = ?'} AND categoria = 'testimonio'`).run(f.familia || f.id);
+    }
     if ('persona' in c) ponerPersona(f, String(c.persona || '').trim().slice(0, 80), true);
+    if ('tipo' in c) {
+      const t = leerTipo(c.tipo);
+      if (!t) throw new RotacionError(`Tipo no válido (${Object.keys(TIPOS).join(', ')})`);
+      // Un testimonio es un cliente hablando; cualquier otro tipo, no
+      if ((t === 'testimonio') !== esCliente(f)) marcarCliente(f, t === 'testimonio', true);
+      ponerCategoria(f, t, true);
+    }
     alCambiar();
     return leerFondo(f.id);
   }
@@ -787,10 +853,10 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const ultimoPlan = new Map(rows(db.prepare('SELECT fondo_id, MAX(fecha) AS f FROM rotacion_plan GROUP BY fondo_id')).map((r) => [r.fondo_id, r.f]));
     const ap = aprendizaje();
     const hoy = dia();
-    const vale = { foto: esFoto, video: (f) => !esFoto(f), cliente: esCliente, otros: (f) => !esCliente(f) }[tipo] || (() => true);
+    const vale = { foto: esFoto, video: (f) => !esFoto(f), cliente: esCliente, otros: (f) => !esCliente(f), sintipo: (f) => !tipoDe(f), ...Object.fromEntries(Object.keys(TIPOS).map((t) => [t, (f) => tipoDe(f) === t])) }[tipo] || (() => true);
     return conTipo().filter((f) => (tipo === 'revisar' ? f.revisar : f.revisar ? false : vale(f))).map((f) => {
       const hasta = descansaHasta(f, ap);
-      return { ...conRendimiento(f, ap), titulo: tituloDe(f), transcripcion: undefined, proxima: ultimoPlan.get(f.id) || null, descansaHasta: hasta && hasta > hoy ? hasta : null };
+      return { ...conRendimiento(f, ap), contenido: tipoDe(f), titulo: tituloDe(f), transcripcion: undefined, proxima: ultimoPlan.get(f.id) || null, descansaHasta: hasta && hasta > hoy ? hasta : null };
     }).filter((f) => (nivel === 'descansando' ? f.descansaHasta : nivel === 'sin-datos' ? !f.medida : nivel ? f.nivel === nivel : true))
       .sort((a, b) => (nivel ? (b.ratio ?? 0) - (a.ratio ?? 0) : 0) || b.id - a.id);
   }
@@ -925,7 +991,9 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       // Lo que no es de clientes, como siempre; los clientes, por turnos (ordenClientes)
       const eleccion = elegir({ fondo: pool.filter((f) => !esCliente(f)), n: horas.length, aprender: aprende, fecha });
       const { pendientes, descansan } = eleccion;
-      const turnos = ordenClientes(pool.filter((f) => f.activa && esCliente(f)), ultimaPorPersona());
+      // Un solo testimonio de cada persona al día (si no hay bastantes clientes distintos, sale lo demás)
+      const yaPersonas = new Set(quedan.filter((q) => q.pieza_id).map((q) => fondoMezcla().find((x) => x.id === q.fondo_id)).filter((f) => f && esCliente(f)).map(clavePersona));
+      const turnos = ordenClientes(pool.filter((f) => f.activa && esCliente(f)), ultimaPorPersona()).filter((f) => { const k = clavePersona(f); if (yaPersonas.has(k)) return false; yaPersonas.add(k); return true; });
       if (!eleccion.elegidos.length && !turnos.length) {
         if (quedan.length || soloIds) return { fecha, programadas: 0, nadaNuevo: true };
         throw new RotacionError('No hay nada en la rotación: añade contenido de la biblioteca');
@@ -941,7 +1009,9 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
         ...pool.filter((f) => f.activa && !esCliente(f)).sort(antiguo),
         ...agrupar(fondoMezcla(), new Set([...quedan.map((q) => q.fondo_id), ...fueraHoy()])).filter((f) => f.activa && !esCliente(f) && !enPool.has(f.id)).map(preparar).sort(antiguo),
       ];
-      const mz = mezclar({ elegidos: [...turnos, ...eleccion.elegidos], n: horas.length, reserva, yaClientes, yaOtros: delDia.length - yaClientes });
+      // Los testimonios, como mucho lo que les toca al repartir el día entre los tipos que hay
+      const tope = Math.max(1, Math.ceil((delDia.length + horas.length) / Math.max(1, cuantosTipos([...turnos, ...pool.filter((f) => f.activa)]))));
+      const mz = mezclar({ elegidos: [...turnos, ...eleccion.elegidos], n: horas.length, reserva, yaClientes, yaOtros: delDia.length - yaClientes, tope });
       const elegidos = mz.elegidos;
       if (!elegidos.length) return { fecha, programadas: 0, lleno: true, mezcla: true };
       if (!soloIds) {
@@ -1089,6 +1159,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   // mezcla) se rehacen: lo que aún se puede mover (al menos 30 min por delante) vuelve a la cola y ese día se vuelve a
   // llenar con la mezcla. Un mismo día se rehace como mucho una vez cada 6 horas.
   const rehechos = new Map();
+  // Días rehechos por los tipos que salieron igual (no hay variedad para más): no se vuelven a rehacer por eso
+  const tiposSinArreglo = new Map();
   function equilibrar({ hasta = null } = {}) {
     const limite = new Date(ahora().getTime() + 30 * 60_000);
     const porId = new Map(fondoMezcla().map((f) => [f.id, f]));
@@ -1096,10 +1168,11 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     for (const pl of rows(db.prepare('SELECT * FROM rotacion_plan WHERE fecha >= ? AND pieza_id IS NOT NULL ORDER BY fecha, hora'), dia())) {
       const p = piezaDe(pl.pieza_id);
       if (!p || p.ig_estado === 'error') continue;
-      dias.set(pl.fecha, [...(dias.get(pl.fecha) || []), { pl, p, cliente: esCliente(porId.get(pl.fondo_id)) }]);
+      dias.set(pl.fecha, [...(dias.get(pl.fecha) || []), { pl, p, cliente: esCliente(porId.get(pl.fondo_id)), tipo: tipoDe(porId.get(pl.fondo_id)) }]);
     }
+    // Cuántos tipos hay en el Engine (para saber si un día con dos del mismo tipo seguidos o con demasiados de uno tiene arreglo)
+    const nTipos = new Set([...porId.values()].filter((f) => f.activa).map(tipoDe).filter(Boolean)).size;
     // Clientes que podrían salir y no están en la cola (para saber si un día con un cliente repetido tiene arreglo)
-    const libres = new Set(agrupar(fondoMezcla(), enCola()).filter((f) => f.activa && esCliente(f)).map(clavePersona));
     let quitadas = 0;
     let nDias = 0;
     for (const [fecha, l] of dias) {
@@ -1111,15 +1184,21 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const seguidos = orden.some((x, i) => i > 0 && x.cliente && orden[i - 1].cliente && movible(x) && movible(orden[i - 1]));
       const claves = l.filter((x) => x.cliente).map((x) => clavePersona(porId.get(x.pl.fondo_id)));
       const repetido = l.some((x) => x.cliente && movible(x) && claves.filter((k) => k === clavePersona(porId.get(x.pl.fondo_id))).length > 1);
-      const conArreglo = repetido && [...libres].some((k) => !claves.includes(k));
-      if (c <= l.length - c + 1 && !seguidos && !conArreglo) continue;
+      // Tipos: dos del mismo seguidos (si el día da para alternarlos) o muchos más de uno de lo que le toca
+      const cuenta = (t) => l.filter((x) => x.tipo === t).length;
+      let tiposSeguidos = nTipos > 1 && orden.some((x, i) => i > 0 && x.tipo && x.tipo === orden[i - 1].tipo && movible(x) && movible(orden[i - 1]) && cuenta(x.tipo) <= l.length - cuenta(x.tipo) + 1);
+      let demasiados = nTipos > 1 && l.some((x) => x.tipo && movible(x) && cuenta(x.tipo) > Math.ceil(l.length / nTipos) + 1);
+      const huella = `${l.length}:${Math.max(0, ...l.map((x) => (x.tipo ? cuenta(x.tipo) : 0)))}:${orden.filter((x, i) => i > 0 && x.tipo && x.tipo === orden[i - 1].tipo).length}`;
+      if ((tiposSeguidos || demasiados) && tiposSinArreglo.get(fecha) === huella) { tiposSeguidos = false; demasiados = false; }
+      if (c <= l.length - c + 1 && !seguidos && !repetido && !tiposSeguidos && !demasiados) continue;
       const movibles = l.filter(movible);
-      if (!movibles.some((x) => x.cliente)) continue;
+      if (!movibles.length || (!tiposSeguidos && !demasiados && !movibles.some((x) => x.cliente))) continue;
       for (const x of movibles) { quitarDelPlan(x.pl, x.p); quitadas++; }
       rehechos.set(fecha, ahora().getTime());
+      if (tiposSeguidos || demasiados) tiposSinArreglo.set(fecha, huella);
       nDias++;
     }
-    if (quitadas) apuntar('cola', `Mezcla: se rehacen ${nDias} ${nDias === 1 ? 'día que tenía' : 'días que tenían'} clientes juntos o repetidos (${quitadas} publicaciones vuelven a la cola)`);
+    if (quitadas) apuntar('cola', `Mezcla: se rehacen ${nDias} ${nDias === 1 ? 'día que tenía' : 'días que tenían'} clientes juntos o repetidos o tipos sin alternar (${quitadas} publicaciones vuelven a la cola)`);
     return quitadas;
   }
 
@@ -1141,6 +1220,10 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const donde = f.familia ? 'familia = ?' : 'id = ?';
     if (fija) db.prepare(`UPDATE rotacion_fondo SET persona = ?, persona_fija = 1 WHERE ${donde}`).run(nombre, f.familia || f.id);
     else db.prepare(`UPDATE rotacion_fondo SET persona = ? WHERE ${donde} AND persona_fija = 0`).run(nombre, f.familia || f.id);
+  }
+  function ponerCategoria(f, tipo, fija = false) {
+    const donde = f.familia ? 'familia = ?' : 'id = ?';
+    db.prepare(`UPDATE rotacion_fondo SET categoria = ?${fija ? ', categoria_fija = 1' : ''} WHERE ${donde}${fija ? '' : ' AND categoria_fija = 0'}`).run(tipo, f.familia || f.id);
   }
   // El título que tiene ahora en la biblioteca (las stories no tienen uno que sirva)
   const tituloDe = (f) => {
@@ -1171,6 +1254,21 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   }
   // Un cliente sin nombre cuyo título lleva el de un cliente ya conocido es esa persona
   function nombresEnTitulo() {
+    // 1) «Nombre - …»: si el mismo nombre va delante en dos o más vídeos (o JARVIS ya vio que es un cliente), es un
+    // cliente y es esa persona (lo que dijiste tú a mano se respeta)
+    const filas = rows(db.prepare(`SELECT f.id, f.familia, f.archivo, f.cliente, f.cliente_fijo, f.persona, f.persona_fija, COALESCE(p.titulo, '') AS titulo
+      FROM rotacion_fondo f JOIN piezas p ON p.id = f.pieza_id WHERE f.story_id IS NULL`)).filter((r) => !esFoto({ archivo: json(r.archivo, null) }));
+    const veces = new Map();
+    for (const r of filas) { r.quien = personaDelTitulo(r.titulo); if (r.quien) veces.set(clavePersona({ persona: r.quien }), (veces.get(clavePersona({ persona: r.quien })) || 0) + 1); }
+    let cambios = 0;
+    for (const r of filas) {
+      if (!r.quien || (r.cliente_fijo && !r.cliente)) continue;
+      if (!r.cliente && (veces.get(clavePersona({ persona: r.quien })) || 0) < 2) continue;
+      if (!r.cliente) { marcarCliente(r, true); cambios++; }
+      if (!r.persona_fija && clavePersona({ persona: r.persona }) !== clavePersona({ persona: r.quien })) { ponerPersona(r, r.quien); cambios++; }
+    }
+    if (cambios) log(`Rotación: ${cambios} cambios de cliente por el nombre del título («Nombre - …»)`);
+    // 2) Un cliente sin nombre cuyo título lleva el de un cliente ya conocido es esa persona
     const norm = (x) => ` ${String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim()} `;
     const conocidos = personasConocidas().filter((x) => norm(x).trim().length >= 3).sort((a, b) => b.length - a.length);
     if (!conocidos.length) return 0;
@@ -1198,7 +1296,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       if (r.titulo_visto == null || esFoto({ archivo: json(r.archivo, null) })) continue; // marcado a mano sin que JARVIS lo mirara: se apunta el título y ya
       const donde = r.familia ? 'familia = ?' : 'id = ?';
       db.prepare(`UPDATE rotacion_fondo SET cliente = CASE WHEN cliente_fijo = 1 THEN cliente ELSE NULL END,
-        persona = CASE WHEN persona_fija = 1 THEN persona ELSE NULL END WHERE ${donde}`).run(r.familia || r.id);
+        persona = CASE WHEN persona_fija = 1 THEN persona ELSE NULL END, categoria = CASE WHEN categoria_fija = 1 THEN categoria ELSE NULL END WHERE ${donde}`).run(r.familia || r.id);
       n++;
     }
     if (n) log(`Rotación: ${n} ${n === 1 ? 'vídeo ha cambiado' : 'vídeos han cambiado'} de título en la biblioteca; JARVIS los vuelve a mirar`);
@@ -1239,6 +1337,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
           // Se renombra en la biblioteca («Story 2026-12-10 21:30» → de qué va)
           const pz = piezaDe(f.pieza_id);
           if (x.nombre && pz && /^Story \d{4}-\d{2}-\d{2}/.test(pz.titulo || '')) db.prepare('UPDATE piezas SET titulo = ? WHERE id = ?').run(x.nombre, pz.id);
+          // El tipo (si es un testimonio, lo confirma luego la detección de clientes)
+          if (x.tipo && x.tipo !== 'testimonio') ponerCategoria(f, x.tipo);
           if (x.decision === 'sirve') db.prepare('UPDATE rotacion_fondo SET util = 1 WHERE id = ?').run(f.id);
           else if (x.decision === 'duda') db.prepare('UPDATE rotacion_fondo SET util = 1, revisar = 1, activa = 0, nota = ? WHERE id = ?').run(x.motivo, f.id);
           else {
@@ -1259,14 +1359,21 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   async function detectarClientes({ max = 120, lote = 8 } = {}) {
     try { titulosCambiados(); } catch (e) { log(`Rotación: no se han podido comparar los títulos (${e.message})`); }
     for (const f of conTipo()) {
+      if (f.categoria == null && f.familia) {
+        const t = db.prepare('SELECT categoria FROM rotacion_fondo WHERE familia = ? AND categoria IS NOT NULL ORDER BY categoria_fija DESC LIMIT 1').get(f.familia);
+        if (t) db.prepare('UPDATE rotacion_fondo SET categoria = ? WHERE id = ?').run(t.categoria, f.id);
+      }
       if (f.cliente != null) continue;
       if (esFoto(f)) { db.prepare('UPDATE rotacion_fondo SET cliente = 0 WHERE id = ?').run(f.id); continue; }
       const sabida = f.familia && db.prepare('SELECT cliente, persona FROM rotacion_fondo WHERE familia = ? AND cliente IS NOT NULL ORDER BY cliente_fijo DESC, persona IS NULL LIMIT 1').get(f.familia);
       if (sabida) db.prepare('UPDATE rotacion_fondo SET cliente = ?, persona = ? WHERE id = ?').run(sabida.cliente, sabida.persona, f.id);
     }
+    // Un cliente hablando es un testimonio (sin preguntar)
+    db.prepare("UPDATE rotacion_fondo SET categoria = 'testimonio' WHERE cliente = 1 AND categoria IS NULL").run();
     if (!redactar || ahora().getTime() < sinDetectarHasta) return { revisadas: 0, clientes: 0 };
-    // Lo que no se ha mirado y los clientes de los que aún no se sabe quiénes son (los de antes de los turnos)
-    const faltan = agrupar(conTipo().filter((f) => f.cliente == null || (f.cliente && f.persona == null))).slice(0, max);
+    // Lo que no se ha mirado, los clientes de los que aún no se sabe quiénes son (los de antes de los turnos) y lo que
+    // aún no tiene tipo (fotos incluidas)
+    const faltan = agrupar(conTipo().filter((f) => f.cliente == null || (f.cliente && f.persona == null) || f.categoria == null)).slice(0, max);
     let revisadas = 0;
     let clientes = 0;
     for (let i = 0; i < faltan.length; i += lote) {
@@ -1277,14 +1384,21 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
         for (const [k, f] of tanda.entries()) {
           const pz = piezaDe(f.pieza_id);
           const story = String(pz?.origen_ref || '').startsWith('story:');
-          items.push({ titulo: story ? null : pz?.titulo, contexto: (!story && pz?.caption) || f.descripcion || null, vistas: dir ? [await vistaDe(f, dir, k, 0.25), await vistaDe(f, dir, k, 0.65)].filter(Boolean) : [] });
+          const vistas = !dir ? [] : esFoto(f) ? [await vistaDe(f, dir, k)] : [await vistaDe(f, dir, k, 0.25), await vistaDe(f, dir, k, 0.65)];
+          items.push({ titulo: story ? null : pz?.titulo, contexto: (!story && pz?.caption) || f.descripcion || null, vistas: vistas.filter(Boolean) });
         }
         const r = leerClientes(await redactar({ prompt: promptClientes(items, personasConocidas()), limiteMs: 8 * 60_000 }), tanda.length);
         if (!r) throw new Error('no ha respondido con el JSON');
         tanda.forEach((f, k) => {
-          marcarCliente(f, r[k].cliente);
-          const es = f.cliente_fijo ? f.cliente : r[k].cliente;
-          ponerPersona(f, es ? r[k].nombre || '' : '');
+          // Si ya se sabía si es cliente y quién es (solo faltaba el tipo), eso no se toca
+          const soloTipo = f.cliente != null && !(f.cliente && f.persona == null);
+          if (!soloTipo && !esFoto(f)) {
+            marcarCliente(f, r[k].cliente);
+            const es = f.cliente_fijo ? f.cliente : r[k].cliente;
+            ponerPersona(f, es ? r[k].nombre || '' : '');
+          }
+          const es = soloTipo || esFoto(f) || f.cliente_fijo ? esCliente(f) : r[k].cliente;
+          ponerCategoria(f, es ? 'testimonio' : r[k].tipo && r[k].tipo !== 'testimonio' ? r[k].tipo : 'otro');
           verTitulos(f);
         });
         revisadas += tanda.length;
@@ -1392,13 +1506,21 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const falta = quiero - auto.length;
     if (!falta) return;
     const ap = c.aprender ? aprendizaje() : null;
-    const pool = libresF.filter((f) => f.veces && !caja.has(f.id)).map((f) => conRendimiento(paraMezcla(f), ap));
+    const pool = libresF.filter((f) => f.veces && !caja.has(f.id)).map((f) => ({ ...conRendimiento(paraMezcla(f), ap), clase: esFoto(f) ? 'foto' : 'video' }));
     const turnos = ordenClientes(pool.filter(esCliente), ultimaPorPersona());
     const otros = elegir({ fondo: pool.filter((f) => !esCliente(f)), n: falta, aprender: Boolean(ap?.activo), fecha: sumar(dia(), 1) }).elegidos;
     const ya = [...caja.keys()].map((id) => paraMezcla(porId.get(id))).filter((f) => f && f.veces);
     const yaC = ya.filter(esCliente).length;
-    const mz = mezclar({ elegidos: [...turnos, ...otros], n: falta, yaClientes: yaC, yaOtros: ya.length - yaC });
+    const tope = Math.max(1, Math.ceil((ya.length + falta) / Math.max(1, cuantosTipos(pool.filter((f) => f.activa)))));
+    const mz = mezclar({ elegidos: [...turnos, ...otros], n: falta, yaClientes: yaC, yaOtros: ya.length - yaC, tope });
     for (const f of mz.elegidos) poner.run(f.id, 'repe', orden++);
+  }
+  // Se llenan al momento (al abrir el Engine y al empezar cada vuelta), sin esperar a lo que tarda JARVIS en mirar
+  let cajasLlenas = 0;
+  function cajasAlDia(forzar = false) {
+    if (!forzar && ahora().getTime() - cajasLlenas < 60_000) return;
+    cajasLlenas = ahora().getTime();
+    try { llenarCajas(); } catch (e) { log(`Rotación: los contenedores no se han podido llenar (${e.message})`); }
   }
   function verCajas() {
     const porId = new Map(conTipo().map((f) => [f.id, f]));
@@ -1406,7 +1528,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const f = porId.get(r.fondo_id);
       if (!f) return null;
       const m = paraMezcla(f);
-      return { id: f.id, titulo: nombreReel(f), archivo: f.archivo, clase: esFoto(f) ? 'foto' : 'video', cliente: esCliente(m), persona: esCliente(f) ? f.persona || null : null, veces: f.veces, ultima: f.ultima, fecha: r.fecha || null, hora: r.hora || null, fijo: Boolean(r.fijo) };
+      return { id: f.id, titulo: nombreReel(f), archivo: f.archivo, clase: esFoto(f) ? 'foto' : 'video', contenido: tipoDe(m), cliente: esCliente(m), persona: esCliente(f) ? f.persona || null : null, veces: f.veces, ultima: f.ultima, fecha: r.fecha || null, hora: r.hora || null, fijo: Boolean(r.fijo) };
     };
     const filas = rows(db.prepare('SELECT * FROM rotacion_caja ORDER BY orden, fondo_id'));
     const out = Object.fromEntries(CAJAS.map((k) => [k, filas.filter((r) => r.caja === k).map(item).filter(Boolean)]));
@@ -1504,13 +1626,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     try {
       remarcar();
       enlazarLaboratorio();
-      if (instagram?.stories && ahora().getTime() - Number(aj.leer('rotacion_stories', 0)) >= 60 * 60_000) {
-        aj.guardar('rotacion_stories', ahora().getTime());
-        try { await ingerir(); } catch (e) { log(`Rotación: stories (${e.message})`); }
-      }
-      try { await juzgarEntrada(); } catch (e) { log(`Rotación: entrada (${e.message})`); }
-      const vistas = await detectarClientes();
-      try { nombresEnTitulo(); } catch { /* nada */ }
+      // Lo rápido primero: los nombres de los títulos y los días mal repartidos (sin esperar a lo que tarda JARVIS)
+      try { nombresEnTitulo(); } catch (e) { log(`Rotación: nombres (${e.message})`); }
       const rehechas = equilibrar();
       if (rehechas) {
         // Lo que se ha quitado de hoy y mañana se rellena ya con lo publicado (lo nuevo espera en su contenedor)
@@ -1518,6 +1635,14 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
         const solo = conTipo().filter((f) => f.activa && f.veces && !nuevo.has(f.id)).map((f) => f.id);
         for (let k = 0; k <= 1; k++) { try { await planificar(sumar(dia(), k), { completar: true, solo }); } catch (e) { log(`Rotación: ${e.message}`); } }
       }
+      cajasAlDia(true);
+      if (instagram?.stories && ahora().getTime() - Number(aj.leer('rotacion_stories', 0)) >= 60 * 60_000) {
+        aj.guardar('rotacion_stories', ahora().getTime());
+        try { await ingerir(); } catch (e) { log(`Rotación: stories (${e.message})`); }
+      }
+      try { await juzgarEntrada(); } catch (e) { log(`Rotación: entrada (${e.message})`); }
+      const vistas = await detectarClientes();
+      try { nombresEnTitulo(); } catch { /* nada */ }
       try { retitular(); } catch { /* nada */ }
       llenarCajas();
       return { rehechas, clientesVistos: vistas.revisadas };
@@ -1628,7 +1753,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const f = leerFondo(pl.fondo_id);
       const r = f ? ap.porFondo.get(f.id) : null;
       const p = piezaDe(pl.pieza_id);
-      return { id: pl.id, hora: p?.hora || pl.hora, clase: f ? (esFoto(f) ? 'foto' : 'video') : null, cliente: esCliente(f), persona: esCliente(f) ? f.persona || null : null, fondo: f ? { id: f.id, titulo: tituloDe(f), descripcion: f.descripcion, archivo: f.archivo, nivel: r?.nivel || null, ratio: r?.ratio ?? null } : null, pieza: p ? { id: p.id, titulo: p.titulo, caption: p.caption, archivo: p.archivos?.[0] || null, ig_estado: p.ig_estado || null, ig_error: p.ig_error || null, ig_permalink: p.ig_permalink || null } : null, error: pl.error };
+      return { id: pl.id, hora: p?.hora || pl.hora, clase: f ? (esFoto(f) ? 'foto' : 'video') : null, contenido: tipoDe(f), cliente: esCliente(f), persona: esCliente(f) ? f.persona || null : null, fondo: f ? { id: f.id, titulo: tituloDe(f), descripcion: f.descripcion, archivo: f.archivo, nivel: r?.nivel || null, ratio: r?.ratio ?? null } : null, pieza: p ? { id: p.id, titulo: p.titulo, caption: p.caption, archivo: p.archivos?.[0] || null, ig_estado: p.ig_estado || null, ig_error: p.ig_error || null, ig_permalink: p.ig_permalink || null } : null, error: pl.error };
     }).sort((a, b) => a.hora.localeCompare(b.hora));
   }
   async function estado() {
@@ -1648,12 +1773,13 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
         const mejores = FRANJAS.map(([a, b], i) => ({ desde: a, hasta: b, valor: ap.valores[i] })).filter((x) => x.valor != null).sort((a, b) => b.valor - a.valor).slice(0, 2);
         return { activa: c.aprender, activo: ap.activo, base: ap.base, medidas: ap.medidas, faltan: Math.max(0, APRENDER.minMedidas - ap.medidas), top: l.filter((f) => f.nivel === 'top').length, flojas: l.filter((f) => f.nivel === 'floja').length, descansando: l.filter((f) => f.hasta && f.hasta > hoyD).length, sinDatos: l.filter((f) => !f.medida).length, mejoresHoras: mejores, reglas: APRENDER };
       })(),
-      fondo: { total: todos.length, activos: todos.filter((f) => f.activa).length, fotos: todos.filter((f) => f.activa && esFoto(f)).length, videos: todos.filter((f) => f.activa && !esFoto(f)).length, clientes: todos.filter((f) => f.activa && esCliente(f)).length, otros: todos.filter((f) => f.activa && !esCliente(f)).length, sinMirar: todos.filter((f) => f.activa && (f.cliente == null || (f.cliente && f.persona == null))).length, personas: new Set(todos.filter((f) => f.activa && esCliente(f) && f.persona).map(clavePersona)).size, pausadas: todos.filter((f) => !f.activa && !f.revisar).length, revisar: todos.filter((f) => f.revisar).length, pendientes: todos.filter((f) => f.pendiente).length },
+      fondo: { total: todos.length, activos: todos.filter((f) => f.activa).length, fotos: todos.filter((f) => f.activa && esFoto(f)).length, videos: todos.filter((f) => f.activa && !esFoto(f)).length, clientes: todos.filter((f) => f.activa && esCliente(f)).length, otros: todos.filter((f) => f.activa && !esCliente(f)).length, sinMirar: todos.filter((f) => f.activa && (f.cliente == null || (f.cliente && f.persona == null))).length, personas: new Set(todos.filter((f) => f.activa && esCliente(f) && f.persona).map(clavePersona)).size, pausadas: todos.filter((f) => !f.activa && !f.revisar).length, revisar: todos.filter((f) => f.revisar).length, pendientes: todos.filter((f) => f.pendiente).length,
+        tipos: Object.fromEntries([...Object.keys(TIPOS), null].map((t) => [t ?? 'sintipo', todos.filter((f) => f.activa && (tipoDe(f) ?? null) === t).length])) },
       hoy: { fecha: hoy, plan: planHoy, publicadas: planHoy.filter((x) => x.pieza?.ig_estado === 'publicado').length, proxima: planHoy.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null },
       manana: { fecha: sumar(hoy, 1), plan: verPlan(sumar(hoy, 1)) },
       cola: (() => { const fs = rows(db.prepare('SELECT fecha, pieza_id FROM rotacion_plan WHERE fecha >= ? AND pieza_id IS NOT NULL'), hoy).filter((pl) => { const p = piezaDe(pl.pieza_id); return p && p.ig_estado !== 'publicado' && p.ig_estado !== 'error'; }); return { total: fs.length, hasta: fs.map((x) => x.fecha).sort().pop() || null }; })(),
       trabajando: trabajando || enCiclo,
-      cajas: (() => { try { return verCajas(); } catch { return null; } })(),
+      cajas: (() => { try { cajasAlDia(); return verCajas(); } catch { return null; } })(),
       programarA: c.ingesta,
       ultimaProgramacion: Number(aj.leer('rotacion_programado', 0)) || null,
       libres: (() => { try { return libresHorizonte(); } catch { return null; } })(),

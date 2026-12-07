@@ -3,6 +3,7 @@ import Icon from '../../components/Icon.jsx';
 import { api, useRecurso } from '../../lib/api.js';
 import { Modal, urlMiniatura } from './comun.jsx';
 import PanelRotacion from './PanelRotacion.jsx';
+import { TIPOS_CONTENIDO as TIPOS } from '../../lib/tiposContenido.js';
 
 // Rotación: muchas publicaciones al día reciclando tu contenido, sola cada noche. Entran las stories del día y lo que
 // añadas de la biblioteca; funciona como una cola que se publica sola (lo programado por delante, lo publicado vuelve al
@@ -15,9 +16,10 @@ function Mini({ a }) {
   const src = urlMiniatura(a);
   return <span className="rot-mini">{src ? <img src={src} alt="" loading="lazy" /> : <Icon name={/^video/.test(a?.mime || '') ? 'play' : 'eye'} size={14} />}</span>;
 }
-function Chip({ clase, cliente, persona }) {
-  if (cliente) return <span className="rot-chip" style={{ '--c': '#10b981' }} title="Cliente hablando: nunca salen dos seguidos y van por turnos">{persona ? `Cliente · ${persona}` : 'Cliente'}</span>;
-  return <span className="rot-chip" style={{ '--c': clase === 'foto' ? '#f59e0b' : '#3d8bff' }}>{clase === 'foto' ? 'Foto' : 'Vídeo'}</span>;
+function Chip({ clase, cliente, persona, contenido }) {
+  if (cliente) return <span className="rot-chip" style={{ '--c': TIPOS.testimonio.c }} title="Testimonio de cliente: van por turnos de cliente y nunca dos seguidos">{persona ? `Testimonio · ${persona}` : 'Testimonio'}</span>;
+  if (contenido && TIPOS[contenido]) return <span className="rot-chip" style={{ '--c': TIPOS[contenido].c }} title={`${TIPOS[contenido].largo} (${clase === 'foto' ? 'foto' : 'vídeo'})`}>{TIPOS[contenido].nombre}</span>;
+  return <span className="rot-chip" style={{ '--c': clase === 'foto' ? '#f59e0b' : '#3d8bff' }} title="JARVIS aún no ha mirado de qué tipo es">{clase === 'foto' ? 'Foto' : 'Vídeo'}</span>;
 }
 
 export default function Rotacion() {
@@ -75,7 +77,13 @@ export default function Rotacion() {
               {d.fondo.pausadas > 0 && <button className="rot-tipo" style={{ '--c': 'var(--muted)' }} onClick={() => setVerFondo('todo')}><b>{d.fondo.pausadas}</b><span>Pausadas</span><small>no salen</small></button>}
               {d.fondo.revisar > 0 && <button className="rot-tipo rot-revisar" style={{ '--c': 'var(--marca-naranja)' }} onClick={() => setVerFondo('revisar')}><b>{d.fondo.revisar}</b><span>Por decidir</span><small>stories apartadas</small></button>}
             </div>
-            <small className="t-dim">Todo lo del fondo sale tal cual, sin clasificar: lo que aún no ha salido va delante y lo publicado vuelve al final de la cola.{d.fondo.pendientes ? ` ${d.fondo.pendientes} esperan hueco.` : ''}</small>
+            {d.fondo.tipos && (
+              <div className="rot-tipos">
+                {Object.entries(TIPOS).map(([k, t]) => <button key={k} className="rot-tipo" style={{ '--c': t.c }} onClick={() => setVerFondo(k)}><b>{d.fondo.tipos[k] ?? 0}</b><span>{t.largo}</span></button>)}
+                {d.fondo.tipos.sintipo > 0 && <button className="rot-tipo" style={{ '--c': 'var(--muted)' }} onClick={() => setVerFondo('sintipo')} title="JARVIS los está mirando; mientras, cuentan como fotos o vídeos"><b>{d.fondo.tipos.sintipo}</b><span>Sin tipo</span><small>JARVIS los mira</small></button>}
+              </div>
+            )}
+            <small className="t-dim">Cada día se alternan los tipos: testimonio, reflexión, éxito, tú hablando… por turnos y nunca dos del mismo seguidos. JARVIS pone el tipo solo; si se equivoca, cámbialo en la pieza. Lo que aún no ha salido va delante y lo publicado vuelve al final de la cola.{d.fondo.pendientes ? ` ${d.fondo.pendientes} esperan hueco.` : ''}</small>
           </div>
           <Ajustes a={d.ajustes} hacer={hacer} />
         </div>
@@ -128,7 +136,7 @@ function Contenedores({ d, hacer }) {
         <div className="rot-clasif">
           {['stories', 'nuevo', 'repe'].map((k) => (
             <Caja key={k} k={k} items={c[k]} ordenable onMover={(id, p) => mover(k, id, p)} hacer={hacer} onQuitar={(id) => post('quitar', [id])}
-              vacio={k === 'stories' ? 'Sin stories nuevas hoy.' : k === 'nuevo' ? 'Nada nuevo. Añade de la biblioteca o del Laboratorio.' : 'No hace falta republicar: no quedan huecos.'} />
+              vacio={k === 'stories' ? 'Sin stories nuevas hoy.' : k === 'nuevo' ? 'Nada nuevo. Añade de la biblioteca o del Laboratorio.' : d.libres ? 'Se está llenando: vuelve en un momento.' : 'No hace falta republicar: no quedan huecos.'} />
           ))}
         </div>
         <span className="rot-flecha" aria-hidden="true">→</span>
@@ -179,7 +187,7 @@ function ItemCaja({ x, primero, ultimo, acciones, ordenable, onMover, onQuitar, 
       <div className="rot-item-txt">
         <span className="rot-item-titulo" title={x.titulo}>{x.titulo}</span>
         <span className="rot-item-fila">
-          <span className="rot-chips"><Chip clase={x.clase} cliente={x.cliente} persona={x.persona} />{x.fecha && <span className="rot-chip" style={{ '--c': '#10b981' }} title="A la hora que has elegido">🕒 {diaCorto(x.fecha)} {x.hora}</span>}</span>
+          <span className="rot-chips"><Chip clase={x.clase} cliente={x.cliente} persona={x.persona} contenido={x.contenido} />{x.fecha && <span className="rot-chip" style={{ '--c': '#10b981' }} title="A la hora que has elegido">🕒 {diaCorto(x.fecha)} {x.hora}</span>}</span>
         <span className="rot-item-acc">
           {acciones ? acciones(x) : (<>
             {ordenable && <button className="icon-btn" disabled={primero} onClick={() => onMover(x.id, -1)} title="Antes" aria-label="Subir">↑</button>}
@@ -237,7 +245,7 @@ function Fondo({ tipo: cual, onClose }) {
   const [lista, recargar] = useRecurso(nivel ? `/api/rotacion/fondo?nivel=${nivel}` : `/api/rotacion/fondo?tipo=${tipo}`, null);
   const [error, setError] = useState(null);
   const hacer = async (fn) => { setError(null); try { await fn(); recargar(); } catch (e) { setError(e.message); } };
-  const nombre = nivel ? NIVELES[nivel] : { revisar: 'Por decidir', foto: 'Fotos', video: 'Vídeos', cliente: 'Clientes hablando', otros: 'Lo demás' }[tipo] || 'Todo';
+  const nombre = nivel ? NIVELES[nivel] : { revisar: 'Por decidir', foto: 'Fotos', video: 'Vídeos', cliente: 'Clientes hablando', otros: 'Lo demás', sintipo: 'Sin tipo', ...Object.fromEntries(Object.entries(TIPOS).map(([k, t]) => [k, t.largo])) }[tipo] || 'Todo';
   const items = lista?.fondo || [];
   const revisar = tipo === 'revisar';
   const eliminar = (ids) => window.confirm(ids.length === 1 ? '¿Eliminarla? Se borra de la biblioteca y no se vuelve a traer.' : `¿Eliminar las ${ids.length}? Se borran de la biblioteca y no se vuelven a traer.`) && hacer(() => api('/api/rotacion/fondo/eliminar', { method: 'POST', body: { ids } }));
@@ -271,6 +279,10 @@ function Fondo({ tipo: cual, onClose }) {
               <div className="motor-fila">
                 <button className="chip" onClick={() => hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'PATCH', body: { activa: !x.activa } }))}>{x.activa ? 'Pausar' : 'Reactivar'}</button>
                 {x.activa && <button className="chip" title="Lo mete en su contenedor del día para que se programe esta noche" onClick={() => hacer(() => api('/api/rotacion/cajas/meter', { method: 'POST', body: { ids: [x.id] } }))}><Icon name="plus" />Al contenedor</button>}
+                <select className="chip" value={x.contenido || ''} title={x.categoria_fija ? 'Lo has dicho tú' : x.contenido ? 'Lo ha puesto JARVIS: cámbialo si se ha equivocado' : 'JARVIS aún no lo ha mirado'} onChange={(e) => e.target.value && hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'PATCH', body: { tipo: e.target.value } }))}>
+                  {!x.contenido && <option value="">Tipo: sin mirar</option>}
+                  {Object.entries(TIPOS).map(([k, t]) => <option key={k} value={k}>{t.largo}</option>)}
+                </select>
                 <button className={`chip${x.cliente ? ' on' : ''}`} title={x.cliente_fijo ? 'Lo has dicho tú' : x.cliente == null ? 'JARVIS aún no lo ha mirado' : 'Lo ha detectado JARVIS: pulsa para cambiarlo'} onClick={() => hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'PATCH', body: { cliente: !x.cliente } }))}>{x.cliente ? 'Cliente hablando ✓' : x.cliente == null ? '¿Cliente? (sin mirar)' : 'No es cliente'}</button>
                 {x.cliente && <button className="chip" title="Los testimonios van por turnos de cliente: corrige el nombre si JARVIS se ha equivocado (el mismo nombre = la misma persona)" onClick={() => { const n = window.prompt('¿Quién es el cliente? (nombre y apellido; vacío si no se sabe)', x.persona || ''); if (n !== null) hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'PATCH', body: { persona: n } })); }}>{x.persona || '¿Quién es?'}</button>}
                 <button className="chip" onClick={() => window.confirm('¿Sacarla del Engine? (Sigue en la biblioteca.)') && hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'DELETE' }))}><Icon name="x" />Sacar</button>

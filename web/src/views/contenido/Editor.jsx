@@ -13,6 +13,7 @@ import { GenerarLeadMagnet, OtraVersion } from './Generar.jsx';
 import ElegirBiblioteca from './ElegirBiblioteca.jsx';
 import EstiloStories from './EstiloStories.jsx';
 import PortadaReel from './PortadaReel.jsx';
+import { TIPOS_CONTENIDO } from '../../lib/tiposContenido.js';
 
 // Caption con IA: JARVIS lo escribe con tu voz a partir de lo que tenga la pieza (título, guion, lead magnet…)
 const crearCaption = async (datos) => {
@@ -354,6 +355,10 @@ export function EditorContenido({ pieza, carpetas, ig, onClose, onGuardado, onVi
               {marca && (
                 <span className="editor-marca">
                   Del Reel AI Engine ·
+                  <select className="chip" value={marca.contenido || ''} title={marca.contenidoFijo ? 'Lo has dicho tú' : marca.contenido ? 'Lo ha puesto JARVIS: cámbialo si se ha equivocado' : 'JARVIS aún no lo ha mirado'} onChange={(e) => e.target.value && onMarca?.({ tipo: e.target.value })}>
+                    {!marca.contenido && <option value="">Tipo: sin mirar</option>}
+                    {Object.entries(TIPOS_CONTENIDO).map(([k, t]) => <option key={k} value={k}>{t.largo}</option>)}
+                  </select>
                   <button type="button" className={`chip${marca.cliente ? ' on' : ''}`} title={marca.fijo ? 'Lo has dicho tú' : marca.cliente == null ? 'JARVIS aún no lo ha mirado' : 'Lo ha detectado JARVIS: pulsa para cambiarlo'} onClick={() => onMarca?.({ cliente: !marca.cliente })}>{marca.cliente ? 'Cliente hablando ✓' : marca.cliente == null ? '¿Cliente? (sin mirar)' : 'No es cliente'}</button>
                   {marca.cliente && <button type="button" className="chip" title="Los testimonios van por turnos de cliente (el mismo nombre = la misma persona)" onClick={() => { const n = window.prompt('¿Quién es el cliente? (nombre y apellido; vacío si no se sabe)', marca.persona || ''); if (n !== null) onMarca?.({ persona: n }); }}>{marca.persona || '¿Quién es?'}</button>}
                 </span>
