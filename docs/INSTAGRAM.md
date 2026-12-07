@@ -285,6 +285,9 @@ dejaste. El nombre se cambia en el paso 1.
 El vídeo (y el de arriba en «Doble pantalla») se sube o se coge **de la biblioteca** con el botón «De la biblioteca»
 de la zona para soltarlo: se usa su vídeo tal cual y la pieza se queda en la biblioteca (no la borres mientras trabajas
 con esa grabación).
+Si eliges un vídeo **que ya se transcribió** (en otra grabación, o el mismo vídeo subido otra vez con otro nombre),
+llega ya transcrito, con el tiempo de cada palabra: no hace falta volver a transcribirlo (el Motor lo reconoce por el
+contenido del archivo, no por el nombre).
 
 **Un vídeo, muchos títulos** (solo tienes un vídeo hablando a cámara). El vídeo sale entero, tal cual, y cambia el título
 de cada versión. La página va en **5 pasos en pestañas** (arriba, de izquierda a derecha): solo se ve el paso abierto y

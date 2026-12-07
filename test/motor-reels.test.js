@@ -759,3 +759,37 @@ test('el vídeo de una grabación se puede coger de la biblioteca (la pieza se q
     assert.throws(() => motor.actualizar(p.id, { bruto: foto.archivos[0] }), /tiene que ser un vídeo/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('un vídeo que ya se transcribió (en otra grabación o subido otra vez) llega transcrito', { timeout: 60_000 }, async () => {
+  const ff = await rutaFfmpeg();
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-motor-ya-'));
+  try {
+    const db = openDb(':memory:');
+    const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+    const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+    const ruta = path.join(dir, 'c.mp4');
+    assert.equal(spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=30:duration=3', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', ruta]).status, 0);
+    let transcripciones = 0;
+    const motor = createMotor({ db, jarvis, archivos, env: { ELEVENLABS_API_KEY: 'x' }, transcribirImpl: async (_b, { alPalabras }) => { transcripciones++; alPalabras(PALABRAS); return ''; } });
+    const esperar = async (fn) => { for (let i = 0; i < 300 && !fn(); i++) await new Promise((ok) => setTimeout(ok, 100)); assert.ok(fn()); };
+    const a = motor.crear({ nombre: 'Primera' });
+    motor.actualizar(a.id, { bruto: await archivos.guardar(createReadStream(ruta), { nombre: 'cuerpo.mp4', mime: 'video/mp4' }) });
+    motor.transcribir(a.id);
+    await esperar(() => motor.proyecto(a.id).estado === 'listo');
+    const hechas = motor.proyecto(a.id).frases.length;
+    assert.ok(hechas > 0);
+    // El mismo vídeo, subido otra vez a la biblioteca con otro nombre
+    const otra = await archivos.guardar(createReadStream(ruta), { nombre: '1000127234.mp4', mime: 'video/mp4' });
+    assert.notEqual(otra.path, motor.proyecto(a.id).bruto.path);
+    const b = motor.crear({ nombre: 'Segunda' });
+    const r = motor.actualizar(b.id, { bruto: otra });
+    assert.equal(r.estado, 'listo');
+    assert.equal(r.frases.length, hechas, 'llega transcrito');
+    assert.deepEqual(r.palabras, motor.proyecto(a.id).palabras, 'con el tiempo de cada palabra');
+    assert.equal(transcripciones, 1, 'sin volver a transcribir');
+    // Un vídeo distinto, sin transcribir
+    const ruta2 = path.join(dir, 'd.mp4');
+    assert.equal(spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=30:duration=2', '-c:v', 'libx264', '-preset', 'ultrafast', ruta2]).status, 0);
+    assert.equal(motor.actualizar(b.id, { bruto: await archivos.guardar(createReadStream(ruta2), { nombre: 'd.mp4', mime: 'video/mp4' }) }).frases.length, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
