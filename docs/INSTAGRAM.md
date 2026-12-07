@@ -447,6 +447,16 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
     versiones) y usa el nombre del título; lo que marcaste tú a mano se respeta. Al actualizar, lo ya mirado cuyo
     título se cambió después de entrar en el Engine se vuelve a mirar una vez. Si JARVIS dice que es un cliente pero no
     sabe quién, y el título lleva el nombre de un cliente que ya conoce, es esa persona.
+    **«Nombre - tema» es un cliente:** si el mismo nombre va delante de un guion en dos o más títulos (p. ej. «Rober -
+    Beneficio personal» y «Rober - Antes y después»), son testimonios de Rober aunque JARVIS no lo haya visto (lo que
+    marcaste tú a mano se respeta; palabras como «Reflexión - …» o «Tips - …» no cuentan como nombres). **Nunca salen
+    dos testimonios de la misma persona el mismo día**: si no hay bastantes clientes distintos, ese día sale otra cosa.
+    Los días que ya estaban mal se rehacen al empezar cada vuelta, sin esperar a que JARVIS termine de mirar.
+    **Los tipos se alternan:** cada pieza tiene un tipo (testimonio de cliente, reflexión, pantallazo de éxito, tú
+    hablando u otro). JARVIS lo pone solo al mirarla (las stories, al entrar), y lo cambias tú en la pieza del fondo o
+    desde el calendario. Cada día se reparte entre los tipos por turnos (uno de cada antes de repetir; los testimonios,
+    como mucho lo que les toca) y nunca van dos del mismo tipo seguidos; los días que no cumplen se rehacen solos. En
+    «El fondo» ves cuántas piezas hay de cada tipo, y en el calendario cada publicación lleva una marca con su color.
     **En el calendario** cada publicación del Engine se llama como su reel (el título de la biblioteca; si lo cambias
     allí, se cambia también en lo programado, salvo que le hayas puesto tú otro título en el calendario). Las de
     clientes llevan una marca verde con las iniciales del cliente. Al abrir una, las flechas ‹ › de arriba (o Alt + ← / →)

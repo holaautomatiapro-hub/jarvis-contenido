@@ -8,6 +8,7 @@ import { redDe } from '../../lib/redes.js';
 import { colorCategoria } from '../../lib/categorias.js';
 import { ChipEstado, MarcaLeadMagnet, Miniatura, useFases, esIdea, Modal, esStory, estadoDe, objetivoDe, textoTipo, tipoDe } from './comun.jsx';
 import { api } from '../../lib/api.js';
+import { TIPOS_CONTENIDO } from '../../lib/tiposContenido.js';
 
 const MAX_POR_DIA = 4;
 const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
@@ -224,6 +225,7 @@ export function Calendario({ piezas, marcaDe = () => null, versiones = [], carpe
                       {(p.publicar_ig || p.ig_estado) ? <span className={`cal-chip-ig ${p.ig_estado || 'pendiente'}`}><Icon name="instagram" size={9} /></span> : null}
                       {p.leadmagnet ? <span className="cal-chip-lm" title="Lleva lead magnet"><Icon name="target" size={9} /></span> : null}
                       {marcaDe(p)?.cliente ? <span className="cal-chip-cli" title={`Cliente hablando${marcaDe(p).persona ? ` · ${marcaDe(p).persona}` : ''}`}>{(marcaDe(p).persona || 'C').trim().split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toUpperCase()}</span> : null}
+                      {!marcaDe(p)?.cliente && TIPOS_CONTENIDO[marcaDe(p)?.contenido] ? <span className="cal-chip-cli" style={{ background: TIPOS_CONTENIDO[marcaDe(p).contenido].c }} title={TIPOS_CONTENIDO[marcaDe(p).contenido].largo}>{TIPOS_CONTENIDO[marcaDe(p).contenido].nombre[0]}</span> : null}
                       <span className="cal-chip-tipo">{tipoDe(p.formato)?.corto || ''}</span>
                       {p.categoria && <span className="cal-chip-cat" style={{ '--cat': colorCategoria(p.categoria) }}>{p.categoria}</span>}
                       {tituloCorto(p)}
@@ -280,7 +282,7 @@ export function Calendario({ piezas, marcaDe = () => null, versiones = [], carpe
 
 function FilaDia({ p, marca, redes, onAbrir }) {
   const ig = p.ig_estado === 'publicado' ? 'publicado en Instagram' : p.ig_estado === 'error' ? 'error al publicar en Instagram' : p.publicar_ig ? `se publica sola en Instagram${p.ig_prueba ? ' (reel de prueba)' : ''}` : null;
-  const extra = [textoTipo(p.formato), p.hora, marca?.cliente ? `cliente hablando${marca.persona ? ` · ${marca.persona}` : ''}` : null, ig, p.archivos.length ? `🎞 ${p.archivos.length}` : null, redes && `también en ${redes}`].filter(Boolean).join(' · ');
+  const extra = [textoTipo(p.formato), p.hora, marca?.cliente ? `testimonio${marca.persona ? ` · ${marca.persona}` : ''}` : TIPOS_CONTENIDO[marca?.contenido]?.largo.toLowerCase() || null, ig, p.archivos.length ? `🎞 ${p.archivos.length}` : null, redes && `también en ${redes}`].filter(Boolean).join(' · ');
   return (
     <div className="fila-c" tabIndex={0} onClick={() => onAbrir(p)} onKeyDown={(e) => e.key === 'Enter' && onAbrir(p)}>
       <Miniatura p={p} className="peque" />

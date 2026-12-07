@@ -9,7 +9,7 @@ import { createVault } from '../server/vault.js';
 import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
-import { huecos, alternar, elegir, agrupar, mezclar, esCliente, leerClientes, promptClientes, ordenClientes, clavePersona, leerCaptions, promptCaptions, argsFoto, argsVideoAudio, createRotacion, resumenPanel, rendimiento, valorFranjas, colocar } from '../server/rotacion.js';
+import { personaDelTitulo, porTipos, tipoDe, huecos, alternar, elegir, agrupar, mezclar, esCliente, leerClientes, promptClientes, ordenClientes, clavePersona, leerCaptions, promptCaptions, argsFoto, argsVideoAudio, createRotacion, resumenPanel, rendimiento, valorFranjas, colocar } from '../server/rotacion.js';
 
 describe('Rotación', () => {
   test('30 publicaciones de 7:00 a 22:00, repartidas', () => {
@@ -36,7 +36,7 @@ describe('Rotación', () => {
     const f = (id, o = {}) => ({ id, tipo: 'exito', veces: 1, ultima: '2026-12-01', pendiente: false, activa: true, ...o });
     const fondo = [f(1, { veces: 0 }), f(2, { veces: 0, story_id: 'S2' }), f(3, { veces: 0, pendiente: true }), f(4, { ultima: '2026-12-04' }), f(5, { ultima: '2026-12-04' }), f(6, { ultima: '2026-11-20' }), f(7, { ultima: '2026-12-03' }), f(8, { tipo: null, ultima: '2026-12-02' }), f(9, { activa: false })];
     const a = elegir({ fondo, n: 6 });
-    assert.deepEqual(a.elegidos.map((x) => x.id), [3, 1, 2, 6, 8, 7], 'lo que esperaba hueco, lo nuevo, la story y luego lo más antiguo (aunque no tenga tipo; lo pausado no)');
+    assert.deepEqual(a.elegidos.map((x) => x.id), [3, 1, 2, 8, 6, 7], 'lo que esperaba hueco, lo nuevo, la story y luego, alternando tipos, lo más antiguo (lo pausado no)');
     assert.deepEqual(a.pendientes, []);
     const b = elegir({ fondo, n: 2 });
     assert.deepEqual(b.elegidos.map((x) => x.id), [3, 1]);
@@ -481,7 +481,10 @@ describe('Clientes hablando: cada día con su mezcla', () => {
     assert.match(pc, /herramienta Read/);
     assert.match(pc, /1\. Título: «Miguel - Resultados» · Imagen: \/x\/1\.jpg/);
     assert.deepEqual(leerClientes('ok {"clientes":[true,false,"true"]}', 3).map((x) => x.cliente), [true, false, true], 'también el formato de antes');
-    assert.deepEqual(leerClientes('{"clientes":[{"cliente":true,"nombre":" Andrea Oliver "},{"cliente":false,"nombre":"Yo"},{"cliente":true,"nombre":null}]}', 3), [{ cliente: true, nombre: 'Andrea Oliver' }, { cliente: false, nombre: null }, { cliente: true, nombre: null }]);
+    assert.deepEqual(leerClientes('{"clientes":[{"cliente":true,"nombre":" Andrea Oliver "},{"cliente":false,"nombre":"Yo"},{"cliente":true,"nombre":null}]}', 3), [{ cliente: true, nombre: 'Andrea Oliver', tipo: 'testimonio' }, { cliente: false, nombre: null, tipo: null }, { cliente: true, nombre: null, tipo: 'testimonio' }]);
+    assert.deepEqual(leerClientes('{"clientes":[{"tipo":"Reflexión","cliente":false},{"tipo":"exito"},{"tipo":"testimonio"},{"tipo":"testimonio","cliente":false},{"tipo":"raro"}]}', 5).map((x) => [x.tipo, x.cliente]),
+      [['reflexion', false], ['exito', false], ['testimonio', true], ['otro', false], [null, false]], 'el tipo (sin tildes); un testimonio es un cliente');
+    assert.match(pc, /"reflexion".*"exito".*"yo"/s, 'pide el tipo');
     assert.match(promptClientes([{ titulo: 'x' }], ['Andrea Oliver', 'Jordi Pons']), /EXACTAMENTE igual\): Andrea Oliver, Jordi Pons/);
     assert.equal(leerClientes('{"clientes":[true]}', 2), null);
   });
@@ -848,6 +851,128 @@ describe('Contenedores del día', () => {
       // Lo que metes tú a mano
       const viejo = rot.fondo().find((x) => x.veces && !pl(x.id).some((y) => y.fecha >= '2026-12-11') && !rot.verCajas().repe.some((z) => z.id === x.id));
       if (viejo) { rot.meterEnCaja([viejo.id]); assert.ok(rot.verCajas().repe.some((x) => x.id === viejo.id && x.fijo)); }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test('se llenan al abrir el Engine, sin esperar a la vuelta: lo que ha salido hoy vuelve en «Ya publicadas»', { timeout: 60_000 }, async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-cajas2-'));
+    try {
+      const db = openDb(':memory:');
+      const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+      const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+      const vid = path.join(dir, 'v.mp4');
+      writeFileSync(vid, 'x');
+      const ahora = new Date('2026-12-10T08:00:00');
+      const rot = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), ahora: () => ahora, esperaMs: 5 });
+      rot.ponerAjustes({ porDia: 3, desde: '10:00', hasta: '20:00', porDelante: 1 });
+      for (let i = 1; i <= 9; i++) { const p = jarvis.crearPieza({ titulo: `Reel ${i}`, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: 'r.mp4', mime: 'video/mp4' })] }); rot.anadirDeBiblioteca({ piezas: [p.id] }); }
+      await rot.ciclo(); // hoy y mañana: 3 + 3
+      for (const x of rot.verPlan('2026-12-10')) db.prepare("UPDATE piezas SET ig_estado = 'publicado' WHERE id = ?").run(x.pieza.id);
+      rot.ponerAjustes({ porDelante: 3 });
+      ahora.setHours(21, 0);
+      const c = (await rot.estado()).cajas;
+      assert.deepEqual(c.publicacion.map((x) => x.titulo), ['Reel 7', 'Reel 8', 'Reel 9'], 'lo que aún no ha salido y no cupo espera delante, en publicación');
+      assert.equal(c.repe.length, 3, 'lo que ha salido hoy vuelve para los huecos que quedan (6 libres en los días 12 y 13 − 3 nuevas)');
+      assert.ok(c.repe.every((x) => x.veces === 1));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('Tipos de contenido: cada día alterna testimonio, reflexión, éxito, tú hablando…', () => {
+  test('el nombre delante del guion es el cliente; los tipos se reparten y se alternan', () => {
+    assert.equal(personaDelTitulo('Rober - Beneficio personal'), 'Rober');
+    assert.equal(personaDelTitulo('MireyaYJulia - Resultados'), 'MireyaYJulia');
+    assert.equal(personaDelTitulo('Ana López – mi experiencia'), 'Ana López');
+    for (const t of ['Semana · 2 dic 14:00 · Hoy', 'RC 2026-12-05 · VID', 'Reflexión - el miedo', 'Tips - 3 errores', 'hola - qué tal', 'Sin guion']) assert.equal(personaDelTitulo(t), null, t);
+    const f = (id, categoria, o = {}) => ({ id, categoria, cliente: 0, ...o });
+    assert.equal(tipoDe(f(1, 'testimonio')), null, 'si no es cliente no es testimonio');
+    assert.equal(tipoDe(f(1, 'reflexion', { cliente: 1 })), 'testimonio');
+    const lista = [f(1, 'reflexion'), f(2, 'reflexion'), f(3, 'reflexion'), f(4, 'exito'), f(5, 'yo'), f(6, 'exito')];
+    assert.deepEqual(porTipos(lista, 4).map((x) => x.id), [1, 4, 5, 2], 'uno de cada tipo antes de repetir');
+    assert.deepEqual(porTipos(lista, 2, [f(9, 'reflexion')]).map((x) => x.id), [4, 5], 'cuenta lo que ya había');
+    const orden = alternar(lista, 'x');
+    for (let i = 1; i < orden.length; i++) assert.notEqual(orden[i].categoria, orden[i - 1].categoria, 'nunca dos del mismo tipo seguidos');
+    assert.deepEqual(mezclar({ elegidos: [f(1, null, { cliente: 1 }), f(2, null, { cliente: 1 }), f(3, 'yo'), f(4, 'exito'), f(5, 'reflexion')], n: 4, tope: 1 }).elegidos.map((x) => x.id), [1, 3, 4, 5], 'los testimonios, como mucho lo que les toca');
+  });
+
+  test('de punta a punta: JARVIS pone el tipo, «Nombre - …» es un cliente y cada día sale uno de cada', { timeout: 90_000 }, async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-tipos-'));
+    try {
+      const db = openDb(':memory:');
+      const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+      const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+      const vid = path.join(dir, 'v.mp4');
+      writeFileSync(vid, 'x');
+      const ahora = new Date('2026-12-10T08:00:00');
+      const redactar = async ({ prompt }) => {
+        if (/CLIENTE hablando/.test(prompt)) {
+          // JARVIS no ve los clientes (el nombre del título manda) y pone el tipo por el título
+          return JSON.stringify({ clientes: prompt.split('\n').filter((l) => /^\d+\. /.test(l)).map((l) => ({ cliente: false, nombre: null, tipo: /Reflexión/.test(l) ? 'reflexion' : /Éxito/.test(l) ? 'exito' : /Hablo/.test(l) ? 'yo' : 'otro' })) });
+        }
+        const n = Number(prompt.match(/para cada uno de estos (\d+) reels/)[1]);
+        return JSON.stringify({ captions: [...Array(n)].map((_, i) => `C${i}`) });
+      };
+      const rot = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), redactar, ahora: () => ahora, esperaMs: 5 });
+      rot.ponerAjustes({ porDia: 4, desde: '10:00', hasta: '20:00', porDelante: 2 });
+      const nueva = async (t) => { const p = jarvis.crearPieza({ titulo: t, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `${t}.mp4`, mime: 'video/mp4' })] }); rot.anadirDeBiblioteca({ piezas: [p.id] }); return rot.fondo().find((x) => x.pieza_id === p.id).id; };
+      for (const t of ['Rober - Beneficio personal', 'Rober - Antes y después', 'Gori - Tres partes', 'Gori - El cambio', 'Frodo - Mi historia', 'Frodo - Lo que aprendí']) await nueva(t);
+      for (const t of ['Reflexión 1', 'Reflexión 2', 'Reflexión 3', 'Éxito 1', 'Éxito 2', 'Éxito 3', 'Hablo 1', 'Hablo 2', 'Hablo 3']) await nueva(t);
+      await rot.ciclo();
+      assert.deepEqual(rot.fondo({ tipo: 'cliente' }).map((x) => x.persona).sort(), ['Frodo', 'Frodo', 'Gori', 'Gori', 'Rober', 'Rober'], 'el nombre delante del guion');
+      const e = await rot.estado();
+      assert.deepEqual(e.fondo.tipos, { testimonio: 6, reflexion: 3, exito: 3, yo: 3, otro: 0, sintipo: 0 });
+      const personas = [];
+      for (const fecha of ['2026-12-10', '2026-12-11', '2026-12-12']) {
+        const plan = rot.verPlan(fecha);
+        assert.deepEqual(plan.map((x) => x.contenido).sort(), ['exito', 'reflexion', 'testimonio', 'yo'], `${fecha}: uno de cada tipo`);
+        personas.push(...plan.filter((x) => x.cliente).map((x) => x.persona));
+      }
+      assert.deepEqual([...personas].sort(), ['Frodo', 'Gori', 'Rober'], 'un testimonio al día y cada día una persona distinta');
+      assert.equal((await rot.ciclo()).rehechas, 0, 'estable');
+      // Cambias el tipo: un «Hablo» que en realidad es una reflexión; y otro que es un testimonio (pasa a ser cliente)
+      const hablo = rot.fondo({ tipo: 'yo' });
+      rot.cambiarFondo(hablo[0].id, { tipo: 'reflexion' });
+      rot.cambiarFondo(hablo[1].id, { tipo: 'testimonio' });
+      assert.equal(rot.fondo().find((x) => x.id === hablo[0].id).contenido, 'reflexion');
+      assert.ok(esCliente(rot.fondo().find((x) => x.id === hablo[1].id)));
+      assert.equal(rot.marcas().porFondo[hablo[1].id].contenido, 'testimonio');
+      assert.throws(() => rot.cambiarFondo(hablo[2].id, { tipo: 'raro' }), /Tipo no válido/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test('en cuanto JARVIS sabe el tipo, los días con dos del mismo tipo seguidos se rehacen', { timeout: 90_000 }, async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-tipos2-'));
+    try {
+      const db = openDb(':memory:');
+      const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+      const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+      const vid = path.join(dir, 'v.mp4');
+      writeFileSync(vid, 'x');
+      const ahora = new Date('2026-12-10T08:00:00');
+      let conJarvis = false;
+      const redactar = async ({ prompt }) => {
+        if (/CLIENTE hablando/.test(prompt)) {
+          if (!conJarvis) throw new Error('sin JARVIS');
+          return JSON.stringify({ clientes: prompt.split('\n').filter((l) => /^\d+\. /.test(l)).map((l) => ({ cliente: false, nombre: null, tipo: /Reflexión/.test(l) ? 'reflexion' : 'exito' })) });
+        }
+        const n = Number(prompt.match(/para cada uno de estos (\d+) reels/)[1]);
+        return JSON.stringify({ captions: [...Array(n)].map((_, i) => `C${i}`) });
+      };
+      const rot = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), redactar, ahora: () => ahora, esperaMs: 5 });
+      rot.ponerAjustes({ porDia: 4, desde: '10:00', hasta: '20:00', porDelante: 1 });
+      const nueva = async (t) => { const p = jarvis.crearPieza({ titulo: t, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `${t}.mp4`, mime: 'video/mp4' })] }); rot.anadirDeBiblioteca({ piezas: [p.id] }); };
+      for (const t of ['Reflexión 1', 'Reflexión 2', 'Reflexión 3', 'Reflexión 4', 'Éxito 1', 'Éxito 2', 'Éxito 3', 'Éxito 4']) await nueva(t);
+      // Sin JARVIS no se sabe el tipo: los días salen como salen
+      await rot.ciclo();
+      conJarvis = true;
+      ahora.setHours(9, 0);
+      await rot.ciclo();
+      for (const fecha of ['2026-12-10', '2026-12-11']) {
+        const plan = rot.verPlan(fecha);
+        assert.equal(plan.length, 4);
+        for (let i = 1; i < plan.length; i++) assert.notEqual(plan[i].contenido, plan[i - 1].contenido, `${fecha}: dos del mismo tipo seguidos (${plan.map((x) => x.contenido)})`);
+      }
+      assert.equal((await rot.ciclo()).rehechas, 0, 'estable');
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
