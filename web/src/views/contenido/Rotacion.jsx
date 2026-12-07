@@ -79,6 +79,7 @@ export default function Rotacion() {
                   <Mini a={x.pieza?.archivo || x.fondo?.archivo} />
                   <div className="rot-txt">
                     <span className="rot-chips"><Chip clase={x.clase} cliente={x.cliente} persona={x.persona} />{x.fondo?.nivel === 'top' && <span className="rot-nivel top" title={`Va ×${String(x.fondo.ratio).replace('.', ',')} frente a la media`}>★ de las que mejor van</span>}</span>
+                    {x.fondo?.titulo && <small className="t-dim">{x.fondo.titulo}</small>}
                     <small>{x.error || x.pieza?.ig_error || (x.pieza?.caption || '').split('\n')[0] || x.fondo?.descripcion || ''}</small>
                   </div>
                   <span className="rot-est">
@@ -167,7 +168,7 @@ function Fondo({ tipo: cual, onClose }) {
           {items.map((x) => (
             <div key={x.id} className={`rot-ficha${x.activa || revisar ? '' : ' apagada'}`}>
               <Mini a={x.archivo} />
-              <small title={x.descripcion || ''}>{x.descripcion || x.archivo?.nombre}</small>
+              <small title={x.titulo || x.descripcion || ''}>{x.titulo || x.descripcion || x.archivo?.nombre}</small>
               {x.error && <small className="motor-err">{x.error}</small>}
               <small className="t-dim">{x.veces ? `Publicada ${x.veces} ${x.veces === 1 ? 'vez' : 'veces'} · última ${x.ultima}` : 'Aún no ha salido'}{x.pendiente ? ' · espera hueco' : ''}</small>
               {x.familia && <small className="t-dim" title="Las versiones de un mismo vídeo salen de una en una, una en cada vuelta al fondo">Versión del Laboratorio · {x.orden % 100 ? `gancho ${x.orden % 100}` : 'sin gancho'} · título {Math.floor(x.orden / 100) + 1}</small>}

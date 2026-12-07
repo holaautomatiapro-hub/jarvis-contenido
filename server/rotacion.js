@@ -198,7 +198,7 @@ export function encajar({ items, horas, existentes = [] }) {
 
 // Lo que se le pide a JARVIS para saber qué vídeos son de clientes hablando (mira un fotograma de cada uno)
 export function promptClientes(items, conocidos = []) {
-  return `Para cada uno de estos ${items.length} vídeos de Instagram, di si es un CLIENTE hablando y, si lo es, QUIÉN es (nombre y apellido si aparecen en el título, el texto o la imagen): un testimonio en el que un cliente o alumno (no el dueño de la cuenta) cuenta su experiencia o sus resultados, a cámara, en una videollamada o en una entrevista. NO cuentan: el dueño de la cuenta hablando (su negocio está en CLAUDE.md), capturas de pantalla, textos, b-roll o vídeos en los que no habla nadie. Antes, abre con la herramienta Read las imágenes de cada uno (fotogramas del vídeo). Fíjate en quién habla: si el título lleva el nombre de otra persona o habla alguien que no es el dueño de la cuenta contando su experiencia, es un cliente.
+  return `Para cada uno de estos ${items.length} vídeos de Instagram, di si es un CLIENTE hablando y, si lo es, QUIÉN es (nombre y apellido si aparecen en el título, el texto o la imagen): un testimonio en el que un cliente o alumno (no el dueño de la cuenta) cuenta su experiencia o sus resultados, a cámara, en una videollamada o en una entrevista. NO cuentan: el dueño de la cuenta hablando (su negocio está en CLAUDE.md), capturas de pantalla, textos, b-roll o vídeos en los que no habla nadie. Antes, abre con la herramienta Read las imágenes de cada uno (fotogramas del vídeo). Fíjate en quién habla: si el título lleva el nombre de otra persona o habla alguien que no es el dueño de la cuenta contando su experiencia, es un cliente. El título lo pone el dueño de la cuenta: si dice quién es el cliente, usa ese nombre (manda sobre lo que creas ver).
 
 ${conocidos.length ? `Clientes que ya conoces (si es uno de ellos, escribe su nombre EXACTAMENTE igual): ${conocidos.slice(0, 200).join(', ')}.\n\n` : ''}${items.map((it, i) => `${i + 1}. ${[it.titulo && `Título: «${String(it.titulo).slice(0, 120)}»`, it.contexto && `Texto: «${String(it.contexto).slice(0, 300)}»`, it.vistas?.length && `Imágenes: ${it.vistas.join(' ')}`, it.vista && `Imagen: ${it.vista}`].filter(Boolean).join(' · ') || 'sin datos'}`).join('\n')}
 
@@ -513,6 +513,29 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   }
   // Quién es el cliente (null = aún no se ha preguntado; '' = no se sabe): para que salgan por turnos
   if (!columnas.has('persona')) db.exec('ALTER TABLE rotacion_fondo ADD COLUMN persona TEXT');
+  // El nombre que le pusiste tú (JARVIS no lo cambia) y el título de la biblioteca que tenía cuando JARVIS lo miró: si
+  // cambias el título en la biblioteca, lo vuelve a mirar
+  if (!columnas.has('persona_fija')) db.exec('ALTER TABLE rotacion_fondo ADD COLUMN persona_fija INTEGER NOT NULL DEFAULT 0');
+  if (!columnas.has('titulo_visto')) db.exec('ALTER TABLE rotacion_fondo ADD COLUMN titulo_visto TEXT');
+  // Una vez: lo que ya estaba mirado y cuyo título se cambió en la biblioteca después de entrar en el Engine se vuelve a
+  // mirar (no se sabe qué título vio JARVIS); a lo demás se le apunta el título de ahora
+  if (!aj.leer('rotacion_titulos_v1', false)) {
+    try {
+      const otraVez = new Set();
+      for (const f of rows(db.prepare(`SELECT f.id, f.familia, f.archivo, f.creado, p.actualizado FROM rotacion_fondo f JOIN piezas p ON p.id = f.pieza_id
+        WHERE f.story_id IS NULL AND f.cliente IS NOT NULL`))) {
+        let mime = '';
+        try { mime = JSON.parse(f.archivo)?.mime || ''; } catch { /* sin archivo */ }
+        if (!IMAGEN.test(mime) && f.actualizado && f.creado && f.actualizado > f.creado) otraVez.add(f.familia || f.id);
+      }
+      for (const k of otraVez) {
+        const donde = typeof k === 'string' ? 'familia = ?' : 'id = ?';
+        db.prepare(`UPDATE rotacion_fondo SET cliente = CASE WHEN cliente_fijo = 1 THEN cliente ELSE NULL END, persona = NULL WHERE ${donde}`).run(k);
+      }
+      db.prepare('UPDATE rotacion_fondo SET titulo_visto = (SELECT COALESCE(p.titulo, \'\') FROM piezas p WHERE p.id = rotacion_fondo.pieza_id) WHERE cliente IS NOT NULL AND pieza_id IS NOT NULL').run();
+    } catch { /* nada */ }
+    aj.guardar('rotacion_titulos_v1', true);
+  }
   // Las que se programaron pero no se pudieron marcar para Instagram (p. ej. faltaba Supabase): se reintenta en cada vuelta
   const colPlan = new Set(rows(db.prepare('PRAGMA table_info(rotacion_plan)')).map((c) => c.name));
   if (!colPlan.has('sin_marcar')) {
@@ -543,7 +566,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   const sumar = (f, n) => { const d = new Date(`${f}T12:00:00`); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
   const apuntar = (que, detalle) => { db.prepare('INSERT INTO rotacion_registro (fecha, que, detalle) VALUES (?, ?, ?)').run(ahora().toISOString(), que, detalle ? String(detalle).slice(0, 1000) : null); };
   const json = (v, d) => { try { return v ? JSON.parse(v) : d; } catch { return d; } };
-  const fila = (f) => (f ? { ...f, archivo: json(f.archivo, null), activa: Boolean(f.activa), pendiente: Boolean(f.pendiente), revisar: Boolean(f.revisar), cliente: f.cliente == null ? null : Boolean(f.cliente), cliente_fijo: Boolean(f.cliente_fijo) } : null);
+  const fila = (f) => (f ? { ...f, archivo: json(f.archivo, null), activa: Boolean(f.activa), pendiente: Boolean(f.pendiente), revisar: Boolean(f.revisar), cliente: f.cliente == null ? null : Boolean(f.cliente), cliente_fijo: Boolean(f.cliente_fijo), persona_fija: Boolean(f.persona_fija) } : null);
   const leerFondo = (id) => fila(db.prepare('SELECT * FROM rotacion_fondo WHERE id = ?').get(Number(id)));
   const piezaDe = (id) => { try { return id ? jarvis.leerPieza(id) : null; } catch { return null; } };
 
@@ -671,7 +694,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     if (!f) throw new RotacionError('Esa pieza ya no está en la rotación');
     if ('activa' in c) db.prepare('UPDATE rotacion_fondo SET activa = ?, revisar = 0 WHERE id = ?').run(c.activa ? 1 : 0, f.id);
     if ('cliente' in c) marcarCliente(f, Boolean(c.cliente), true);
-    if ('persona' in c) ponerPersona(f, String(c.persona || '').trim().slice(0, 80));
+    if ('persona' in c) ponerPersona(f, String(c.persona || '').trim().slice(0, 80), true);
     alCambiar();
     return leerFondo(f.id);
   }
@@ -709,7 +732,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const vale = { foto: esFoto, video: (f) => !esFoto(f), cliente: esCliente, otros: (f) => !esCliente(f) }[tipo] || (() => true);
     return conTipo().filter((f) => (tipo === 'revisar' ? f.revisar : f.revisar ? false : vale(f))).map((f) => {
       const hasta = descansaHasta(f, ap);
-      return { ...conRendimiento(f, ap), transcripcion: undefined, proxima: ultimoPlan.get(f.id) || null, descansaHasta: hasta && hasta > hoy ? hasta : null };
+      return { ...conRendimiento(f, ap), titulo: tituloDe(f), transcripcion: undefined, proxima: ultimoPlan.get(f.id) || null, descansaHasta: hasta && hasta > hoy ? hasta : null };
     }).filter((f) => (nivel === 'descansando' ? f.descansaHasta : nivel === 'sin-datos' ? !f.medida : nivel ? f.nivel === nivel : true))
       .sort((a, b) => (nivel ? (b.ratio ?? 0) - (a.ratio ?? 0) : 0) || b.id - a.id);
   }
@@ -1031,8 +1054,37 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const donde = f.familia ? 'familia = ?' : 'id = ?';
     db.prepare(`UPDATE rotacion_fondo SET cliente = ?, cliente_fijo = ? WHERE ${donde}${fijo ? '' : ' AND cliente_fijo = 0'}`).run(si ? 1 : 0, fijo ? 1 : 0, f.familia || f.id);
   }
-  function ponerPersona(f, nombre) {
-    db.prepare(`UPDATE rotacion_fondo SET persona = ? WHERE ${f.familia ? 'familia = ?' : 'id = ?'}`).run(nombre, f.familia || f.id);
+  function ponerPersona(f, nombre, fija = false) {
+    const donde = f.familia ? 'familia = ?' : 'id = ?';
+    if (fija) db.prepare(`UPDATE rotacion_fondo SET persona = ?, persona_fija = 1 WHERE ${donde}`).run(nombre, f.familia || f.id);
+    else db.prepare(`UPDATE rotacion_fondo SET persona = ? WHERE ${donde} AND persona_fija = 0`).run(nombre, f.familia || f.id);
+  }
+  // El título que tiene ahora en la biblioteca (las stories no tienen uno que sirva)
+  const tituloDe = (f) => {
+    if (!f?.pieza_id || f.story_id) return null;
+    const pz = piezaDe(f.pieza_id);
+    return pz && !String(pz.origen_ref || '').startsWith('story:') ? pz.titulo || null : null;
+  };
+  // Apunta el título que ha visto JARVIS en cada versión de la familia
+  function verTitulos(f) {
+    const filas = f.familia ? rows(db.prepare('SELECT id, pieza_id, story_id FROM rotacion_fondo WHERE familia = ?'), f.familia) : [f];
+    for (const x of filas) db.prepare('UPDATE rotacion_fondo SET titulo_visto = ? WHERE id = ?').run(tituloDe(x) || '', x.id);
+  }
+  // Si el título de la biblioteca ha cambiado desde que JARVIS lo miró, se vuelve a mirar (sin tocar lo que dijiste tú)
+  function titulosCambiados() {
+    let n = 0;
+    const filas = rows(db.prepare(`SELECT f.id, f.familia, f.archivo, f.titulo_visto, COALESCE(p.titulo, '') AS titulo FROM rotacion_fondo f JOIN piezas p ON p.id = f.pieza_id
+      WHERE f.story_id IS NULL AND f.cliente IS NOT NULL AND (f.titulo_visto IS NULL OR f.titulo_visto <> COALESCE(p.titulo, ''))`));
+    for (const r of filas) {
+      db.prepare('UPDATE rotacion_fondo SET titulo_visto = ? WHERE id = ?').run(r.titulo, r.id);
+      if (r.titulo_visto == null || esFoto({ archivo: json(r.archivo, null) })) continue; // marcado a mano sin que JARVIS lo mirara: se apunta el título y ya
+      const donde = r.familia ? 'familia = ?' : 'id = ?';
+      db.prepare(`UPDATE rotacion_fondo SET cliente = CASE WHEN cliente_fijo = 1 THEN cliente ELSE NULL END,
+        persona = CASE WHEN persona_fija = 1 THEN persona ELSE NULL END WHERE ${donde}`).run(r.familia || r.id);
+      n++;
+    }
+    if (n) log(`Rotación: ${n} ${n === 1 ? 'vídeo ha cambiado' : 'vídeos han cambiado'} de título en la biblioteca; JARVIS los vuelve a mirar`);
+    return n;
   }
   // Los nombres ya conocidos, tal cual se escribieron (para que JARVIS use siempre la misma forma)
   const personasConocidas = () => [...new Set(rows(db.prepare("SELECT persona FROM rotacion_fondo WHERE persona IS NOT NULL AND persona <> '' AND cliente = 1")).map((r) => r.persona))];
@@ -1049,6 +1101,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return m;
   }
   async function detectarClientes({ max = 120, lote = 8 } = {}) {
+    try { titulosCambiados(); } catch (e) { log(`Rotación: no se han podido comparar los títulos (${e.message})`); }
     for (const f of conTipo()) {
       if (f.cliente != null) continue;
       if (esFoto(f)) { db.prepare('UPDATE rotacion_fondo SET cliente = 0 WHERE id = ?').run(f.id); continue; }
@@ -1076,6 +1129,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
           marcarCliente(f, r[k].cliente);
           const es = f.cliente_fijo ? f.cliente : r[k].cliente;
           ponerPersona(f, es ? r[k].nombre || '' : '');
+          verTitulos(f);
         });
         revisadas += tanda.length;
         clientes += r.filter((x) => x.cliente).length;
@@ -1209,7 +1263,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const f = leerFondo(pl.fondo_id);
       const r = f ? ap.porFondo.get(f.id) : null;
       const p = piezaDe(pl.pieza_id);
-      return { id: pl.id, hora: p?.hora || pl.hora, clase: f ? (esFoto(f) ? 'foto' : 'video') : null, cliente: esCliente(f), persona: esCliente(f) ? f.persona || null : null, fondo: f ? { id: f.id, descripcion: f.descripcion, archivo: f.archivo, nivel: r?.nivel || null, ratio: r?.ratio ?? null } : null, pieza: p ? { id: p.id, titulo: p.titulo, caption: p.caption, archivo: p.archivos?.[0] || null, ig_estado: p.ig_estado || null, ig_error: p.ig_error || null, ig_permalink: p.ig_permalink || null } : null, error: pl.error };
+      return { id: pl.id, hora: p?.hora || pl.hora, clase: f ? (esFoto(f) ? 'foto' : 'video') : null, cliente: esCliente(f), persona: esCliente(f) ? f.persona || null : null, fondo: f ? { id: f.id, titulo: tituloDe(f), descripcion: f.descripcion, archivo: f.archivo, nivel: r?.nivel || null, ratio: r?.ratio ?? null } : null, pieza: p ? { id: p.id, titulo: p.titulo, caption: p.caption, archivo: p.archivos?.[0] || null, ig_estado: p.ig_estado || null, ig_error: p.ig_error || null, ig_permalink: p.ig_permalink || null } : null, error: pl.error };
     }).sort((a, b) => a.hora.localeCompare(b.hora));
   }
   async function estado() {

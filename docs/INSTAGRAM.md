@@ -420,7 +420,11 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
     del título, el texto o la imagen). Un día nunca lleva dos testimonios del mismo cliente si hay otros, y sale primero
     el cliente que hace más tiempo que no sale; cuando han salido todos, vuelve a empezar con el siguiente vídeo de cada
     uno. El nombre se corrige en la pieza del fondo (el mismo nombre = la misma persona; sin nombre, cada vídeo cuenta
-    como uno distinto). Los días con un cliente repetido se rehacen solos.
+    como uno distinto; el que pones tú ya no lo cambia JARVIS). Los días con un cliente repetido se rehacen solos.
+    **El título manda:** el fondo y el plan enseñan el título que tiene la pieza en la biblioteca. Si le cambias el
+    título (p. ej. le pones el nombre del cliente), en la siguiente vuelta JARVIS vuelve a mirar ese vídeo (y sus
+    versiones) y usa el nombre del título; lo que marcaste tú a mano se respeta. Al actualizar, lo ya mirado cuyo
+    título se cambió después de entrar en el Engine se vuelve a mirar una vez.
     Los clientes que no caben esperan, delante, al siguiente día con hueco. Mientras JARVIS tiene vídeos por mirar, los
     que no ha mirado cuentan como posibles clientes y solo se preparan hoy y mañana (así termina antes de mirar). Si JARVIS se equivoca, en el fondo pulsas
     «Cliente hablando» / «No es cliente» en la pieza y ya no lo cambia. Los días ya programados que tenían clientes
