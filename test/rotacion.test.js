@@ -878,6 +878,46 @@ describe('Contenedores del día', () => {
   });
 });
 
+test('«Aún no han salido» es solo lo nuevo sin programar: las versiones de un vídeo del Laboratorio cuentan como uno', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-cajas-fam-'));
+  try {
+    const db = openDb(':memory:');
+    const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+    const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+    const vid = path.join(dir, 'v.mp4');
+    writeFileSync(vid, 'x');
+    const ahora = new Date('2026-12-10T08:00:00');
+    const rot = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), ahora: () => ahora, esperaMs: 5 });
+    rot.ponerAjustes({ porDia: 1, desde: '10:00', hasta: '20:00', porDelante: 1 });
+    const nueva = async (t) => { const p = jarvis.crearPieza({ titulo: t, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `${t}.mp4`, mime: 'video/mp4' })] }); rot.anadirDeBiblioteca({ piezas: [p.id] }); return rot.fondo().find((x) => x.pieza_id === p.id).id; };
+    const v1 = await nueva('V01-T1');
+    const v2 = await nueva('V01-T2');
+    const v3 = await nueva('V01-T3');
+    for (const [k, id] of [v1, v2, v3].entries()) db.prepare("UPDATE rotacion_fondo SET familia = 'motor:1:1', orden = ? WHERE id = ?").run(k * 100, id);
+    await nueva('Otro 1');
+    await nueva('Otro 2');
+    await nueva('Otro 3');
+    await rot.ciclo();
+    const programadas = new Set([...rot.verPlan('2026-12-10'), ...rot.verPlan('2026-12-11')].map((x) => x.fondo?.id));
+    assert.equal(programadas.size, 2);
+    // El fallo de antes: una versión en «Aún no han salido» con otra del mismo vídeo ya programada
+    const fam = [v1, v2, v3];
+    const famProgramada = fam.some((id) => programadas.has(id));
+    const libre = fam.find((id) => !programadas.has(id));
+    assert.ok(famProgramada, 'una versión del vídeo del Laboratorio está programada');
+    db.prepare("INSERT OR REPLACE INTO rotacion_caja (fondo_id, caja, orden) VALUES (?, 'nuevo', 0)").run(libre);
+    rot.llenarCajas();
+    const c = rot.verCajas();
+    const enCajas = [...c.nuevo, ...c.stories, ...c.publicacion, ...c.repe].map((x) => x.id);
+    for (const id of enCajas) assert.ok(!programadas.has(id), 'lo programado no está en los contenedores');
+    assert.ok(!fam.some((id) => enCajas.includes(id)), 'ni otra versión del mismo vídeo');
+    assert.equal(new Set(enCajas).size, enCajas.length);
+    assert.throws(() => rot.meterEnCaja([libre]), /Otra versión/);
+    const nuevo = [...c.nuevo, ...c.publicacion];
+    assert.ok(nuevo.length >= 1 && nuevo.every((x) => x.titulo.startsWith('Otro')), 'lo nuevo sin programar sí está (lo que no cupo, delante, en publicación)');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 describe('Tipos de contenido: cada día alterna testimonio, reflexión, éxito, tú hablando…', () => {
   test('el nombre delante del guion es el cliente; los tipos se reparten y se alternan', () => {
     assert.equal(personaDelTitulo('Rober - Beneficio personal'), 'Rober');

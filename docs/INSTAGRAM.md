@@ -411,7 +411,9 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
     entiende sola y vale otro día; le pone un nombre corto, que es el que verás en la biblioteca y el calendario), si
     **no sirve** (cuentas atrás, «hoy a las…», encuestas, reposts… → Residuos) o si **duda** (→ Pendiente). Lo que
     añades de la biblioteca o del Laboratorio pasa directo a su contenedor.
-  - **Clasificados:** *Stories de hoy* y *Aún no han salido* (lo nuevo: sale delante, apartando republicaciones) y
+  - **Clasificados:** *Stories de hoy* y *Aún no han salido* (lo nuevo que aún no está programado ni ha salido nunca: sale delante, apartando
+    republicaciones; las versiones de un mismo vídeo del Laboratorio cuentan como uno solo, así que si una ya está
+    programada o ha salido, ninguna aparece aquí) y
     *Ya publicadas* (las republicaciones que el Engine propone para los huecos libres que quedan, con la mezcla y los
     turnos de clientes). En cada uno puedes cambiar el orden (↑ ↓: lo de arriba sale antes), darle a una su día y su
     hora (🕒) o mandarla a Residuos (✕). Desde el fondo, «Al contenedor» mete una pieza concreta.

@@ -1484,18 +1484,29 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const porId = new Map(conTipo().map((f) => [f.id, f]));
     const caja = new Map(rows(db.prepare('SELECT * FROM rotacion_caja')).map((r) => [r.fondo_id, r]));
     const quitar = db.prepare('DELETE FROM rotacion_caja WHERE fondo_id = ?');
-    // Fuera lo que ya no vale: borrado, pausado, ya programado o quitado por ti
-    for (const [id] of caja) {
+    // Las versiones de un mismo vídeo del Laboratorio son una sola pieza: si una ya está programada, ninguna está
+    // libre, y si una ya ha salido, el vídeo ya no es nuevo
+    const famDe = (f) => (f.familia ? `fam:${f.familia}` : `id:${f.id}`);
+    const colaFam = new Set([...cola].map((id) => porId.get(id)).filter(Boolean).map(famDe));
+    const vecesFam = new Map();
+    for (const f of porId.values()) vecesFam.set(famDe(f), (vecesFam.get(famDe(f)) || 0) + (f.veces || 0));
+    const cajaF = (f) => (vecesFam.get(famDe(f)) ? 'repe' : cajaDe(f));
+    // Fuera lo que ya no vale: borrado, pausado, ya programado (o programada otra versión del mismo vídeo), quitado
+    // por ti o repetido (dos versiones del mismo vídeo)
+    const vistas = new Set();
+    for (const r of [...caja.values()].sort((a, b) => a.orden - b.orden || a.fondo_id - b.fondo_id)) {
+      const id = r.fondo_id;
       const f = porId.get(id);
-      if (!f || !f.activa || f.revisar || cola.has(id) || fuera.has(id)) { quitar.run(id); caja.delete(id); }
+      if (!f || !f.activa || f.revisar || cola.has(id) || colaFam.has(famDe(f)) || fuera.has(id) || vistas.has(famDe(f))) { quitar.run(id); caja.delete(id); continue; }
+      vistas.add(famDe(f));
     }
     // Lo que sale a lo largo del día cambia de contenedor (p. ej. lo nuevo que ya se publicó vuelve como republicación)
-    for (const [id, r] of caja) { const k = cajaDe(porId.get(id)); if (r.caja !== 'publicacion' && k !== r.caja) { db.prepare('UPDATE rotacion_caja SET caja = ? WHERE fondo_id = ?').run(k, id); r.caja = k; } }
+    for (const [id, r] of caja) { const k = cajaF(porId.get(id)); if (r.caja !== 'publicacion' && k !== r.caja) { db.prepare('UPDATE rotacion_caja SET caja = ? WHERE fondo_id = ?').run(k, id); r.caja = k; } }
     let orden = Math.max(0, ...[...caja.values()].map((r) => r.orden)) + 1;
     const poner = db.prepare('INSERT OR IGNORE INTO rotacion_caja (fondo_id, caja, orden) VALUES (?, ?, ?)');
     const libresF = agrupar(conTipo(), new Set([...cola, ...fuera])).filter((f) => f.activa && !f.revisar);
     // Las stories de hoy y lo que aún no ha salido entran todas
-    for (const f of libresF.filter((x) => !x.veces)) if (!caja.has(f.id)) { poner.run(f.id, cajaDe(f), orden++); caja.set(f.id, { fondo_id: f.id, caja: cajaDe(f), fijo: 0 }); }
+    for (const f of libresF.filter((x) => !x.veces)) if (!caja.has(f.id) && !vistas.has(famDe(f))) { poner.run(f.id, cajaDe(f), orden++); caja.set(f.id, { fondo_id: f.id, caja: cajaDe(f), fijo: 0 }); vistas.add(famDe(f)); }
     // Lo ya publicado: tantas como huecos libres quedan después de lo nuevo (con la mezcla y los turnos de clientes)
     const nuevas = [...caja.values()].filter((r) => r.caja !== 'repe').length;
     const auto = rows(db.prepare("SELECT * FROM rotacion_caja WHERE caja = 'repe' AND fijo = 0 AND fecha IS NULL ORDER BY orden DESC, fondo_id DESC"));
@@ -1506,10 +1517,10 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const falta = quiero - auto.length;
     if (!falta) return;
     const ap = c.aprender ? aprendizaje() : null;
-    const pool = libresF.filter((f) => f.veces && !caja.has(f.id)).map((f) => ({ ...conRendimiento(paraMezcla(f), ap), clase: esFoto(f) ? 'foto' : 'video' }));
+    const pool = libresF.filter((f) => f.veces && !caja.has(f.id) && !vistas.has(famDe(f))).map((f) => ({ ...conRendimiento(paraMezcla(f), ap), clase: esFoto(f) ? 'foto' : 'video' }));
     const turnos = ordenClientes(pool.filter(esCliente), ultimaPorPersona());
     const otros = elegir({ fondo: pool.filter((f) => !esCliente(f)), n: falta, aprender: Boolean(ap?.activo), fecha: sumar(dia(), 1) }).elegidos;
-    const ya = [...caja.keys()].map((id) => paraMezcla(porId.get(id))).filter((f) => f && f.veces);
+    const ya = [...caja.keys()].map((id) => paraMezcla(porId.get(id))).filter((f) => f && vecesFam.get(famDe(f)));
     const yaC = ya.filter(esCliente).length;
     const tope = Math.max(1, Math.ceil((ya.length + falta) / Math.max(1, cuantosTipos(pool.filter((f) => f.activa)))));
     const mz = mezclar({ elegidos: [...turnos, ...otros], n: falta, yaClientes: yaC, yaOtros: ya.length - yaC, tope });
@@ -1547,6 +1558,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const f = leerFondo(id);
       if (!f) continue;
       if (cola.has(f.id)) throw new RotacionError(`«${nombreReel(f)}» ya está programada`);
+      if (f.familia && [...cola].some((id) => leerFondo(id)?.familia === f.familia)) throw new RotacionError(`Otra versión de «${nombreReel(f)}» ya está programada`);
       db.prepare('DELETE FROM rotacion_caja_fuera WHERE fondo_id = ?').run(f.id);
       if (!f.activa || f.revisar || f.util == null) db.prepare('UPDATE rotacion_fondo SET activa = 1, revisar = 0, util = 1 WHERE id = ?').run(f.id);
       db.prepare('INSERT INTO rotacion_caja (fondo_id, caja, orden, fijo) VALUES (?, ?, ?, 1) ON CONFLICT(fondo_id) DO UPDATE SET fijo = 1').run(f.id, cajaDe(f), orden++);
