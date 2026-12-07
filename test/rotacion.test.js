@@ -113,6 +113,7 @@ describe('Rotación', () => {
         pedidos.push(prompt);
         if (/herramienta Read/.test(prompt)) for (const f of prompt.match(/\S+\.(?:jpg|jpeg|png)/g) || []) assert.ok(existsSync(f), 'la imagen existe mientras JARVIS la mira');
         if (/CLIENTE hablando/.test(prompt)) return JSON.stringify({ clientes: prompt.split('\n').filter((l) => /^\d+\. /.test(l)).map((l) => /Hablando/.test(l)) });
+        if (/Se quieren republicar como reels/.test(prompt)) return JSON.stringify({ stories: prompt.split('\n').filter((l) => /^\d+\. /.test(l)).map(() => ({ decision: 'sirve', nombre: 'Mi resultado del mes', motivo: 'se entiende sola' })) });
         const n = Number(prompt.match(/para cada uno de estos (\d+) reels/)[1]);
         return JSON.stringify({ captions: [...Array(n)].map((_, i) => `Gancho ${i + 1}`) });
       };
@@ -172,6 +173,7 @@ describe('Rotación', () => {
       const porPieza = (p) => rot.fondo().find((f) => f.pieza_id === p.id);
       assert.deepEqual([porPieza(p1).cliente, porPieza(p2).cliente, porPieza(p3).cliente, story.cliente], [false, true, false, false], 'JARVIS ve que en «Hablando» sale un cliente; las fotos nunca lo son');
       assert.equal(jarvis.leerPieza(story.pieza_id).carpeta, 'Stories/2026-12-04');
+      assert.equal(jarvis.leerPieza(story.pieza_id).titulo, 'Mi resultado del mes', 'JARVIS la mira en la entrada y le pone nombre');
       const manana = rot.verPlan('2026-12-06');
       assert.equal(manana.length, 4);
       assert.deepEqual(new Set(manana.map((x) => x.fondo.id)), new Set(rot.fondo().map((f) => f.id)), 'la story nueva + lo ya publicado, que vuelve a la cola');
@@ -753,6 +755,99 @@ describe('Testimonios por turnos de cliente', () => {
       assert.equal(f.find((x) => x.pieza_id === p1.id).cliente, null, 'renombrado después: se vuelve a mirar');
       assert.equal(f.find((x) => x.pieza_id === p2.id).persona, 'Bea', 'sin tocar: se queda como estaba');
       assert.equal(db.prepare('SELECT titulo_visto FROM rotacion_fondo WHERE pieza_id = ?').get(p2.id).titulo_visto, 'Sin tocar');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('Contenedores del día', () => {
+  test('durante el día se juntan stories, lo nuevo y lo publicado; a la hora de programar sale todo, con tu orden y tus horas', { timeout: 90_000 }, async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-cajas-'));
+    try {
+      const db = openDb(':memory:');
+      const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+      const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+      const vid = path.join(dir, 'v.mp4');
+      writeFileSync(vid, 'x');
+      const ahora = new Date('2026-12-10T09:00:00');
+      const redactar = async ({ prompt }) => {
+        if (/CLIENTE hablando/.test(prompt)) return JSON.stringify({ clientes: prompt.split('\n').filter((x) => /^\d+\. /.test(x)).map(() => ({ cliente: false, nombre: null })) });
+        if (/Se quieren republicar como reels/.test(prompt)) return JSON.stringify({ stories: prompt.split('\n').filter((x) => /^\d+\. /.test(x)).map((x) => (/cuenta atrás/.test(x) ? { decision: 'no', motivo: 'solo vale ese día' } : /quizá/.test(x) ? { decision: 'duda', motivo: 'depende de otra story' } : { decision: 'sirve', nombre: 'Consejo del día' })) });
+        const n = Number(prompt.match(/para cada uno de estos (\d+) reels/)[1]);
+        return JSON.stringify({ captions: [...Array(n)].map((_, i) => `C${i}`) });
+      };
+      const rot = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), redactar, ahora: () => ahora, esperaMs: 5 });
+      rot.ponerAjustes({ porDia: 3, desde: '10:00', hasta: '20:00', porDelante: 2, ingesta: '23:00' });
+      const nueva = async (t) => { const p = jarvis.crearPieza({ titulo: t, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `${t}.mp4`, mime: 'video/mp4' })] }); rot.anadirDeBiblioteca({ piezas: [p.id] }); return rot.fondo().find((x) => x.pieza_id === p.id).id; };
+      for (let i = 1; i <= 8; i++) await nueva(`Viejo ${i}`);
+      await rot.ciclo(); // los 3 días por delante programados con lo que había (queda un hueco)
+      const enPlan = () => db.prepare('SELECT COUNT(*) AS n FROM rotacion_plan WHERE pieza_id IS NOT NULL').get().n;
+      const antes = enPlan();
+      assert.equal(antes, 8);
+      // Pasa el día: entra contenido nuevo y una story; nada se programa hasta la hora
+      const n1 = await nueva('Nuevo 1');
+      const n2 = await nueva('Nuevo 2');
+      const n3 = await nueva('Nuevo 3');
+      const st = await nueva('Story de hoy');
+      db.prepare("UPDATE rotacion_fondo SET story_id = 'S1' WHERE id = ?").run(st);
+      // Tres stories en la entrada: JARVIS las mira y las clasifica
+      const entrada = {};
+      for (const [k, desc] of [['sirve', 'un consejo'], ['no', 'cuenta atrás para el directo'], ['duda', 'quizá siga en otra']]) {
+        entrada[k] = await nueva(`Story ${k}`);
+        db.prepare('UPDATE rotacion_fondo SET story_id = ?, util = NULL, descripcion = ? WHERE id = ?').run(`E-${k}`, desc, entrada[k]);
+      }
+      assert.equal(rot.verCajas().entrada.length, 3, 'en el contenedor general, sin mirar');
+      ahora.setHours(12, 0);
+      await rot.vuelta();
+      assert.equal(enPlan(), antes);
+      const cj = rot.verCajas();
+      assert.deepEqual(cj.entrada, []);
+      assert.ok(cj.stories.some((x) => x.id === entrada.sirve));
+      assert.deepEqual(cj.pendiente.map((x) => [x.id, x.motivo]), [[entrada.duda, 'depende de otra story']], 'la dudosa espera a que decidas');
+      assert.deepEqual(cj.residuos.map((x) => [x.id, x.motivo]), [[entrada.no, 'JARVIS: solo vale ese día']]);
+      rot.quitarDeCaja([entrada.duda]); // decides que no
+      rot.vaciarResiduos([entrada.no]);
+      assert.equal(rot.fondo().some((x) => x.id === entrada.no), false, 'vaciar residuos la borra del todo');
+      rot.quitarDeCaja([entrada.sirve]);
+      assert.equal(enPlan(), antes, 'durante el día no se programa nada nuevo');
+      let c = rot.verCajas();
+      assert.deepEqual(c.stories.map((x) => x.titulo), ['Story de hoy']);
+      assert.deepEqual(c.nuevo.map((x) => x.titulo), ['Nuevo 1', 'Nuevo 2', 'Nuevo 3']);
+      assert.deepEqual(c.residuos.map((x) => x.titulo).sort(), ['Story duda', 'Story sirve']);
+      assert.equal(c.repe.length, 0, 'el hueco que queda es para lo nuevo: no hace falta republicar nada');
+      // Quitas uno, cambias el orden y a otro le das tu hora
+      rot.quitarDeCaja([n2]);
+      rot.ordenarCaja([n3, n1]);
+      rot.horaEnCaja(n1, { fecha: '2026-12-12', hora: '21:37' });
+      assert.throws(() => rot.horaEnCaja(n3, { fecha: '2026-12-09', hora: '10:00' }), /ya ha pasado/);
+      await rot.vuelta();
+      c = rot.verCajas();
+      assert.deepEqual(c.nuevo.map((x) => x.titulo), ['Nuevo 3', 'Nuevo 1']);
+      assert.deepEqual(c.residuos.map((x) => [x.titulo, x.motivo]).filter((x) => x[0] === 'Nuevo 2'), [['Nuevo 2', 'lo has quitado tú']], 'lo quitado va a residuos y no vuelve a entrar solo');
+      // Al día siguiente hay huecos: se proponen republicaciones para llenarlos
+      ahora.setDate(11); ahora.setHours(9, 0);
+      await rot.vuelta();
+      c = rot.verCajas();
+      assert.equal(c.repe.length, (await rot.estado()).libres - c.stories.length - c.nuevo.length);
+      assert.ok(c.repe.length > 0);
+      // A la hora de programar
+      ahora.setHours(23, 0);
+      const r = await rot.ciclo();
+      assert.equal(r.manuales, 1);
+      const pl = (id) => db.prepare('SELECT fecha, hora FROM rotacion_plan WHERE fondo_id = ? AND pieza_id IS NOT NULL').all(id);
+      assert.deepEqual(pl(n1).map((x) => [x.fecha, x.hora]), [['2026-12-12', '21:37']], 'a tu hora');
+      assert.equal(pl(n3).length, 1);
+      assert.equal(pl(st).length, 1);
+      assert.equal(pl(n2).length, 0, 'lo quitado no se programa');
+      c = rot.verCajas();
+      assert.ok(c.residuos.some((x) => x.titulo === 'Nuevo 2'), 'sigue en residuos hasta que lo recuperes');
+      assert.deepEqual(c.publicacion.map((x) => x.titulo), [], 'todo ha cabido');
+      assert.ok(c.reparto.total >= 4 && c.reparto.items.some((x) => x.titulo === 'Nuevo 1' && x.hora === '21:37'), 'el contenedor de publicación dice qué ha repartido y dónde');
+      rot.devolverACaja([n2]);
+      assert.deepEqual(rot.verCajas().nuevo.map((x) => x.titulo), ['Nuevo 2']);
+      assert.equal(rot.verCajas().residuos.length, 2);
+      // Lo que metes tú a mano
+      const viejo = rot.fondo().find((x) => x.veces && !pl(x.id).some((y) => y.fecha >= '2026-12-11') && !rot.verCajas().repe.some((z) => z.id === x.id));
+      if (viejo) { rot.meterEnCaja([viejo.id]); assert.ok(rot.verCajas().repe.some((x) => x.id === viejo.id && x.fijo)); }
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

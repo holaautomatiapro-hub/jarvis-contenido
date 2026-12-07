@@ -398,6 +398,27 @@ Antes se llamaba «Rotación» (por dentro, las rutas siguen siendo `/api/rotaci
 
 Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin nadie detrás.
 
+- **Los contenedores del día** (lo primero que ves en el Engine; sustituyen a «Hoy / Mañana», que se ve en el
+  calendario). Durante el día se va juntando lo que se programará, y a la hora de Ajustes («Programar cada día a las»,
+  23:00 por defecto) se programa:
+  - **Entrada:** todo lo que llega. Las stories se traen cada hora; JARVIS mira cada una y decide si **sirve** (se
+    entiende sola y vale otro día; le pone un nombre corto, que es el que verás en la biblioteca y el calendario), si
+    **no sirve** (cuentas atrás, «hoy a las…», encuestas, reposts… → Residuos) o si **duda** (→ Pendiente). Lo que
+    añades de la biblioteca o del Laboratorio pasa directo a su contenedor.
+  - **Clasificados:** *Stories de hoy* y *Aún no han salido* (lo nuevo: sale delante, apartando republicaciones) y
+    *Ya publicadas* (las republicaciones que el Engine propone para los huecos libres que quedan, con la mezcla y los
+    turnos de clientes). En cada uno puedes cambiar el orden (↑ ↓: lo de arriba sale antes), darle a una su día y su
+    hora (🕒) o mandarla a Residuos (✕). Desde el fondo, «Al contenedor» mete una pieza concreta.
+  - **Publicación:** a la hora de programar, todo lo clasificado pasa aquí y se reparte en el calendario (primero lo
+    que tiene tu hora; luego lo nuevo y las stories delante; lo publicado en los huecos libres), con el nombre de su
+    reel. Muestra lo que repartió la última vez y dónde; lo que no cupo espera aquí, delante de todo, a la siguiente.
+  - **Pendiente:** lo que JARVIS no sabe si sirve (con el motivo). Tú decides: «Sirve» o «A residuos».
+  - **Residuos:** lo que no sirve o no quieres. No se programa; «Recuperar» lo devuelve y «Vaciar residuos» lo borra
+    del Engine (las stories, también de la biblioteca, y no se vuelven a traer).
+  - Cada 15 minutos, sin programar nada nuevo, el Engine marca lo pendiente para Instagram, mira la entrada y los
+    clientes, arregla los días mal repartidos de hoy y mañana con lo ya publicado y va llenando los contenedores.
+    **Programar ahora** hace al momento lo de la hora de programar.
+
 - **El fondo:** lo que entra en el Engine. Cada noche entran solas las stories del día (se guardan también en la
   biblioteca, en `Stories/<fecha>`), y puedes añadir lo que ya tengas en la biblioteca («Añadir de la biblioteca»).
   Todo entra directo, sin clasificar: no hay tipos. Lo que no quieras que salga lo pausas o lo eliminas (las stories

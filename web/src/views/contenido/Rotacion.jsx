@@ -23,7 +23,6 @@ function Chip({ clase, cliente, persona }) {
 export default function Rotacion() {
   const [d, recargar, error] = useRecurso('/api/rotacion', null);
   const [aviso, setAviso] = useState(null);
-  const [cual, setCual] = useState('hoy');
   const [verFondo, setVerFondo] = useState(null);
   const [anadiendo, setAnadiendo] = useState(false);
   const hacer = async (fn, ok) => {
@@ -32,7 +31,6 @@ export default function Rotacion() {
   };
   if (!d) return <div className="panel panel-pad vacio">{error ? `No se ha podido cargar el Reel AI Engine: ${error}` : 'Cargando…'}</div>;
   const a = d.ajustes;
-  const plan = cual === 'hoy' ? d.hoy : d.manana;
 
   return (
     <div className="rot">
@@ -50,8 +48,8 @@ export default function Rotacion() {
         </div>
         <div className="motor-fila">
           <button className="btn btn-sec" disabled={d.trabajando} onClick={() => hacer(() => api('/api/rotacion/ingerir', { method: 'POST' }), (r) => `${r.nuevas} stories nuevas en la biblioteca y en el fondo (${r.yaEstaban} ya estaban). Entran delante en la cola.`)}><Icon name="publish" size={14} style={{ transform: 'rotate(180deg)' }} />Traer las stories de hoy</button>
-          <button className="btn" disabled={d.trabajando} title="Pone delante lo nuevo y llena ya todos los huecos libres hasta los días por delante de Ajustes" onClick={() => hacer(() => api('/api/rotacion/ciclo', { method: 'POST' }), 'Programando: lo nuevo va delante y se llenan los huecos libres. Lo verás aparecer aquí y en el calendario.')}>
-            <Icon name="calendar" size={14} />{d.trabajando ? 'Programando…' : 'Programar ya'}
+          <button className="btn" disabled={d.trabajando} title={`No hace falta: se hace solo cada día a las ${a.ingesta}. Esto pasa ya lo de los contenedores al de publicación, que lo reparte en el calendario.`} onClick={() => hacer(() => api('/api/rotacion/ciclo', { method: 'POST' }), 'Programando: el contenedor de publicación reparte lo nuevo delante y lo publicado en los huecos libres. Lo verás en el calendario.')}>
+            <Icon name="calendar" size={14} />{d.trabajando ? 'Programando…' : 'Programar ahora'}
           </button>
         </div>
         {!a.activa && <small className="t-dim">Antes de ponerlo en marcha, quita la programación que hace Grok para no publicar dos veces.</small>}
@@ -63,36 +61,9 @@ export default function Rotacion() {
       </div>
       {aviso && <div className={`aviso ${aviso.tipo}`}>{aviso.texto}</div>}
 
-      <div className="rot-dos">
-        <div className="panel panel-pad">
-          <div className="panel-head">
-            <div className="seg">
-              <button className={cual === 'hoy' ? 'on' : ''} onClick={() => setCual('hoy')}>Hoy</button>
-              <button className={cual === 'manana' ? 'on' : ''} onClick={() => setCual('manana')}>Mañana</button>
-            </div>
-            <small className="t-dim">{fechaBonita(plan.fecha)} · {plan.plan.length} publicaciones</small>
-          </div>
-          {!plan.plan.length ? <div className="vacio">{cual === 'hoy' ? 'Hoy no hay publicaciones del Engine.' : a.activa ? 'Se programa solo en unos minutos (o pulsa «Programar ya»).' : 'Pulsa «Programar ya» o pon el Engine en marcha.'}</div> : (
-            <div className="rot-plan">
-              {plan.plan.map((x) => (
-                <div key={x.id} className={`rot-fila ${x.pieza?.ig_estado || (x.error ? 'error' : '')}`}>
-                  <b className="rot-hora">{x.hora}</b>
-                  <Mini a={x.pieza?.archivo || x.fondo?.archivo} />
-                  <div className="rot-txt">
-                    <span className="rot-chips"><Chip clase={x.clase} cliente={x.cliente} persona={x.persona} />{x.fondo?.nivel === 'top' && <span className="rot-nivel top" title={`Va ×${String(x.fondo.ratio).replace('.', ',')} frente a la media`}>★ de las que mejor van</span>}</span>
-                    {x.fondo?.titulo && <small className="t-dim">{x.fondo.titulo}</small>}
-                    <small>{x.error || x.pieza?.ig_error || (x.pieza?.caption || '').split('\n')[0] || x.fondo?.descripcion || ''}</small>
-                  </div>
-                  <span className="rot-est">
-                    {x.pieza?.ig_estado === 'publicado' ? (x.pieza.ig_permalink ? <a href={x.pieza.ig_permalink} target="_blank" rel="noreferrer">Publicado ↗</a> : 'Publicado')
-                      : x.pieza?.ig_estado === 'procesando' ? 'Publicando…' : x.pieza?.ig_estado === 'error' || x.error ? 'Error' : 'Programado'}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+      {d.cajas && <Contenedores d={d} hacer={hacer} />}
 
+      <div className="rot-abajo">
         <div className="rot-lado">
           <div className="panel panel-pad">
             <div className="panel-head"><span className="label">El fondo</span><button className="btn" onClick={() => setAnadiendo(true)}><Icon name="plus" size={14} />Añadir de la biblioteca</button></div>
@@ -116,6 +87,123 @@ export default function Rotacion() {
   );
 }
 
+// ---------- Los contenedores: entrada → clasificados → publicación (a la hora de Ajustes), y pendiente / residuos ----------
+const CAJAS = {
+  entrada: { nombre: 'Entrada', color: '#8b5cf6', ayuda: 'Todo lo que llega. JARVIS lo mira y lo clasifica.' },
+  stories: { nombre: 'Stories de hoy', color: '#ec4899', ayuda: 'Stories que sirven: salen delante como reels.' },
+  nuevo: { nombre: 'Aún no han salido', color: '#3d8bff', ayuda: 'Lo nuevo: entra delante, apartando republicaciones.' },
+  repe: { nombre: 'Ya publicadas', color: '#f59e0b', ayuda: 'Vuelven a los huecos libres que quedan.' },
+  publicacion: { nombre: 'Publicación', color: '#10b981', ayuda: 'Lo reparte en el calendario y le pone su nombre.' },
+  pendiente: { nombre: 'Pendiente', color: '#f97316', ayuda: 'JARVIS no sabe si sirve: decide tú.' },
+  residuos: { nombre: 'Residuos', color: '#6b7280', ayuda: 'Lo que no sirve o no quieres. No se programa.' },
+};
+const diaCorto = (f) => new Date(`${f}T12:00:00`).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' });
+
+function Contenedores({ d, hacer }) {
+  const c = d.cajas;
+  const a = d.ajustes;
+  const post = (ruta, ids, ok) => hacer(() => api(`/api/rotacion/cajas/${ruta}`, { method: 'POST', body: { ids } }), ok);
+  const mover = (k, id, paso) => {
+    const l = c[k].map((x) => x.id);
+    const i = l.indexOf(id);
+    const j = i + paso;
+    if (i < 0 || j < 0 || j >= l.length) return;
+    [l[i], l[j]] = [l[j], l[i]];
+    hacer(() => api('/api/rotacion/cajas/orden', { method: 'PUT', body: { ids: l } }));
+  };
+  const clasificadas = c.stories.length + c.nuevo.length + c.repe.length;
+  const r = c.reparto;
+  return (
+    <div className="panel panel-pad rot-cajas-panel">
+      <div className="panel-head">
+        <span className="label">Contenedores del día</span>
+        <small className="t-dim">Hoy a las <b>{a.ingesta}</b> {a.activa ? '' : '(con el Engine en marcha) '}pasa todo lo clasificado ({clasificadas}) al contenedor de publicación{d.libres != null ? ` · ${d.libres} huecos libres en los ${a.porDelante} días por delante` : ''}</small>
+      </div>
+      <div className="rot-flujo">
+        <Caja k="entrada" items={c.entrada} vacio="Nada esperando: lo nuevo pasa directo a su contenedor." acciones={(x) => (<>
+          <button className="chip" onClick={() => post('devolver', [x.id])} title="Sirve: a su contenedor">✓ Sirve</button>
+          <button className="chip" onClick={() => post('quitar', [x.id])} title="A residuos">✕</button>
+        </>)} />
+        <span className="rot-flecha" aria-hidden="true">→</span>
+        <div className="rot-clasif">
+          {['stories', 'nuevo', 'repe'].map((k) => (
+            <Caja key={k} k={k} items={c[k]} ordenable onMover={(id, p) => mover(k, id, p)} hacer={hacer} onQuitar={(id) => post('quitar', [id])}
+              vacio={k === 'stories' ? 'Sin stories nuevas hoy.' : k === 'nuevo' ? 'Nada nuevo. Añade de la biblioteca o del Laboratorio.' : 'No hace falta republicar: no quedan huecos.'} />
+          ))}
+        </div>
+        <span className="rot-flecha" aria-hidden="true">→</span>
+        <Caja k="publicacion" items={c.publicacion} ordenable onMover={(id, p) => mover('publicacion', id, p)} hacer={hacer} onQuitar={(id) => post('quitar', [id])}
+          vacio="Vacío hasta la hora de programar."
+          pie={r && (
+            <div className="rot-reparto">
+              <small className="t-dim">Última vez, {new Date(r.cuando).toLocaleString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}: {r.total} {r.total === 1 ? 'repartida' : 'repartidas'}</small>
+              {r.items.slice(0, 6).map((x, i) => <small key={i} className="rot-reparto-it"><b>{diaCorto(x.fecha)} {x.hora}</b> {x.titulo}</small>)}
+              {r.total > 6 && <small className="t-dim">… y {r.total - 6} más (en el calendario)</small>}
+            </div>
+          )} />
+      </div>
+      <div className="rot-revisar-fila">
+        <Caja k="pendiente" items={c.pendiente} vacio="Nada que revisar." acciones={(x) => (<>
+          <button className="chip on" onClick={() => post('devolver', [x.id])}>✓ Sirve</button>
+          <button className="chip" onClick={() => post('quitar', [x.id])}>A residuos</button>
+        </>)} />
+        <Caja k="residuos" items={c.residuos} vacio="Vacío." acciones={(x) => <button className="chip" onClick={() => post('devolver', [x.id])}>Recuperar</button>}
+          pie={c.residuos.length > 0 && <button className="btn btn-sec" onClick={() => window.confirm(`¿Vaciar residuos? Las ${c.residuos.length} piezas salen del Engine (las stories se borran de la biblioteca y no se vuelven a traer).`) && hacer(() => api('/api/rotacion/cajas/vaciar', { method: 'POST', body: {} }), (x) => `${x.borradas} borradas.`)}><Icon name="trash" size={14} />Vaciar residuos</button>} />
+      </div>
+    </div>
+  );
+}
+
+function Caja({ k, items, vacio, acciones, ordenable, onMover, onQuitar, hacer, pie }) {
+  const def = CAJAS[k];
+  return (
+    <div className={`rot-caja rot-caja-${k}`} style={{ '--c': def.color }}>
+      <div className="rot-caja-cab"><b>{def.nombre}</b><span className="rot-caja-n">{items.length}</span></div>
+      <small className="t-dim rot-caja-ayuda">{def.ayuda}</small>
+      <div className="rot-caja-lista">
+        {!items.length && <small className="t-dim rot-caja-vacio">{vacio}</small>}
+        {items.map((x, i) => <ItemCaja key={x.id} x={x} primero={i === 0} ultimo={i === items.length - 1} acciones={acciones} ordenable={ordenable} onMover={onMover} onQuitar={onQuitar} hacer={hacer} />)}
+      </div>
+      {pie}
+    </div>
+  );
+}
+
+function ItemCaja({ x, primero, ultimo, acciones, ordenable, onMover, onQuitar, hacer }) {
+  const [hora, setHora] = useState(null); // { fecha, hora } mientras la editas
+  const guardar = (v) => hacer(() => api(`/api/rotacion/cajas/${x.id}`, { method: 'PATCH', body: v })).then((r) => r && setHora(null));
+  const manana = (() => { const t = new Date(); t.setDate(t.getDate() + 1); return t.toLocaleDateString('sv-SE'); })();
+  return (
+    <div className="rot-item">
+      <Mini a={x.archivo} />
+      <div className="rot-item-txt">
+        <span className="rot-item-titulo" title={x.titulo}>{x.titulo}</span>
+        <span className="rot-item-fila">
+          <span className="rot-chips"><Chip clase={x.clase} cliente={x.cliente} persona={x.persona} />{x.fecha && <span className="rot-chip" style={{ '--c': '#10b981' }} title="A la hora que has elegido">🕒 {diaCorto(x.fecha)} {x.hora}</span>}</span>
+        <span className="rot-item-acc">
+          {acciones ? acciones(x) : (<>
+            {ordenable && <button className="icon-btn" disabled={primero} onClick={() => onMover(x.id, -1)} title="Antes" aria-label="Subir">↑</button>}
+            {ordenable && <button className="icon-btn" disabled={ultimo} onClick={() => onMover(x.id, 1)} title="Después" aria-label="Bajar">↓</button>}
+            <button className="icon-btn" onClick={() => setHora(hora ? null : { fecha: x.fecha || manana, hora: x.hora || '12:00' })} title="Elegir día y hora" aria-label="Elegir día y hora">🕒</button>
+            <button className="icon-btn" onClick={() => onQuitar(x.id)} title="A residuos" aria-label="A residuos">✕</button>
+          </>)}
+        </span>
+        </span>
+        {x.motivo && <small className="t-dim">{x.motivo}</small>}
+        {hora && (
+          <span className="rot-item-hora">
+            <input className="campo" type="date" value={hora.fecha} onChange={(e) => setHora({ ...hora, fecha: e.target.value })} />
+            <input className="campo" type="time" value={hora.hora} onChange={(e) => setHora({ ...hora, hora: e.target.value })} />
+            <button className="chip on" onClick={() => guardar(hora)}>Guardar</button>
+            {x.fecha && <button className="chip" onClick={() => guardar({ fecha: null, hora: null })} title="Que la ponga el Engine">Sin hora</button>}
+            <button className="chip" onClick={() => setHora(null)}>✕</button>
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Ajustes({ a, hacer }) {
   const [f, setF] = useState(a);
   useEffect(() => { setF(a); }, [JSON.stringify(a)]);
@@ -128,7 +216,7 @@ function Ajustes({ a, hacer }) {
         <label className="lab-campo"><span className="label">Desde</span><input className="campo" type="time" value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} /></label>
         <label className="lab-campo"><span className="label">Hasta</span><input className="campo" type="time" value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} /></label>
         <label className="lab-campo"><span className="label">Días por delante</span><input className="campo" type="number" min={1} max={30} value={f.porDelante ?? 7} onChange={(e) => setF({ ...f, porDelante: Number(e.target.value) })} /></label>
-        <label className="lab-campo"><span className="label">Stories cada noche a las</span><input className="campo" type="time" value={f.ingesta} onChange={(e) => setF({ ...f, ingesta: e.target.value })} /></label>
+        <label className="lab-campo"><span className="label">Programar cada día a las</span><input className="campo" type="time" value={f.ingesta} onChange={(e) => setF({ ...f, ingesta: e.target.value })} /></label>
         <label className="lab-campo lab-ancho"><span className="label">Objetivo del mes (0 = {f.porDia} al día × los días del mes)</span><input className="campo" type="number" min={0} max={5000} value={f.objetivoMes || 0} onChange={(e) => setF({ ...f, objetivoMes: Number(e.target.value) })} /></label>
       </div>
       <label className="lab-check rot-aprender"><input type="checkbox" checked={f.aprender !== false} onChange={(e) => setF({ ...f, aprender: e.target.checked })} /><span><b>Aprender de los resultados</b><small className="t-dim">Repite delante lo que más se ve, deja descansar lo flojo y pone lo mejor a las mejores horas. Apagado, se republica todo cada día.</small></span></label>
@@ -182,6 +270,7 @@ function Fondo({ tipo: cual, onClose }) {
               ) : (
               <div className="motor-fila">
                 <button className="chip" onClick={() => hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'PATCH', body: { activa: !x.activa } }))}>{x.activa ? 'Pausar' : 'Reactivar'}</button>
+                {x.activa && <button className="chip" title="Lo mete en su contenedor del día para que se programe esta noche" onClick={() => hacer(() => api('/api/rotacion/cajas/meter', { method: 'POST', body: { ids: [x.id] } }))}><Icon name="plus" />Al contenedor</button>}
                 <button className={`chip${x.cliente ? ' on' : ''}`} title={x.cliente_fijo ? 'Lo has dicho tú' : x.cliente == null ? 'JARVIS aún no lo ha mirado' : 'Lo ha detectado JARVIS: pulsa para cambiarlo'} onClick={() => hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'PATCH', body: { cliente: !x.cliente } }))}>{x.cliente ? 'Cliente hablando ✓' : x.cliente == null ? '¿Cliente? (sin mirar)' : 'No es cliente'}</button>
                 {x.cliente && <button className="chip" title="Los testimonios van por turnos de cliente: corrige el nombre si JARVIS se ha equivocado (el mismo nombre = la misma persona)" onClick={() => { const n = window.prompt('¿Quién es el cliente? (nombre y apellido; vacío si no se sabe)', x.persona || ''); if (n !== null) hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'PATCH', body: { persona: n } })); }}>{x.persona || '¿Quién es?'}</button>}
                 <button className="chip" onClick={() => window.confirm('¿Sacarla del Engine? (Sigue en la biblioteca.)') && hacer(() => api(`/api/rotacion/fondo/${x.id}`, { method: 'DELETE' }))}><Icon name="x" />Sacar</button>
