@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import Icon from '../../components/Icon.jsx';
 import { api, useRecurso } from '../../lib/api.js';
 import { subirArchivo, urlMiniatura } from '../contenido/comun.jsx';
+import ElegirBiblioteca from '../contenido/ElegirBiblioteca.jsx';
 import { FondoHorizontal, SeccionCaption, SeccionSubtitulos, SeccionTitulos } from './MotorEstilo.jsx';
 import { fuenteDe } from '../../lib/estiloReel.js';
 import { EditarVideo, Validar, textoDestino } from './MotorPiezas.jsx';
@@ -84,10 +85,32 @@ function Grabaciones({ proyectos, actual, elegir, nuevo }) {
   );
 }
 
+const esVideoArchivo = (a) => /^video\//.test(a?.mime || '') || /\.(mp4|mov|m4v|webm)$/i.test(a?.path || a?.nombre || '');
+// La biblioteca, solo con lo que tiene vídeo (se carga al abrirla)
+function VideosBiblioteca({ onElegir, onClose }) {
+  const [data] = useRecurso('/api/contenido', null);
+  const piezas = useMemo(() => (data?.piezas || []).filter((p) => (p.archivos || []).some(esVideoArchivo)), [data]);
+  // El modal va dentro de la zona de soltar: que los clics no la abran
+  return (
+    <div onClick={(e) => e.stopPropagation()} onDrop={(e) => e.stopPropagation()} role="presentation">
+      {!data ? null : <ElegirBiblioteca piezas={piezas} carpetas={data.carpetas || []} onElegir={onElegir} onClose={onClose} ayuda="Se usa su vídeo tal cual: la pieza se queda en la biblioteca (no la borres mientras trabajas con esta grabación)." />}
+    </div>
+  );
+}
+
 function Subir({ etiqueta, multiple = false, onSubidos, deshabilitado }) {
   const ref = useRef(null);
   const [subiendo, setSubiendo] = useState(null);
   const [error, setError] = useState(null);
+  const [biblioteca, setBiblioteca] = useState(false);
+  // De la biblioteca: se usa el vídeo tal cual (la pieza se queda donde está)
+  const deBiblioteca = async (lista) => {
+    setBiblioteca(false);
+    const videos = lista.flatMap(({ pieza }) => (pieza.archivos || []).filter(esVideoArchivo));
+    if (!videos.length) { setError('Esa pieza no tiene ningún vídeo'); return; }
+    setError(null);
+    try { await onSubidos(multiple ? videos : videos.slice(0, 1)); } catch (e) { setError(e.message); }
+  };
   const elegir = async (files) => {
     setError(null);
     const lista = [...files];
@@ -110,8 +133,10 @@ function Subir({ etiqueta, multiple = false, onSubidos, deshabilitado }) {
       tabIndex={0}
     >
       <span className="motor-soltar-ico"><Icon name="publish" size={18} /></span>
-      <div><b>{subiendo || etiqueta}</b><small>{error || 'Arrástralo aquí o haz clic para elegirlo'}</small></div>
+      <div><b>{subiendo || etiqueta}</b><small>{error || 'Arrástralo aquí, haz clic para elegirlo o cógelo de la biblioteca'}</small></div>
+      <button type="button" className="btn btn-sec motor-soltar-bib" disabled={deshabilitado || Boolean(subiendo)} onClick={(e) => { e.stopPropagation(); setBiblioteca(true); }}><Icon name="book" size={14} />De la biblioteca</button>
       <input ref={ref} type="file" accept="video/*,.mp4,.mov,.m4v" multiple={multiple} hidden onChange={(e) => e.target.files?.length && elegir(e.target.files)} />
+      {biblioteca && <VideosBiblioteca onElegir={deBiblioteca} onClose={() => setBiblioteca(false)} />}
     </div>
   );
 }

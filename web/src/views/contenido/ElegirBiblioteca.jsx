@@ -9,7 +9,7 @@ import { Miniatura, Modal, OpcionesCarpetas, textoTipo } from './comun.jsx';
 export const enBiblioteca = (p) => !p.fecha && p.estado !== 'publicado' && p.archivos?.length > 0;
 const publicada = (p) => (p.estado === 'publicado' || p.ig_estado === 'publicado') && p.archivos?.length > 0;
 
-export default function ElegirBiblioteca({ piezas, carpetas, excluir = [], onElegir, onClose }) {
+export default function ElegirBiblioteca({ piezas, carpetas, excluir = [], onElegir, onClose, ayuda = null }) {
   const [ver, setVer] = useState('biblioteca');
   const [carpeta, setCarpeta] = useState('');
   const [busca, setBusca] = useState('');
@@ -41,7 +41,7 @@ export default function ElegirBiblioteca({ piezas, carpetas, excluir = [], onEle
         )}
         <input className="campo" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por título o caption…" />
       </div>
-      <div className="ayuda">{ver === 'biblioteca' ? 'Sus fotos y vídeos pasan a esta publicación: al guardar, salen de la biblioteca.' : 'Se reutilizan sus fotos y vídeos; la publicación de antes se queda como está.'}</div>
+      <div className="ayuda">{ayuda || (ver === 'biblioteca' ? 'Sus fotos y vídeos pasan a esta publicación: al guardar, salen de la biblioteca.' : 'Se reutilizan sus fotos y vídeos; la publicación de antes se queda como está.')}</div>
       <div className="bib-grid elegir-bib-grid">
         {lista.map((p) => {
           const n = marcadas.indexOf(p.id);

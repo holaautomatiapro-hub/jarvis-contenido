@@ -2369,6 +2369,8 @@ button.est-boton:hover { background: color-mix(in srgb, var(--cat) 30%, transpar
 .motor-soltar > div { display: flex; flex-direction: column; gap: 2px; }
 .motor-soltar b { font-size: 14px; }
 .motor-soltar small { font-size: 12px; color: var(--muted); }
+.motor-soltar > div { flex: 1; }
+.motor-soltar-bib { flex-shrink: 0; }
 .motor-soltar-ico { width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 12px; color: #fff; background: linear-gradient(135deg, var(--accent), #a855f7); }
 .motor-bruto { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 14px; align-items: start; }
 .motor-bruto video { width: 120px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 10px; background: var(--hondo); }

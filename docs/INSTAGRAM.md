@@ -282,6 +282,9 @@ Graba una vez y publica todo el mes: de una grabación salen muchos reels de pru
 **Tus grabaciones:** arriba del todo están todas las grabaciones guardadas (con su miniatura, la fecha, cuántos vídeos
 tiene y cuántos has validado). «Nueva grabación» empieza otra y, para volver a una anterior, la tocas: sigue donde la
 dejaste. El nombre se cambia en el paso 1.
+El vídeo (y el de arriba en «Doble pantalla») se sube o se coge **de la biblioteca** con el botón «De la biblioteca»
+de la zona para soltarlo: se usa su vídeo tal cual y la pieza se queda en la biblioteca (no la borres mientras trabajas
+con esa grabación).
 
 **Un vídeo, muchos títulos** (solo tienes un vídeo hablando a cámara). El vídeo sale entero, tal cual, y cambia el título
 de cada versión. La página va en **5 pasos en pestañas** (arriba, de izquierda a derecha): solo se ve el paso abierto y
