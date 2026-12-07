@@ -631,4 +631,82 @@ describe('Testimonios por turnos de cliente', () => {
       assert.equal((await rot.estado()).fondo.personas, 3);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
+
+  test('si cambias el título en la biblioteca, el Engine lo enseña y JARVIS lo vuelve a mirar (sin tocar lo que dijiste tú)', { timeout: 60_000 }, async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-titulos-'));
+    try {
+      const db = openDb(':memory:');
+      const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+      const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+      const vid = path.join(dir, 'v.mp4');
+      writeFileSync(vid, 'x');
+      const ahora = new Date('2026-12-10T08:00:00');
+      let miradas = 0;
+      const redactar = async ({ prompt }) => {
+        if (/CLIENTE hablando/.test(prompt)) {
+          const l = prompt.split('\n').filter((x) => /^\d+\. /.test(x));
+          miradas += l.length;
+          return JSON.stringify({ clientes: l.map((x) => { const m = x.match(/Testimonio (\w+)/); return { cliente: Boolean(m), nombre: m ? m[1] : null }; }) });
+        }
+        const n = Number(prompt.match(/para cada uno de estos (\d+) reels/)[1]);
+        return JSON.stringify({ captions: [...Array(n)].map((_, i) => `C${i}`) });
+      };
+      const rot = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), redactar, ahora: () => ahora, esperaMs: 5 });
+      rot.ponerAjustes({ porDia: 4, desde: '10:00', hasta: '20:00', porDelante: 1 });
+      const nueva = async (t) => { const p = jarvis.crearPieza({ titulo: t, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `archivo-${t}.mp4`, mime: 'video/mp4' })] }); rot.anadirDeBiblioteca({ piezas: [p.id] }); return p.id; };
+      const ids = {};
+      for (const t of ['Testimonio Ana 1', 'Vídeo sin nombre', 'Testimonio Bea 1', 'Mío 1', 'Mío 2', 'Mío 3']) ids[t] = await nueva(t);
+      await rot.ciclo();
+      assert.equal(miradas, 6);
+      const de = (pid) => rot.fondo().find((x) => x.pieza_id === pid);
+      assert.equal(de(ids['Vídeo sin nombre']).cliente, false);
+      assert.equal(de(ids['Vídeo sin nombre']).titulo, 'Vídeo sin nombre', 'enseña el título de la biblioteca, no el nombre del archivo');
+      assert.equal((await rot.ciclo()).rehechas, 0);
+      assert.equal(miradas, 6, 'sin cambios, no vuelve a mirar nada');
+      // Le pones el nombre del cliente en la biblioteca: el Engine lo ve y JARVIS lo vuelve a mirar
+      jarvis.actualizarPieza(ids['Vídeo sin nombre'], { titulo: 'Testimonio Carla 1' });
+      assert.equal(de(ids['Vídeo sin nombre']).titulo, 'Testimonio Carla 1');
+      await rot.ciclo();
+      assert.equal(miradas, 7, 'solo el que ha cambiado');
+      assert.equal(de(ids['Vídeo sin nombre']).cliente, true);
+      assert.equal(de(ids['Vídeo sin nombre']).persona, 'Carla');
+      assert.ok(rot.verPlan('2026-12-10').some((x) => x.fondo?.titulo), 'el plan también lleva el título');
+      // Lo que dijiste tú se respeta aunque cambie el título
+      const bea = de(ids['Testimonio Bea 1']);
+      rot.cambiarFondo(bea.id, { persona: 'Beatriz Ruiz' });
+      jarvis.actualizarPieza(ids['Testimonio Bea 1'], { titulo: 'Testimonio Bea 1 (corto)' });
+      await rot.ciclo();
+      assert.equal(miradas, 8, 'lo vuelve a mirar por si ya no es cliente…');
+      assert.equal(de(ids['Testimonio Bea 1']).persona, 'Beatriz Ruiz', '…pero el nombre que le pusiste tú no lo toca');
+      assert.equal((await rot.ciclo()).rehechas, 0);
+      assert.equal(miradas, 8);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test('una vez: lo ya mirado cuyo título se cambió después de entrar en el Engine se vuelve a mirar', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-titulos-mig-'));
+    try {
+      const db = openDb(':memory:');
+      const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+      const archivos = createArchivos({ dir: path.join(dir, 'c') });
+      const vid = path.join(dir, 'v.mp4');
+      writeFileSync(vid, 'x');
+      const a = async () => [await archivos.guardar(createReadStream(vid), { nombre: 'v.mp4', mime: 'video/mp4' })];
+      const p1 = jarvis.crearPieza({ titulo: 'Testimonio Ana', estado: 'listo', archivos: await a() });
+      const p2 = jarvis.crearPieza({ titulo: 'Sin tocar', estado: 'listo', archivos: await a() });
+      const rot = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a') });
+      rot.anadirDeBiblioteca({ piezas: [p1.id, p2.id] });
+      // Como estaba antes de actualizar: mirado por JARVIS, sin título apuntado; la primera se renombró después
+      db.prepare("UPDATE rotacion_fondo SET cliente = 1, persona = ?, titulo_visto = NULL, creado = '2026-01-01 10:00:00' WHERE pieza_id = ?").run('', p1.id);
+      db.prepare("UPDATE rotacion_fondo SET cliente = 1, persona = 'Bea', titulo_visto = NULL, creado = '2026-01-01 10:00:00' WHERE pieza_id = ?").run(p2.id);
+      db.prepare("UPDATE piezas SET actualizado = '2026-01-02 09:00:00' WHERE id = ?").run(p1.id);
+      db.prepare("UPDATE piezas SET actualizado = '2026-01-01 09:00:00' WHERE id = ?").run(p2.id);
+      db.prepare("DELETE FROM ajustes WHERE clave = 'rotacion_titulos_v1'").run();
+      createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a') });
+      const f = rot.fondo();
+      assert.equal(f.find((x) => x.pieza_id === p1.id).cliente, null, 'renombrado después: se vuelve a mirar');
+      assert.equal(f.find((x) => x.pieza_id === p2.id).persona, 'Bea', 'sin tocar: se queda como estaba');
+      assert.equal(db.prepare('SELECT titulo_visto FROM rotacion_fondo WHERE pieza_id = ?').get(p2.id).titulo_visto, 'Sin tocar');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
 });
