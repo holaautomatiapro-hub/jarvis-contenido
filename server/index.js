@@ -389,6 +389,12 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
     app.delete('/api/rotacion/audios/:nombre', h((req) => rotacion.borrarAudio(req.params.nombre), true));
     app.get('/api/rotacion/fondo', h((req) => ({ fondo: rotacion.fondo({ tipo: req.query.tipo ? String(req.query.tipo) : null, nivel: req.query.nivel ? String(req.query.nivel) : null }) })));
     app.get('/api/rotacion/marcas', h(() => rotacion.marcas()));
+    app.post('/api/rotacion/cajas/meter', h((req) => rotacion.meterEnCaja(req.body?.ids), true));
+    app.post('/api/rotacion/cajas/quitar', h((req) => rotacion.quitarDeCaja(req.body?.ids), true));
+    app.post('/api/rotacion/cajas/devolver', h((req) => rotacion.devolverACaja(req.body?.ids), true));
+    app.post('/api/rotacion/cajas/vaciar', h((req) => rotacion.vaciarResiduos(Array.isArray(req.body?.ids) ? req.body.ids : null), true));
+    app.put('/api/rotacion/cajas/orden', h((req) => rotacion.ordenarCaja(req.body?.ids), true));
+    app.patch('/api/rotacion/cajas/:id', h((req) => rotacion.horaEnCaja(req.params.id, req.body || {}), true));
     app.get('/api/rotacion/candidatas', h(() => ({ piezas: rotacion.candidatas() })));
     app.post('/api/rotacion/fondo', h((req) => rotacion.anadirDeBiblioteca(req.body || {}), true));
     app.patch('/api/rotacion/fondo/:id', h((req) => rotacion.cambiarFondo(req.params.id, req.body || {}), true));
