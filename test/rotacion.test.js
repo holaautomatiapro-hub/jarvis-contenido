@@ -9,7 +9,7 @@ import { createVault } from '../server/vault.js';
 import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
-import { huecos, alternar, elegir, agrupar, mezclar, esCliente, leerClientes, promptClientes, leerCaptions, promptCaptions, argsFoto, argsVideoAudio, createRotacion, resumenPanel, rendimiento, valorFranjas, colocar } from '../server/rotacion.js';
+import { huecos, alternar, elegir, agrupar, mezclar, esCliente, leerClientes, promptClientes, ordenClientes, clavePersona, leerCaptions, promptCaptions, argsFoto, argsVideoAudio, createRotacion, resumenPanel, rendimiento, valorFranjas, colocar } from '../server/rotacion.js';
 
 describe('Rotación', () => {
   test('30 publicaciones de 7:00 a 22:00, repartidas', () => {
@@ -478,7 +478,9 @@ describe('Clientes hablando: cada día con su mezcla', () => {
     assert.match(pc, /CLIENTE hablando/);
     assert.match(pc, /herramienta Read/);
     assert.match(pc, /1\. Título: «Miguel - Resultados» · Imagen: \/x\/1\.jpg/);
-    assert.deepEqual(leerClientes('ok {"clientes":[true,false,"true"]}', 3), [true, false, true]);
+    assert.deepEqual(leerClientes('ok {"clientes":[true,false,"true"]}', 3).map((x) => x.cliente), [true, false, true], 'también el formato de antes');
+    assert.deepEqual(leerClientes('{"clientes":[{"cliente":true,"nombre":" Andrea Oliver "},{"cliente":false,"nombre":"Yo"},{"cliente":true,"nombre":null}]}', 3), [{ cliente: true, nombre: 'Andrea Oliver' }, { cliente: false, nombre: null }, { cliente: true, nombre: null }]);
+    assert.match(promptClientes([{ titulo: 'x' }], ['Andrea Oliver', 'Jordi Pons']), /EXACTAMENTE igual\): Andrea Oliver, Jordi Pons/);
     assert.equal(leerClientes('{"clientes":[true]}', 2), null);
   });
 
@@ -566,6 +568,67 @@ describe('Clientes hablando: cada día con su mezcla', () => {
       const rot3 = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), ahora: () => ahora });
       const f3 = (id) => rot3.fondo().find((x) => x.id === id);
       assert.deepEqual([f3(clientes[0]).cliente, f3(mios[0]).cliente, f3(mios[2]).cliente], [null, null, false]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('Testimonios por turnos de cliente', () => {
+  test('primero quien hace más tiempo que no sale; nunca el mismo dos veces hasta pasar por todos', () => {
+    const f = (id, persona, o = {}) => ({ id, persona, cliente: true, veces: 0, ...o });
+    const lista = [f(1, 'Ana López'), f(2, 'ana lopez', { veces: 1, ultima: '2026-12-01' }), f(3, 'ANA LÓPEZ'), f(4, 'Bea'), f(5, 'Carla'), f(6, 'Carla'), f(7, ''), f(8, null)];
+    assert.equal(clavePersona(lista[0]), clavePersona(lista[2]), 'mayúsculas y tildes dan igual');
+    assert.notEqual(clavePersona(lista[6]), clavePersona(lista[7]), 'sin nombre, cada vídeo es distinto');
+    const ultima = new Map([[clavePersona(lista[0]), '2026-12-09'], [clavePersona(lista[4]), '2026-12-05']]);
+    const orden = ordenClientes(lista, ultima).map((x) => x.id);
+    assert.deepEqual(orden.slice(0, 5), [4, 7, 8, 5, 1], 'los que nunca han salido, luego Carla (día 5) y Ana (día 9)');
+    assert.deepEqual(orden.slice(5), [6, 3, 2], 'segunda vuelta; de Ana, antes lo que aún no ha salido');
+  });
+
+  test('cada día con clientes distintos, por turnos, y los días con un cliente repetido se rehacen', { timeout: 60_000 }, async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-turnos-'));
+    try {
+      const db = openDb(':memory:');
+      const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+      const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+      const vid = path.join(dir, 'v.mp4');
+      writeFileSync(vid, 'x');
+      const ahora = new Date('2026-12-10T08:00:00');
+      let conJarvis = false;
+      const redactar = async ({ prompt }) => {
+        if (!conJarvis) throw new Error('sin JARVIS');
+        if (/CLIENTE hablando/.test(prompt)) return JSON.stringify({ clientes: prompt.split('\n').filter((l) => /^\d+\. /.test(l)).map((l) => { const m = l.match(/Testimonio (\w+)/); return { cliente: Boolean(m), nombre: m ? m[1] : null }; }) });
+        const n = Number(prompt.match(/para cada uno de estos (\d+) reels/)[1]);
+        return JSON.stringify({ captions: [...Array(n)].map((_, i) => `C${i}`) });
+      };
+      const rot = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), redactar, ahora: () => ahora, esperaMs: 5 });
+      rot.ponerAjustes({ porDia: 6, desde: '10:00', hasta: '20:00', porDelante: 2 });
+      const nueva = async (t) => { const p = jarvis.crearPieza({ titulo: t, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `${t}.mp4`, mime: 'video/mp4' })] }); rot.anadirDeBiblioteca({ piezas: [p.id] }); return rot.fondo().find((x) => x.pieza_id === p.id).id; };
+      for (const t of ['Testimonio Ana 1', 'Testimonio Ana 2', 'Testimonio Ana 3', 'Testimonio Ana 4', 'Testimonio Bea 1', 'Testimonio Carla 1', 'Testimonio Carla 2', 'Testimonio Dani 1']) await nueva(t);
+      for (const t of ['Mío 1', 'Mío 2', 'Mío 3', 'Mío 4', 'Mío 5', 'Mío 6']) await nueva(t);
+      // Sin JARVIS: se programa sin saber quién es quién
+      await rot.ciclo();
+      // Vuelve JARVIS: sabe quién es cada cliente y rehace lo que haga falta
+      conJarvis = true;
+      ahora.setHours(9, 30);
+      await rot.ciclo();
+      assert.deepEqual(rot.fondo({ tipo: 'cliente' }).map((x) => x.persona).sort(), ['Ana', 'Ana', 'Ana', 'Ana', 'Bea', 'Carla', 'Carla', 'Dani']);
+      const personas = (fecha) => rot.verPlan(fecha).filter((x) => x.cliente).map((x) => x.persona);
+      for (const fecha of ['2026-12-10', '2026-12-11', '2026-12-12']) {
+        const l = personas(fecha);
+        assert.equal(new Set(l).size, l.length, `${fecha}: el mismo cliente dos veces (${l})`);
+        const plan = rot.verPlan(fecha);
+        for (let i = 1; i < plan.length; i++) assert.ok(!(plan[i].cliente && plan[i - 1].cliente), `${fecha}: dos clientes seguidos`);
+      }
+      assert.equal(personas('2026-12-10').length, 3);
+      const falta = ['Ana', 'Bea', 'Carla', 'Dani'].filter((p) => !personas('2026-12-10').includes(p));
+      assert.equal(falta.length, 1);
+      assert.ok(personas('2026-12-11').includes(falta[0]), 'al día siguiente, primero el cliente que faltaba');
+      assert.equal((await rot.ciclo()).rehechas, 0, 'estable');
+      // Corriges el nombre: cuenta como esa persona
+      const dani = rot.fondo({ tipo: 'cliente' }).find((x) => x.persona === 'Dani');
+      rot.cambiarFondo(dani.id, { persona: 'Bea' });
+      assert.equal(rot.fondo().find((x) => x.id === dani.id).persona, 'Bea');
+      assert.equal((await rot.estado()).fondo.personas, 3);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
