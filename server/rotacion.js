@@ -812,7 +812,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const ap = c.aprender ? aprendizaje() : null;
       const aprende = Boolean(ap?.activo);
       const soloIds = solo ? new Set(solo.map(Number)) : null;
-      const preparar = (f) => ({ ...conRendimiento(f, ap), clase: esFoto(f) ? 'foto' : 'video' });
+      const preparar = (f) => ({ ...conRendimiento(paraMezcla(f), ap), clase: esFoto(f) ? 'foto' : 'video' });
       const pool = candidatasPlan(usados).filter((f) => !soloIds || soloIds.has(f.id)).map(preparar);
       const eleccion = elegir({ fondo: pool, n: horas.length, aprender: aprende, fecha });
       const { pendientes, descansan } = eleccion;
@@ -823,13 +823,13 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       // La mezcla del día: nunca dos clientes hablando seguidos; si falta de lo otro, se reutiliza lo que no es de
       // clientes (primero lo que no está en la cola; luego lo programado otro día, lo de hace más tiempo primero), nunca
       // dos veces el mismo día
-      const porId = new Map(conTipo().map((f) => [f.id, f]));
+      const porId = new Map(fondoMezcla().map((f) => [f.id, f]));
       const delDia = quedan.filter((q) => q.pieza_id && piezaDe(q.pieza_id)?.ig_estado !== 'error');
       const yaClientes = delDia.filter((q) => esCliente(porId.get(q.fondo_id))).length;
       const enPool = new Set(pool.map((f) => f.id));
       const reserva = soloIds ? [] : [
         ...pool.filter((f) => f.activa && !esCliente(f)).sort(antiguo),
-        ...agrupar(conTipo(), new Set(quedan.map((q) => q.fondo_id))).filter((f) => f.activa && !esCliente(f) && !enPool.has(f.id)).map(preparar).sort(antiguo),
+        ...agrupar(fondoMezcla(), new Set(quedan.map((q) => q.fondo_id))).filter((f) => f.activa && !esCliente(f) && !enPool.has(f.id)).map(preparar).sort(antiguo),
       ];
       const mz = mezclar({ elegidos: eleccion.elegidos, n: horas.length, reserva, yaClientes, yaOtros: delDia.length - yaClientes });
       const elegidos = mz.elegidos;
@@ -924,7 +924,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   // nuevo que no es de clientes aparta cualquier republicación.
   function desplazar({ clientes = 0, otros = 0 } = {}) {
     if (clientes + otros <= 0) return 0;
-    const porId = new Map(conTipo().map((f) => [f.id, f]));
+    const porId = new Map(fondoMezcla().map((f) => [f.id, f]));
     const limite = new Date(ahora().getTime() + 30 * 60_000);
     const antes = db.prepare(`SELECT 1 FROM rotacion_plan p2 JOIN rotacion_fondo f2 ON f2.id = p2.fondo_id
       WHERE p2.pieza_id IS NOT NULL AND p2.id <> ? AND (p2.fondo_id = ? OR (? IS NOT NULL AND f2.familia = ?)) AND (p2.fecha < ? OR (p2.fecha = ? AND p2.hora < ?)) LIMIT 1`);
@@ -956,9 +956,9 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   // mezcla) se rehacen: lo que aún se puede mover (al menos 30 min por delante) vuelve a la cola y ese día se vuelve a
   // llenar con la mezcla. Un mismo día se rehace como mucho una vez cada 6 horas.
   const rehechos = new Map();
-  function equilibrar() {
+  function equilibrar({ hasta = null } = {}) {
     const limite = new Date(ahora().getTime() + 30 * 60_000);
-    const porId = new Map(conTipo().map((f) => [f.id, f]));
+    const porId = new Map(fondoMezcla().map((f) => [f.id, f]));
     const dias = new Map();
     for (const pl of rows(db.prepare('SELECT * FROM rotacion_plan WHERE fecha >= ? AND pieza_id IS NOT NULL ORDER BY fecha, hora'), dia())) {
       const p = piezaDe(pl.pieza_id);
@@ -968,6 +968,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     let quitadas = 0;
     let nDias = 0;
     for (const [fecha, l] of dias) {
+      if (hasta && fecha > hasta) continue;
       if (ahora().getTime() - (rehechos.get(fecha) || 0) < 6 * 3_600_000) continue;
       const movible = (x) => !['publicado', 'procesando'].includes(x.p.ig_estado) && new Date(`${fecha}T${x.p.hora || x.pl.hora}:00`) >= limite;
       const orden = [...l].sort((a, b) => String(a.p.hora || a.pl.hora).localeCompare(String(b.p.hora || b.pl.hora)));
@@ -988,6 +989,11 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   // son; lo que se sabe de una versión del Laboratorio vale para todas; lo que dices tú no se cambia. Si falla, espera
   // una hora para volver a intentarlo.
   let sinDetectarHasta = 0;
+  // Para la mezcla, un vídeo que JARVIS aún no ha mirado cuenta como posible cliente mientras JARVIS pueda mirarlo (si
+  // no puede, como lo demás, para no dejar los días medio vacíos)
+  const dudoso = () => Boolean(redactar) && ahora().getTime() >= sinDetectarHasta;
+  const paraMezcla = (f) => (f && f.cliente == null ? { ...f, cliente: !esFoto(f) && dudoso() } : f);
+  const fondoMezcla = () => conTipo().map(paraMezcla);
   function marcarCliente(f, si, fijo = false) {
     const donde = f.familia ? 'familia = ?' : 'id = ?';
     db.prepare(`UPDATE rotacion_fondo SET cliente = ?, cliente_fijo = ? WHERE ${donde}${fijo ? '' : ' AND cliente_fijo = 0'}`).run(si ? 1 : 0, fijo ? 1 : 0, f.familia || f.id);
@@ -1030,11 +1036,11 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
 
   // Llena los huecos libres desde ahora hasta los días por delante de Ajustes: primero los huecos que queden hoy, luego
   // mañana… Se para cuando ya no queda nada que no esté en la cola.
-  async function rellenar() {
+  async function rellenar(porDelante = null) {
     const c = config();
     const dias = [];
     let errores = [];
-    for (let k = 0; k <= c.porDelante; k++) {
+    for (let k = 0; k <= (porDelante ?? c.porDelante); k++) {
       const d = sumar(dia(), k);
       let r;
       try { r = await planificar(d, { completar: true }); } catch (e) { if (e instanceof RotacionError && /No hay nada/.test(e.message)) break; throw e; }
@@ -1073,14 +1079,17 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const { marcadas } = remarcar();
       enlazarLaboratorio();
       const vistas = await detectarClientes();
-      const rehechas = equilibrar();
-      const lasNuevas = agrupar(conTipo(), enCola()).filter((f) => f.activa && !f.veces);
+      // Mientras JARVIS aún tiene vídeos por mirar, solo se preparan hoy y mañana: así la pasada acaba pronto y en la
+      // siguiente sigue mirando (lo que no ha mirado cuenta como posible cliente)
+      const mirando = dudoso() && conTipo().some((f) => f.activa && f.cliente == null);
+      const rehechas = equilibrar({ hasta: mirando ? sumar(dia(), 1) : null });
+      const lasNuevas = agrupar(fondoMezcla(), enCola()).filter((f) => f.activa && !f.veces);
       const nuevas = lasNuevas.length;
       const apartadas = desplazar({ clientes: lasNuevas.filter(esCliente).length, otros: lasNuevas.filter((f) => !esCliente(f)).length });
-      const r = await rellenar();
+      const r = await rellenar(mirando ? 1 : null);
       if (r.programadas || apartadas) apuntar('cola', `${r.programadas} programadas (${r.dias.map((x) => `${x.fecha}: ${x.programadas}`).join(', ')})${apartadas ? ` · ${apartadas} republicaciones se retrasan para dejar sitio a lo nuevo` : ''}${r.errores.length ? ` · ${r.errores.length} con error` : ''}`);
       aj.guardar('rotacion_ciclo', ahora().getTime());
-      return { ...r, adelantadas: Math.min(nuevas, apartadas), nuevas, marcadas, rehechas, clientesVistos: vistas.revisadas };
+      return { ...r, adelantadas: Math.min(nuevas, apartadas), nuevas, marcadas, rehechas, clientesVistos: vistas.revisadas, mirando };
     } finally {
       enCiclo = false;
       alCambiar();
