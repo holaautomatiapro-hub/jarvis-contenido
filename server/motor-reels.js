@@ -1,7 +1,8 @@
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { rutaFfmpeg, lanzarNavegador } from './diseno/motor.js';
 import { transcribir as sttTranscribir, sttConfigurado } from './stt.js';
@@ -739,6 +740,12 @@ export function limpiezaValida(l, nPalabras = Infinity) {
 }
 
 export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacion = null, env = process.env, ff = rutaFfmpeg, ejecutar = spawn, transcribirImpl = sttTranscribir, redactar = null, titulador = null, dirRevision = null, ahora = () => Date.now(), alCambiar = () => {}, log = () => {} }) {
+  // Las transcripciones ya hechas, por la huella del vídeo (el mismo vídeo con otro nombre o subido otra vez también vale)
+  db.exec(`CREATE TABLE IF NOT EXISTS motor_transcripciones (
+    huella TEXT PRIMARY KEY,
+    palabras TEXT NOT NULL,
+    creado TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  )`);
   db.exec(`CREATE TABLE IF NOT EXISTS motor_proyectos (
     id INTEGER PRIMARY KEY,
     nombre TEXT NOT NULL,
@@ -825,6 +832,43 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
     if (k.length) db.prepare(`UPDATE motor_proyectos SET ${k.map((x) => `${x} = ?`).join(', ')} WHERE id = ?`).run(...k.map((x) => set[x] ?? null), Number(id));
   };
   const piezaDe = (id) => { try { return id ? jarvis.leerPieza(id) : null; } catch { return null; } };
+  // Huella de un vídeo: su tamaño y su primer y último mega (no hace falta leerlo entero)
+  function huellaDe(a) {
+    try {
+      const ruta = archivos.ruta(a.path);
+      const { size } = statSync(ruta);
+      const fd = openSync(ruta, 'r');
+      try {
+        const n = Math.min(size, 1 << 20);
+        const ini = Buffer.alloc(n);
+        const fin = Buffer.alloc(n);
+        readSync(fd, ini, 0, n, 0);
+        readSync(fd, fin, 0, n, Math.max(0, size - n));
+        return createHash('sha1').update(String(size)).update(ini).update(fin).digest('hex');
+      } finally { closeSync(fd); }
+    } catch { return null; }
+  }
+  function apuntarTranscripcion(a, palabras) {
+    const h = huellaDe(a);
+    if (h && palabras?.length) db.prepare('INSERT INTO motor_transcripciones (huella, palabras) VALUES (?, ?) ON CONFLICT(huella) DO UPDATE SET palabras = excluded.palabras').run(h, JSON.stringify(palabras));
+  }
+  // Si ese vídeo ya se transcribió (aquí o en otra grabación), sus palabras con su tiempo
+  function transcripcionHecha(a) {
+    const h = huellaDe(a);
+    if (!h) return null;
+    const r = db.prepare('SELECT palabras FROM motor_transcripciones WHERE huella = ?').get(h);
+    if (r) return json(r.palabras, null);
+    // Las grabaciones de antes de guardarlas aparte
+    for (const x of rows(db.prepare("SELECT bruto, palabras FROM motor_proyectos WHERE bruto IS NOT NULL AND palabras IS NOT NULL AND palabras NOT IN ('', '[]')"))) {
+      const b = json(x.bruto, null);
+      const w = json(x.palabras, null);
+      if (!b?.path || !w?.length) continue;
+      const hb = b.path === a.path ? h : huellaDe(b);
+      if (hb) apuntarTranscripcion(b, w);
+      if (hb === h) return w;
+    }
+    return null;
+  }
   const archivoValido = (a, que) => {
     if (!a?.path || !archivos.existe(a.path)) throw new MotorError(`No encuentro ${que}: vuelve a subirlo`);
     if (!/^video\//.test(a.mime || '') && !/\.(mp4|mov|m4v|webm)$/i.test(a.path)) throw new MotorError(`${que[0].toUpperCase()}${que.slice(1)} tiene que ser un vídeo`);
@@ -889,7 +933,13 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
     if ('arriba' in cambios) set.arriba = cambios.arriba ? archivoValido(cambios.arriba, 'el vídeo de arriba') : null;
     if ('bruto' in cambios) {
       set.bruto = cambios.bruto ? archivoValido(cambios.bruto, 'el vídeo') : null;
-      if (set.bruto?.path !== p.bruto?.path) Object.assign(set, { frases: [], palabras: [], limpieza: null, clips: [], cta: [], estado: 'nuevo', error: null });
+      if (set.bruto?.path !== p.bruto?.path) {
+        Object.assign(set, { frases: [], palabras: [], limpieza: null, clips: [], cta: [], estado: 'nuevo', error: null });
+        // Ya transcrito antes: se reutiliza (no hace falta volver a transcribirlo)
+        const w = set.bruto ? transcripcionHecha(set.bruto) : null;
+        const frs = w ? frases(w) : [];
+        if (frs.length) Object.assign(set, { frases: frs, palabras: w, cta: [frs.length - 1], estado: 'listo' });
+      }
     }
     if ('hooks' in cambios) {
       if (!Array.isArray(cambios.hooks)) throw new MotorError('"hooks" debe ser una lista de vídeos');
@@ -1142,6 +1192,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
         const frs = frases(palabras);
         if (!frs.length) throw new MotorError('No he entendido ninguna frase en el vídeo');
         guardar(p.id, { frases: frs, palabras, limpieza: null, cta: [frs.length - 1], estado: 'listo', error: null });
+        try { apuntarTranscripcion(p.bruto, palabras); } catch { /* solo es para no repetirla */ }
         log(`Motor: «${p.nombre}» transcrito (${frs.length} frases)`);
         // El vídeo entero: los títulos se generan cuando eliges cuántos quieres (paso 2)
       } catch (e) {
