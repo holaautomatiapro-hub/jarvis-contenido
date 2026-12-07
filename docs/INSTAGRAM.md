@@ -411,7 +411,7 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
   - Lo nuevo (lo que añades, lo validado en el Laboratorio, las stories) se pone delante: ocupa el hueco de las
     republicaciones más cercanas (al menos 30 min por delante), que se retrasan al final de la cola. Lo nuevo ya
     programado no se mueve.
-  - **Cada día lleva su mezcla:** JARVIS detecta solo qué vídeos son de **clientes hablando** (mira un fotograma, el
+  - **Cada día lleva su mezcla:** JARVIS detecta solo qué vídeos son de **clientes hablando** (mira dos fotogramas, el
     título y su texto; las fotos nunca lo son, y lo que sabe de una versión del Laboratorio vale para todas). En un día
     nunca salen dos clientes seguidos ni más clientes que lo demás + 1. Si no hay bastante de lo demás, se reutiliza
     lo que no es de clientes (primero lo que no está en la cola y luego lo publicado hace más tiempo), pero nada sale

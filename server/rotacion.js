@@ -198,9 +198,9 @@ export function encajar({ items, horas, existentes = [] }) {
 
 // Lo que se le pide a JARVIS para saber qué vídeos son de clientes hablando (mira un fotograma de cada uno)
 export function promptClientes(items) {
-  return `Para cada uno de estos ${items.length} vídeos de Instagram, di si es un CLIENTE hablando: un testimonio en el que un cliente o alumno (no el dueño de la cuenta) cuenta su experiencia o sus resultados, a cámara, en una videollamada o en una entrevista. NO cuentan: el dueño de la cuenta hablando (su negocio está en CLAUDE.md), capturas de pantalla, textos, b-roll o vídeos en los que no habla nadie. Antes, abre con la herramienta Read la imagen de cada uno (un fotograma del vídeo).
+  return `Para cada uno de estos ${items.length} vídeos de Instagram, di si es un CLIENTE hablando: un testimonio en el que un cliente o alumno (no el dueño de la cuenta) cuenta su experiencia o sus resultados, a cámara, en una videollamada o en una entrevista. NO cuentan: el dueño de la cuenta hablando (su negocio está en CLAUDE.md), capturas de pantalla, textos, b-roll o vídeos en los que no habla nadie. Antes, abre con la herramienta Read las imágenes de cada uno (fotogramas del vídeo). Fíjate en quién habla: si el título lleva el nombre de otra persona o habla alguien que no es el dueño de la cuenta contando su experiencia, es un cliente.
 
-${items.map((it, i) => `${i + 1}. ${[it.titulo && `Título: «${String(it.titulo).slice(0, 120)}»`, it.contexto && `Texto: «${String(it.contexto).slice(0, 300)}»`, it.vista && `Imagen: ${it.vista}`].filter(Boolean).join(' · ') || 'sin datos'}`).join('\n')}
+${items.map((it, i) => `${i + 1}. ${[it.titulo && `Título: «${String(it.titulo).slice(0, 120)}»`, it.contexto && `Texto: «${String(it.contexto).slice(0, 300)}»`, it.vistas?.length && `Imágenes: ${it.vistas.join(' ')}`, it.vista && `Imagen: ${it.vista}`].filter(Boolean).join(' · ') || 'sin datos'}`).join('\n')}
 
 Responde SOLO con un JSON: {"clientes":[true, false, …]} con ${items.length} valores en el mismo orden.`;
 }
@@ -468,11 +468,25 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   if (!columnas.has('familia')) db.exec('ALTER TABLE rotacion_fondo ADD COLUMN familia TEXT');
   if (!columnas.has('orden')) db.exec('ALTER TABLE rotacion_fondo ADD COLUMN orden INTEGER');
   // Clientes hablando: null = JARVIS aún no lo ha mirado; cliente_fijo = lo has dicho tú (JARVIS no lo cambia).
-  // Lo que ya tenía tipo de antes: testimonio = cliente; el resto, no.
+  // Lo que ya tenía tipo de antes: testimonio = cliente; el resto lo mira JARVIS (aquellos tipos se pusieron pensando en
+  // stories y muchos vídeos de clientes quedaron como «éxito» o «grabado»).
   if (!columnas.has('cliente')) {
     db.exec('ALTER TABLE rotacion_fondo ADD COLUMN cliente INTEGER');
     db.exec('ALTER TABLE rotacion_fondo ADD COLUMN cliente_fijo INTEGER NOT NULL DEFAULT 0');
-    try { db.exec("UPDATE rotacion_fondo SET cliente = CASE WHEN tipo = 'testimonio' THEN 1 ELSE 0 END WHERE tipo IN ('testimonio', 'exito', 'grabado', 'reflexion', 'personal', 'cta')"); } catch { /* nada */ }
+    try { db.exec("UPDATE rotacion_fondo SET cliente = 1 WHERE tipo = 'testimonio'"); } catch { /* nada */ }
+    aj.guardar('rotacion_clientes_v2', true);
+  }
+  // La primera versión daba por «no es cliente» todo vídeo con otro tipo de antes: JARVIS los vuelve a mirar (una vez).
+  // Lo que marcaste tú se queda.
+  if (!aj.leer('rotacion_clientes_v2', false)) {
+    try {
+      for (const f of rows(db.prepare('SELECT id, archivo FROM rotacion_fondo WHERE cliente = 0 AND cliente_fijo = 0'))) {
+        let mime = '';
+        try { mime = JSON.parse(f.archivo)?.mime || ''; } catch { /* sin archivo */ }
+        if (!IMAGEN.test(mime)) db.prepare('UPDATE rotacion_fondo SET cliente = NULL WHERE id = ?').run(f.id);
+      }
+    } catch { /* nada */ }
+    aj.guardar('rotacion_clientes_v2', true);
   }
   // Las que se programaron pero no se pudieron marcar para Instagram (p. ej. faltaba Supabase): se reintenta en cada vuelta
   const colPlan = new Set(rows(db.prepare('PRAGMA table_info(rotacion_plan)')).map((c) => c.name));
@@ -736,7 +750,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   }
 
   // Una imagen para que JARVIS vea de qué va: la propia foto o un fotograma del vídeo
-  async function vistaDe(f, dir, k) {
+  async function vistaDe(f, dir, k, en = 0.3) {
     mkdirSync(dir, { recursive: true });
     const origen = archivos.ruta(f.archivo.path);
     if (esFoto(f)) {
@@ -745,8 +759,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       return foto;
     }
     const d = await info(origen);
-    const foto = path.join(dir, `${k + 1}.jpg`);
-    await correr(await ff(), ['-v', 'error', '-y', '-ss', String(((d.duracion || 2) * 0.3).toFixed(2)), '-i', origen, '-frames:v', '1', '-vf', 'scale=540:-2', '-q:v', '4', foto], ejecutar, { limite: 60_000 }).catch(() => {});
+    const foto = path.join(dir, en === 0.3 ? `${k + 1}.jpg` : `${k + 1}-${Math.round(en * 100)}.jpg`);
+    await correr(await ff(), ['-v', 'error', '-y', '-ss', String(((d.duracion || 2) * en).toFixed(2)), '-i', origen, '-frames:v', '1', '-vf', 'scale=540:-2', '-q:v', '4', foto], ejecutar, { limite: 60_000 }).catch(() => {});
     return existsSync(foto) ? foto : null;
   }
 
@@ -997,7 +1011,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
         for (const [k, f] of tanda.entries()) {
           const pz = piezaDe(f.pieza_id);
           const story = String(pz?.origen_ref || '').startsWith('story:');
-          items.push({ titulo: story ? null : pz?.titulo, contexto: (!story && pz?.caption) || f.descripcion || null, vista: dir ? await vistaDe(f, dir, k) : null });
+          items.push({ titulo: story ? null : pz?.titulo, contexto: (!story && pz?.caption) || f.descripcion || null, vistas: dir ? [await vistaDe(f, dir, k, 0.25), await vistaDe(f, dir, k, 0.65)].filter(Boolean) : [] });
         }
         const r = leerClientes(await redactar({ prompt: promptClientes(items), limiteMs: 8 * 60_000 }), tanda.length);
         if (!r) throw new Error('no ha respondido con el JSON');
