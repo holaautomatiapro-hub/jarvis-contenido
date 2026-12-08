@@ -424,7 +424,10 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
     publicara desde el Engine o desde el calendario y aunque su plan fuera de otro día, en el orden en que salió,
     para volver a programarse en el siguiente hueco libre; de un vídeo del Laboratorio con varias versiones no vuelve la
     misma, sino la siguiente que toca. Al día siguiente se vacía y se llena con lo de ese día; el resto de huecos
-    libres los llena la programación con lo publicado hace más tiempo, con la mezcla y los turnos de clientes). En cada uno puedes cambiar el orden (↑ ↓: lo de arriba sale antes), darle a una su día y su
+    libres los llena la programación con lo publicado hace más tiempo, con la mezcla y los turnos de clientes. Su nota
+    desglosa todo lo que ha salido hoy en Instagram para que cuadre con lo que ves allí: las publicaciones del fondo,
+    lo de la biblioteca que no está en el Engine —con un botón para añadirlo— y lo publicado fuera de JARVIS; y cuántas
+    del fondo no aparecen porque ya vuelven a estar programadas o son otra versión del mismo vídeo). En cada uno puedes cambiar el orden (↑ ↓: lo de arriba sale antes), darle a una su día y su
     hora (🕒) o mandarla a Residuos (✕). Desde el fondo, «Al contenedor» mete una pieza concreta.
   - **Publicación:** a la hora de programar, todo lo clasificado pasa aquí y se reparte en el calendario (primero lo
     que tiene tu hora; luego lo nuevo y las stories delante; lo publicado en los huecos libres), con el nombre de su
@@ -433,8 +436,12 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
   - **Residuos:** lo que no sirve o no quieres. No se programa; «Recuperar» lo devuelve y «Vaciar residuos» lo borra
     del Engine (las stories, también de la biblioteca, y no se vuelven a traer).
   - Cada 15 minutos, sin programar nada nuevo, el Engine marca lo pendiente para Instagram, mira la entrada y los
-    clientes, arregla los días mal repartidos de hoy y mañana con lo ya publicado y quita de los contenedores lo que ya
-    no vale (lo nuevo entra en las revisiones).
+    clientes, arregla los días mal repartidos de hoy y mañana (solo esos dos: los vuelve a llenar al momento con lo
+    mismo que tenían y con lo ya publicado; los de más adelante los arregla y rellena la programación de la noche) y
+    quita de los contenedores lo que ya no vale (lo nuevo entra en las revisiones). Un día recién repartido se da por
+    bueno tal como ha salido: si el fondo no da para alternar mejor los tipos, no se vacía una y otra vez.
+  - Si a la hora de programar JARVIS estaba apagado (o el ordenador dormido), la programación se hace en cuanto
+    vuelve a estar en marcha, aunque sea ya el día siguiente.
     **Programar ahora** hace al momento lo de la hora de programar.
 
 - **El fondo:** lo que entra en el Engine. Cada noche entran solas las stories del día (se guardan también en la
@@ -446,7 +453,11 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
   **Programar ya** lo hace al momento y, con el Engine en marcha, lo repasa solo cada 15 minutos.
   - Los huecos libres se llenan, por este orden, con lo que aún no ha salido nunca, las stories nuevas y lo ya publicado
     que lleva más tiempo sin salir. Cada pieza está una sola vez en la cola: cuando se publica, vuelve a programarse
-    sola en el siguiente hueco libre, al final.
+    sola en el siguiente hueco libre, al final. Por eso la cola da para tantos días como piezas distintas hay en el
+    fondo entre las publicaciones al día (las versiones de un mismo vídeo cuentan como una): con 300 piezas a 30 al
+    día, unos 10 días, aunque en Ajustes pongas más días por delante (el Engine lo avisa arriba).
+  - El objetivo del día cuenta también lo que ya ha salido o está programado ese día por otro lado; y si borras del
+    calendario una publicación del Engine o la llevas a otro día, su hueco queda libre y se vuelve a llenar.
   - Lo nuevo (lo que añades, lo validado en el Laboratorio, las stories) se pone delante: ocupa el hueco de las
     republicaciones más cercanas (al menos 30 min por delante), que se retrasan al final de la cola. Lo nuevo ya
     programado no se mueve.

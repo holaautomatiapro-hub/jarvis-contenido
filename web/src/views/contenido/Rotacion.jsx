@@ -59,6 +59,7 @@ export default function Rotacion() {
         {d.fondo.clientes > 0 && d.fondo.otros < Math.ceil(a.porDia / 2) && <small className="motor-err">Para alternar tus {a.porDia} al día con los clientes hacen falta al menos {Math.ceil(a.porDia / 2)} piezas que no sean de clientes y tienes {d.fondo.otros}: se reutilizan las publicadas hace más tiempo, pero ninguna sale dos veces el mismo día, así que algunos días saldrán menos. Añade más fotos, stories o vídeos tuyos.</small>}
         {d.sinPoderMirar && <small className="motor-err">JARVIS no puede mirar los vídeos para saber cuáles son de clientes ({d.sinPoderMirar}). Mientras no pueda, los que no ha mirado cuentan como lo demás y pueden salir testimonios seguidos; lo vuelve a intentar cada hora. Puedes marcarlos tú en el fondo o desde el calendario.</small>}
         {d.fondo.sinMirar > 0 && !d.sinPoderMirar && <small className="t-dim">JARVIS está mirando qué vídeos son de clientes hablando ({d.fondo.sinMirar} por mirar). Mientras, los días mal repartidos se vacían y solo se preparan hoy y mañana; al terminar se vuelven a llenar los {a.porDelante} días con los clientes alternados.</small>}
+        {d.capacidad && d.capacidad.piezas > 0 && d.capacidad.dias < a.porDelante && <small className="t-dim">Tu fondo da para unos <b>{Math.max(1, d.capacidad.dias)} días</b> a {a.porDia} al día, no para los {a.porDelante} de Ajustes: tiene {d.capacidad.piezas} piezas distintas (las versiones de un mismo vídeo cuentan como una) y cada una está en la cola una sola vez hasta que sale; al publicarse vuelve al final. Para llenar los {a.porDelante} días harían falta unas {a.porDia * a.porDelante - d.capacidad.piezas} piezas más (o menos publicaciones al día).</small>}
         {!a.cierre && <small className="motor-err">Falta tu cierre del caption (en Ajustes): sin él, los captions salen sin tu llamada a la acción.</small>}
       </div>
       {aviso && <div className={`aviso ${aviso.tipo}`}>{aviso.texto}</div>}
@@ -121,6 +122,16 @@ function Contenedores({ d, hacer }) {
   };
   const clasificadas = c.stories.length + c.nuevo.length + c.repe.length;
   const r = c.reparto;
+  // «Ya publicadas» frente a lo que ves en Instagram: de dónde sale cada cifra
+  const sal = c.salidasHoy;
+  const partes = sal ? [
+    sal.delFondo > 0 && `${sal.delFondo} del fondo${sal.delFondo > c.publicadasHoy ? ` (${c.publicadasHoy} piezas distintas: alguna ha salido más de una vez)` : ''}`,
+    sal.sinFondo.length > 0 && `${sal.sinFondo.length} de la biblioteca que no ${sal.sinFondo.length === 1 ? 'está' : 'están'} en el Engine`,
+    sal.fueraDeJarvis > 0 && `${sal.fueraDeJarvis} ${sal.fueraDeJarvis === 1 ? 'publicada' : 'publicadas'} fuera de JARVIS`,
+  ].filter(Boolean) : [];
+  const notaRepe = !sal?.total ? 'Hoy aún no ha salido nada.'
+    : `Hoy han salido ${sal.total} en Instagram: ${partes.join(', ')}.${c.publicadasHoyFuera ? ` De las del fondo, ${c.publicadasHoyFuera} no ${c.publicadasHoyFuera === 1 ? 'está' : 'están'} aquí: aún no ha pasado la revisión, ya ${c.publicadasHoyFuera === 1 ? 'vuelve' : 'vuelven'} a estar ${c.publicadasHoyFuera === 1 ? 'programada' : 'programadas'} o ${c.publicadasHoyFuera === 1 ? 'es' : 'son'} otra versión del mismo vídeo.` : ''}`;
+  const anadibles = (sal?.sinFondo || []).filter((x) => x.anadible);
   return (
     <div className="panel panel-pad rot-cajas-panel">
       <div className="panel-head">
@@ -137,7 +148,13 @@ function Contenedores({ d, hacer }) {
         <span className="rot-flecha" aria-hidden="true">→</span>
         <div className="rot-clasif">
           {['stories', 'nuevo', 'repe'].map((k) => (
-            <Caja key={k} k={k} items={c[k]} nota={k === 'repe' ? (c.publicadasHoy ? `Hoy han salido ${c.publicadasHoy}${c.publicadasHoyFuera ? ` (${c.publicadasHoyFuera} no están aquí: aún no ha pasado la revisión, ya vuelven a estar programadas o son otra versión del mismo vídeo)` : ''}.` : 'Hoy aún no ha salido nada.') : null} ordenable onMover={(id, p) => mover(k, id, p)} hacer={hacer} onQuitar={(id) => post('quitar', [id])}
+            <Caja key={k} k={k} items={c[k]} nota={k === 'repe' ? notaRepe : null} ordenable
+              pie={k === 'repe' && anadibles.length > 0 && (
+                <div className="rot-reparto">
+                  <small className="t-dim" title={anadibles.map((x) => x.titulo).join('\n')}>Han salido hoy y no están en el Engine: {anadibles.slice(0, 3).map((x) => `«${x.titulo}»`).join(', ')}{anadibles.length > 3 ? ` y ${anadibles.length - 3} más` : ''}.</small>
+                  <button className="btn btn-sec" onClick={() => hacer(() => api('/api/rotacion/fondo', { method: 'POST', body: { piezas: anadibles.map((x) => x.id) } }), (x) => `${x.anadidas} ${x.anadidas === 1 ? 'pieza añadida' : 'piezas añadidas'} al Engine: ${x.anadidas === 1 ? 'entra' : 'entran'} en «Ya publicadas» en la siguiente revisión.`)}><Icon name="plus" size={14} />Añadir {anadibles.length === 1 ? 'la' : `las ${anadibles.length}`} al Engine</button>
+                </div>
+              )} onMover={(id, p) => mover(k, id, p)} hacer={hacer} onQuitar={(id) => post('quitar', [id])}
               vacio={k === 'stories' ? 'Sin stories de hoy (entran en cada revisión).' : k === 'nuevo' ? 'Nada nuevo sin programar. Lo que subas o edites en el Laboratorio entra en la siguiente revisión.' : 'Lo que se publique hoy entra en la siguiente revisión.'} />
           ))}
         </div>
@@ -218,9 +235,10 @@ function Ajustes({ a, hacer }) {
   const [f, setF] = useState(a);
   useEffect(() => { setF(a); }, [JSON.stringify(a)]);
   const cambiado = JSON.stringify(f) !== JSON.stringify(a);
+  const guardar = () => hacer(() => api('/api/rotacion/ajustes', { method: 'PUT', body: f }), 'Guardado.');
   return (
     <div className="panel panel-pad">
-      <div className="panel-head"><span className="label">Ajustes</span></div>
+      <div className="panel-head"><span className="label">Ajustes</span>{cambiado && <span className="motor-fila"><small className="motor-err">Cambios sin guardar</small><button className="btn" onClick={guardar}>Guardar</button></span>}</div>
       <div className="rot-ajustes">
         <label className="lab-campo"><span className="label">Al día</span><input className="campo" type="number" min={1} max={50} value={f.porDia} onChange={(e) => setF({ ...f, porDia: Number(e.target.value) })} /></label>
         <label className="lab-campo"><span className="label">Desde</span><input className="campo" type="time" value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} /></label>
@@ -235,7 +253,7 @@ function Ajustes({ a, hacer }) {
       <label className="lab-campo lab-ancho"><span className="label">Cierre del caption (va igual en todas)</span>
         <textarea className="campo" rows={6} maxLength={2000} value={f.cierre} onChange={(e) => setF({ ...f, cierre: e.target.value })} placeholder="Si no me conoces, soy … · Comenta «PALABRA» y te lo envío👇" />
       </label>
-      {cambiado && <div className="motor-fila"><button className="btn" onClick={() => hacer(() => api('/api/rotacion/ajustes', { method: 'PUT', body: f }), 'Guardado.')}>Guardar</button><button className="btn btn-sec" onClick={() => setF(a)}>Deshacer</button></div>}
+      {cambiado && <div className="motor-fila"><button className="btn" onClick={guardar}>Guardar</button><button className="btn btn-sec" onClick={() => setF(a)}>Deshacer</button></div>}
     </div>
   );
 }
