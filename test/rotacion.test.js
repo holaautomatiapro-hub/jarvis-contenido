@@ -9,7 +9,7 @@ import { createVault } from '../server/vault.js';
 import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
-import { personaDelTitulo, porTipos, tipoDe, huecos, alternar, elegir, agrupar, mezclar, esCliente, leerClientes, promptClientes, ordenClientes, clavePersona, leerCaptions, promptCaptions, argsFoto, argsVideoAudio, createRotacion, resumenPanel, rendimiento, valorFranjas, colocar } from '../server/rotacion.js';
+import { encajar, personaDelTitulo, porTipos, tipoDe, huecos, alternar, elegir, agrupar, mezclar, esCliente, leerClientes, promptClientes, ordenClientes, clavePersona, leerCaptions, promptCaptions, argsFoto, argsVideoAudio, createRotacion, resumenPanel, rendimiento, valorFranjas, colocar } from '../server/rotacion.js';
 
 describe('Rotación', () => {
   test('30 publicaciones de 7:00 a 22:00, repartidas', () => {
@@ -1191,4 +1191,155 @@ test('«Ya publicadas» cuenta todo lo que ha salido hoy en Instagram, aunque el
     assert.ok(!c.nuevo.some((x) => x.titulo === 'Pieza 2'), 'lo publicado desde el calendario ya no es nuevo');
     assert.equal(rot.fondo().find((x) => x.id === ids[1]).veces, 1);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---------- Revisión a fondo: el calendario no se vacía solo, los huecos se cuentan bien y las cifras cuadran ----------
+const rows = (db, sql, ...a) => db.prepare(sql).all(...a);
+const montar = (dir, ahora, extra = {}) => {
+  const db = openDb(':memory:');
+  const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+  const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+  const vid = path.join(dir, 'v.mp4');
+  writeFileSync(vid, 'x');
+  const rot = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), ahora, esperaMs: 5, ...extra });
+  const nueva = async (t) => { const p = jarvis.crearPieza({ titulo: t, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `${t}.mp4`, mime: 'video/mp4' })] }); rot.anadirDeBiblioteca({ piezas: [p.id] }); return rot.fondo().find((f) => f.pieza_id === p.id).id; };
+  return { db, jarvis, archivos, rot, nueva };
+};
+
+test('lo programado por delante no se vacía entre una programación y otra, aunque el fondo no dé para alternar bien los tipos', { timeout: 90_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-estable-'));
+  try {
+    let ahora = new Date('2026-12-10T08:00:00');
+    const { db, rot, nueva } = montar(dir, () => ahora);
+    rot.ponerAjustes({ porDia: 4, desde: '10:00', hasta: '20:00', porDelante: 3, aprender: false });
+    // Casi todo del mismo tipo: los días salen con más «tú hablando» de lo que tocaría con dos tipos
+    for (let i = 1; i <= 14; i++) rot.cambiarFondo(await nueva(`Yo ${i}`), { tipo: 'yo' });
+    for (let i = 1; i <= 2; i++) rot.cambiarFondo(await nueva(`Reflexión ${i}`), { tipo: 'reflexion' });
+    const porDia = () => Object.fromEntries(rows(db, "SELECT fecha, COUNT(*) AS n FROM rotacion_plan WHERE pieza_id IS NOT NULL GROUP BY fecha ORDER BY fecha").map((r) => [r.fecha, r.n]));
+    const r = await rot.ciclo();
+    assert.equal(r.programadas, 16, JSON.stringify(r));
+    const lleno = { '2026-12-10': 4, '2026-12-11': 4, '2026-12-12': 4, '2026-12-13': 4 };
+    assert.deepEqual(porDia(), lleno);
+    const piezas = rows(db, 'SELECT pieza_id FROM rotacion_plan ORDER BY id').map((x) => x.pieza_id);
+    // Las pasadas de cada 15 minutos durante el día: no tocan lo de más adelante ni rehacen lo que acaba de repartir
+    rot.ponerAjustes({ activa: true });
+    for (const h of ['08:20', '08:40', '09:00', '15:00']) {
+      ahora = new Date(`2026-12-10T${h}:00`);
+      await rot.revisar();
+      assert.deepEqual(porDia(), lleno, `a las ${h}`);
+    }
+    assert.deepEqual(rows(db, 'SELECT pieza_id FROM rotacion_plan ORDER BY id').map((x) => x.pieza_id), piezas, 'las mismas publicaciones: nada se ha rehecho');
+    // La siguiente programación tampoco las rehace (y vale también tras reiniciar: se guarda)
+    ahora = new Date('2026-12-10T15:20:00');
+    assert.equal((await rot.ciclo()).rehechas, 0);
+    assert.ok(Object.keys(JSON.parse(db.prepare("SELECT valor FROM ajustes WHERE clave = 'rotacion_dias_vistos'").get().valor)).length >= 3);
+    assert.ok(!rows(db, 'SELECT detalle FROM rotacion_registro').some((x) => /se rehacen/.test(x.detalle || '')), 'ni un día rehecho');
+    // Para cuántos días da el fondo
+    assert.deepEqual((await rot.estado()).capacidad, { piezas: 16, dias: 4 });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('el cupo del día cuenta lo que ya ha salido por otro lado, y un hueco cuya publicación borraste o moviste queda libre', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-cupo-'));
+  try {
+    let ahora = new Date('2026-12-10T12:00:00');
+    const { db, jarvis, rot, nueva } = montar(dir, () => ahora);
+    rot.ponerAjustes({ porDia: 3, desde: '10:00', hasta: '20:00', porDelante: 1 });
+    for (const t of ['A', 'B', 'C', 'D', 'E', 'F', 'G']) await nueva(t);
+    // Dos publicaciones de fuera del Engine que ya han salido hoy: al publicarse se les quita la casilla
+    for (const h of ['10:00', '11:00']) {
+      const p = jarvis.crearPieza({ titulo: `Fuera ${h}`, estado: 'listo', formato: 'reel', fecha: '2026-12-10', hora: h });
+      db.prepare("UPDATE piezas SET publicar_ig = 0, ig_estado = 'publicado', estado = 'publicado', ig_publicado_en = ? WHERE id = ?").run(new Date(`2026-12-10T${h}:00`).toISOString(), p.id);
+    }
+    const r = await rot.ciclo();
+    assert.equal(rot.verPlan('2026-12-10').length, 1, 'hoy solo cabe una más: 3 al día y ya han salido 2');
+    assert.equal(rot.verPlan('2026-12-11').length, 3);
+    assert.equal(r.programadas, 4);
+    assert.equal((await rot.estado()).libres, 0);
+    // Borras una de mañana en el calendario y llevas otra a pasado mañana: quedan dos huecos libres mañana
+    const [x, y] = rot.verPlan('2026-12-11');
+    jarvis.borrarPieza(x.pieza.id);
+    jarvis.actualizarPieza(y.pieza.id, { fecha: '2026-12-12' });
+    assert.equal((await rot.estado()).libres, 2);
+    assert.equal((await rot.ciclo()).programadas, 2, 'y se vuelven a llenar');
+    assert.equal(rows(db, "SELECT COUNT(*) AS n FROM piezas WHERE fecha = '2026-12-11' AND origen_ref LIKE 'rotacion:%'")[0].n, 3);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('si a la hora de programar JARVIS estaba apagado, programa en cuanto vuelve; recién puesto en marcha, espera a su hora', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-noche-'));
+  try {
+    let ahora = new Date('2026-12-10T10:00:00');
+    const { rot, nueva } = montar(dir, () => ahora);
+    rot.ponerAjustes({ porDia: 2, desde: '10:00', hasta: '20:00', porDelante: 1, ingesta: '23:30', revisiones: '' });
+    for (const t of ['A', 'B', 'C', 'D']) await nueva(t);
+    rot.ponerAjustes({ activa: true });
+    assert.notEqual(await rot.revisar(), 'noche', 'recién puesto en marcha no programa: espera a las 23:30');
+    assert.equal(rot.verPlan('2026-12-11').length, 0);
+    ahora = new Date('2026-12-10T23:31:00');
+    assert.equal(await rot.revisar(), 'noche');
+    assert.equal(rot.verPlan('2026-12-11').length, 2);
+    // El día 11 el ordenador se apaga antes de las 23:30 y se enciende el 12 por la mañana
+    ahora = new Date('2026-12-12T08:00:00');
+    assert.equal(await rot.revisar(), 'noche', 'la programación que no se hizo anoche se hace al volver');
+    assert.equal(rot.verPlan('2026-12-12').length, 2);
+    ahora = new Date('2026-12-12T08:01:00');
+    assert.notEqual(await rot.revisar(), 'noche', 'una sola vez');
+    ahora = new Date('2026-12-12T23:30:00');
+    assert.equal(await rot.revisar(), 'noche', 'y esa noche, a su hora');
+    // En pausa varios días: al volver a ponerlo en marcha no recupera lo de los días en pausa
+    rot.ponerAjustes({ activa: false });
+    ahora = new Date('2026-12-16T09:00:00');
+    rot.ponerAjustes({ activa: true });
+    assert.notEqual(await rot.revisar(), 'noche');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('«Ya publicadas» desglosa todo lo que ha salido hoy en Instagram: lo del fondo, lo que no está en el Engine y lo de fuera de JARVIS', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-salidas-'));
+  try {
+    const ahora = new Date('2026-12-10T19:00:00');
+    const { db, jarvis, archivos, rot, nueva } = montar(dir, () => ahora);
+    rot.ponerAjustes({ porDia: 2, desde: '10:00', hasta: '20:00', porDelante: 1 });
+    const A = await nueva('A');
+    const salio = (pieza, h, media = null) => db.prepare("UPDATE piezas SET publicar_ig = 0, ig_estado = 'publicado', estado = 'publicado', ig_publicado_en = ?, ig_media_id = ? WHERE id = ?").run(new Date(`2026-12-10T${h}:00`).toISOString(), media, pieza);
+    // A ha salido dos veces hoy (dos publicaciones del Engine)
+    db.prepare("UPDATE rotacion_fondo SET veces = 2, ultima = '2026-12-10' WHERE id = ?").run(A);
+    for (const h of ['09:00', '13:00']) salio(jarvis.crearPieza({ titulo: `A ${h}`, estado: 'listo', formato: 'reel', fecha: '2026-12-10', hora: h, origen_ref: `rotacion:${A}` }).id, h, `m${h}`);
+    // Un reel de la biblioteca que no está en el Engine y un carrusel sin archivo (no se puede añadir)
+    const suelto = jarvis.crearPieza({ titulo: 'Reel suelto', estado: 'listo', formato: 'reel', fecha: '2026-12-10', hora: '11:00', archivos: [await archivos.guardar(createReadStream(path.join(dir, 'v.mp4')), { nombre: 's.mp4', mime: 'video/mp4' })] });
+    salio(suelto.id, '11:00', 'm-suelto');
+    salio(jarvis.crearPieza({ titulo: 'Sin archivo', estado: 'listo', formato: 'post', fecha: '2026-12-10', hora: '12:00' }).id, '12:00');
+    // Y dos que Instagram tiene de hoy: una es la de arriba; la otra se publicó desde el móvil
+    db.prepare('INSERT INTO ig_media (id, fecha) VALUES (?, ?), (?, ?), (?, ?)').run('m-suelto', new Date('2026-12-10T11:00:00').toISOString(), 'movil', new Date('2026-12-10T16:00:00').toISOString(), 'ayer', new Date('2026-12-09T16:00:00').toISOString());
+    rot.llenarCajas({ anadir: true });
+    const c = rot.verCajas();
+    assert.equal(c.publicadasHoy, 1, 'una pieza del fondo');
+    assert.deepEqual({ ...c.salidasHoy, sinFondo: c.salidasHoy.sinFondo.map((x) => [x.titulo, x.anadible]) }, { total: 5, delFondo: 2, sinFondo: [['Reel suelto', true], ['Sin archivo', false]], fueraDeJarvis: 1 });
+    // Añadida al Engine, cuenta como del fondo y entra en «Ya publicadas» en la siguiente revisión
+    rot.anadirDeBiblioteca({ piezas: [suelto.id] });
+    rot.llenarCajas({ anadir: true });
+    const d = rot.verCajas();
+    assert.deepEqual([d.salidasHoy.total, d.salidasHoy.delFondo, d.salidasHoy.sinFondo.length], [5, 3, 1]);
+    assert.deepEqual(d.repe.map((x) => x.titulo), ['A', 'Reel suelto']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('al encajar en un día que ya tenía cosas, no deja dos del mismo tipo seguidos si hay otra cosa que poner', () => {
+  const yo = (id) => ({ id, categoria: 'yo', clase: 'video' });
+  const exito = (id) => ({ id, categoria: 'exito', clase: 'video' });
+  const r = encajar({ items: [yo(1), yo(2), exito(3)], horas: ['11:00', '12:00', '13:00'], existentes: [{ hora: '10:00', cliente: false, tipo: 'yo' }] });
+  assert.deepEqual(r.map((x) => [x.hora, x.item.id]), [['11:00', 3], ['12:00', 1], ['13:00', 2]], 'junto al «tú hablando» de las 10:00 va el éxito');
+  // Los clientes siguen sin ir juntos
+  const cli = (id) => ({ id, cliente: true, categoria: 'testimonio', clase: 'video' });
+  assert.deepEqual(encajar({ items: [cli(1), yo(2)], horas: ['11:00', '12:00'], existentes: [{ hora: '10:00', cliente: true, tipo: 'testimonio' }] }).map((x) => x.item.id), [2, 1]);
+});
+
+test('panel: lo que ya ha salido hoy sigue contando como programado de hoy (al publicarse pierde la casilla)', () => {
+  const ahora = new Date(2026, 11, 5, 23, 0);
+  const en = (h) => new Date(2026, 11, 5, h).toISOString();
+  const piezas = [10, 14, 18].map((h, i) => ({ id: i + 1, titulo: `P${i}`, fecha: '2026-12-05', hora: `${h}:00`, publicar_ig: 0, ig_estado: 'publicado', ig_publicado_en: en(h), ig_media_id: `m${i}` }));
+  const r = resumenPanel({ media: [], piezas, porDia: 3, ahora });
+  assert.deepEqual([r.hoy.publicadas, r.hoy.programadas, r.hoy.pendientes], [3, 3, 0]);
+  assert.equal(r.mes.esperado, 12 + 3, '4 días a 3 + las 3 de hoy');
 });
