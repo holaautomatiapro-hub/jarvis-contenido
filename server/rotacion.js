@@ -27,7 +27,7 @@ export class RotacionError extends Error {
   constructor(m) { super(m); this.publico = true; }
 }
 
-export const AJUSTES = { activa: false, porDia: 30, porDelante: 7, desde: '07:00', hasta: '22:00', ingesta: '23:00', cierre: '', segundosFoto: 7, objetivoMes: 0, aprender: true };
+export const AJUSTES = { activa: false, porDia: 30, porDelante: 7, desde: '07:00', hasta: '22:00', ingesta: '23:00', revisiones: '12:00, 17:00, 23:00', cierre: '', segundosFoto: 7, objetivoMes: 0, aprender: true };
 const AUDIO = /\.(mp3|m4a|aac|wav|ogg)$/i;
 const VIDEO = /^video\//;
 const IMAGEN = /^image\//;
@@ -687,6 +687,11 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
         if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(c[k]))) throw new RotacionError('Las horas van como 07:00');
         n[k] = String(c[k]);
       }
+    }
+    if ('revisiones' in c) {
+      const l = String(c.revisiones || '').split(/[\s,;]+/).filter(Boolean);
+      if (l.some((h) => !/^([01]\d|2[0-3]):[0-5]\d$/.test(h))) throw new RotacionError('Las revisiones van como 12:00, 17:00, 23:00');
+      n.revisiones = [...new Set(l)].sort().join(', ');
     }
     if ('porDelante' in c) {
       const v = Math.round(Number(c.porDelante));
@@ -1467,6 +1472,22 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   // salido (entra delante, apartando republicaciones) y lo ya publicado que vuelve a los huecos libres que quedan. Puedes
   // quitar o meter piezas, cambiar el orden y darle a una su fecha y hora.
   const CAJAS = ['publicacion', 'stories', 'nuevo', 'repe'];
+  // El día de una story: el que tenía en Instagram (va en su carpeta «Stories/AAAA-MM-DD» y en su título)
+  const diaStory = (f) => {
+    const p = f.pieza_id ? piezaDe(f.pieza_id) : null;
+    const m = /(\d{4}-\d{2}-\d{2})/.exec(`${p?.carpeta || ''} ${p?.titulo || ''}`);
+    return m ? m[1] : String(f.creado || '').slice(0, 10);
+  };
+  const deHoyStory = (f) => diaStory(f) === dia();
+  // Nuevo: lo que has subido o se ha editado en el Laboratorio y aún no ha salido ni está programado (tampoco a mano en
+  // el calendario, fuera del Engine)
+  const esNuevo = (f) => {
+    if (f.veces || f.story_id) return false;
+    const p = f.pieza_id ? piezaDe(f.pieza_id) : null;
+    if (!p) return true;
+    if (p.ig_estado === 'publicado' || p.ig_media_id) return false;
+    return !(p.publicar_ig && p.fecha && p.fecha >= dia() && p.ig_estado !== 'error');
+  };
   const cajaDe = (f) => (!f.veces ? (f.story_id ? 'stories' : 'nuevo') : 'repe');
   // Huecos libres de hoy (los que aún no han pasado) a los días por delante
   function libresHorizonte(dias = null) {
@@ -1486,7 +1507,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     }
     return n;
   }
-  function llenarCajas() {
+  // anadir: en las revisiones del día (y al programar) entra lo nuevo; el resto del tiempo solo se quita lo que ya no vale
+  function llenarCajas({ anadir = false } = {}) {
     const cola = enCola();
     const fuera = fueraHoy();
     const porId = new Map(conTipo().map((f) => [f.id, f]));
@@ -1506,6 +1528,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const id = r.fondo_id;
       const f = porId.get(id);
       if (!f || !f.activa || f.revisar || cola.has(id) || colaFam.has(famDe(f)) || fuera.has(id) || vistas.has(famDe(f))) { quitar.run(id); caja.delete(id); continue; }
+      // En «Stories de hoy», solo las de hoy; en «Aún no han salido», solo lo nuevo sin programar (salvo lo que pusiste tú)
+      if (!r.fijo && !r.fecha && ((r.caja === 'stories' && !deHoyStory(f)) || (r.caja === 'nuevo' && !esNuevo(f)))) { quitar.run(id); caja.delete(id); continue; }
       vistas.add(famDe(f));
     }
     // De un vídeo del Laboratorio, en el contenedor va la versión que toca ahora (sin gancho · título 1, gancho 1 ·
@@ -1524,8 +1548,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     let orden = Math.max(0, ...[...caja.values()].map((r) => r.orden)) + 1;
     const poner = db.prepare('INSERT OR IGNORE INTO rotacion_caja (fondo_id, caja, orden) VALUES (?, ?, ?)');
     const libresF = agrupar(conTipo(), new Set([...cola, ...fuera])).filter((f) => f.activa && !f.revisar);
-    // Las stories de hoy y lo que aún no ha salido entran todas
-    for (const f of libresF.filter((x) => !x.veces)) if (!caja.has(f.id) && !vistas.has(famDe(f))) { poner.run(f.id, cajaDe(f), orden++); caja.set(f.id, { fondo_id: f.id, caja: cajaDe(f), fijo: 0 }); vistas.add(famDe(f)); }
+    // Las stories de hoy y lo nuevo que aún no se ha programado entran todas (en las revisiones)
+    if (anadir) for (const f of libresF.filter((x) => !x.veces && (x.story_id ? deHoyStory(x) : esNuevo(x)))) if (!caja.has(f.id) && !vistas.has(famDe(f))) { poner.run(f.id, cajaDe(f), orden++); caja.set(f.id, { fondo_id: f.id, caja: cajaDe(f), fijo: 0 }); vistas.add(famDe(f)); }
     // Lo ya publicado: lo que sale hoy entra aquí según se va publicando, para volver a programarse en el siguiente
     // hueco libre. De un vídeo del Laboratorio con varias versiones vuelve la siguiente que toca (agrupar), no la misma.
     // (El resto de huecos libres los llena la programación con lo publicado hace más tiempo, como siempre.)
@@ -1542,7 +1566,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const f = porId.get(r.fondo_id);
       if (!f || !hoyPub.has(famDe(f))) { quitar.run(r.fondo_id); caja.delete(r.fondo_id); }
     }
-    const deHoy = libresF.filter((f) => f.veces && hoyPub.has(famDe(f)) && !caja.has(f.id) && !vistas.has(famDe(f)))
+    const deHoy = libresF.filter((f) => anadir && f.veces && hoyPub.has(famDe(f)) && !caja.has(f.id) && !vistas.has(famDe(f)))
       .sort((x, y) => hoyPub.get(famDe(x)).localeCompare(hoyPub.get(famDe(y))) || x.id - y.id);
     for (const f of deHoy) { poner.run(f.id, 'repe', orden++); caja.set(f.id, { fondo_id: f.id, caja: 'repe', fijo: 0 }); vistas.add(famDe(f)); }
     // En el orden en que salieron hoy (las que pusiste tú se quedan donde estén)
@@ -1552,12 +1576,12 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const ordenar = db.prepare('UPDATE rotacion_caja SET orden = ? WHERE fondo_id = ?');
     [...auto].sort((x, y) => hora(x).localeCompare(hora(y)) || x.orden - y.orden).forEach((r, i) => { if (r.orden !== huecos[i]) ordenar.run(huecos[i], r.fondo_id); });
   }
-  // Se llenan al momento (al abrir el Engine y al empezar cada vuelta), sin esperar a lo que tarda JARVIS en mirar
+  // Al abrir el Engine y en cada vuelta se quita al momento lo que ya no vale (lo nuevo entra en las revisiones)
   let cajasLlenas = 0;
-  function cajasAlDia(forzar = false) {
+  function cajasAlDia(forzar = false, anadir = false) {
     if (!forzar && ahora().getTime() - cajasLlenas < 60_000) return;
     cajasLlenas = ahora().getTime();
-    try { llenarCajas(); } catch (e) { log(`Rotación: los contenedores no se han podido llenar (${e.message})`); }
+    try { llenarCajas({ anadir }); } catch (e) { log(`Rotación: los contenedores no se han podido llenar (${e.message})`); }
   }
   function verCajas() {
     const porId = new Map(conTipo().map((f) => [f.id, f]));
@@ -1667,10 +1691,11 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return n;
   }
 
-  // Cada 15 minutos (sin programar nada nuevo: eso es a la hora de Ajustes): marca lo pendiente, trae las stories cada
-  // hora, mira qué vídeos son de clientes, arregla los días mal repartidos de hoy y mañana con lo ya publicado y va
-  // llenando los contenedores
-  async function vuelta() {
+  // Cada 15 minutos (sin programar nada nuevo: eso es a la hora de Ajustes): marca lo pendiente, mira qué vídeos son de
+  // clientes, arregla los días mal repartidos de hoy y mañana con lo ya publicado y quita de los contenedores lo que ya
+  // no vale. En las revisiones del día (anadir: 12:00, 17:00 y 23:00 por defecto) además trae las stories y llena los
+  // contenedores: las stories de hoy, lo nuevo sin programar y lo publicado hoy.
+  async function vuelta({ anadir = false } = {}) {
     if (enCiclo || trabajando) return { ocupado: true };
     enCiclo = true;
     try {
@@ -1686,7 +1711,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
         for (let k = 0; k <= 1; k++) { try { await planificar(sumar(dia(), k), { completar: true, solo }); } catch (e) { log(`Rotación: ${e.message}`); } }
       }
       cajasAlDia(true);
-      if (instagram?.stories && ahora().getTime() - Number(aj.leer('rotacion_stories', 0)) >= 60 * 60_000) {
+      if (anadir && instagram?.stories) {
         aj.guardar('rotacion_stories', ahora().getTime());
         try { await ingerir(); } catch (e) { log(`Rotación: stories (${e.message})`); }
       }
@@ -1694,8 +1719,13 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const vistas = await detectarClientes();
       try { nombresEnTitulo(); } catch { /* nada */ }
       try { retitular(); } catch { /* nada */ }
-      llenarCajas();
-      return { rehechas, clientesVistos: vistas.revisadas };
+      llenarCajas({ anadir });
+      if (anadir) {
+        aj.guardar('rotacion_revision', `${dia()} ${ahora().toTimeString().slice(0, 5)}`);
+        const c = verCajas();
+        apuntar('cola', `Revisión: ${c.stories.length} stories de hoy, ${c.nuevo.length} sin salir, ${c.repe.length} publicadas hoy`);
+      }
+      return { rehechas, clientesVistos: vistas.revisadas, revision: anadir };
     } finally {
       enCiclo = false;
       aj.guardar('rotacion_ciclo', ahora().getTime());
@@ -1721,7 +1751,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const desdePlan = Number(db.prepare('SELECT MAX(id) AS m FROM rotacion_plan').get()?.m || 0);
       // Lo de los contenedores con día y hora tuyos, primero
       let manuales = 0;
-      try { llenarCajas(); manuales = await programarManuales(); } catch (e) { log(`Rotación: lo que tenía tu hora no se ha podido programar (${e.message})`); }
+      try { llenarCajas({ anadir: true }); aj.guardar('rotacion_revision', `${dia()} ${ahora().toTimeString().slice(0, 5)}`); manuales = await programarManuales(); } catch (e) { log(`Rotación: lo que tenía tu hora no se ha podido programar (${e.message})`); }
       const vistos = ultimaPorPersona();
       const lasNuevas = agrupar(fondoMezcla(), enCola()).filter((f) => f.activa && !f.veces && !(esCliente(f) && vistos.has(clavePersona(f))));
       const nuevas = lasNuevas.length;
@@ -1758,6 +1788,20 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     }
   }
 
+  // Las horas de revisión de hoy y la última que ya ha pasado sin hacerse (null si no hay ninguna)
+  const horasRevision = (c = config()) => String(c.revisiones || '').split(/[\s,;]+/).filter((h) => /^\d{2}:\d{2}$/.test(h)).sort();
+  function revisionPendiente(c = config()) {
+    const hora = ahora().toTimeString().slice(0, 5);
+    const h = horasRevision(c).filter((x) => x <= hora).pop();
+    return h && `${dia()} ${h}` > String(aj.leer('rotacion_revision', '')) ? h : null;
+  }
+  // «Revisar ahora»: lo mismo que a las horas de revisión
+  async function revision() {
+    if (enCiclo || trabajando) throw new RotacionError('El Engine está trabajando: prueba en un momento');
+    const r = await vuelta({ anadir: true });
+    return { ...r, cajas: verCajas() };
+  }
+
   // ---------- Solo: cada noche trae las stories y prepara mañana; si un día se quedó sin plan, lo hace ----------
   async function revisar() {
     const c = config();
@@ -1771,7 +1815,13 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       try { limpiar(); } catch { /* otra vez será */ }
       return 'noche';
     }
-    // Cada 15 minutos se van llenando los contenedores (se programan a la hora de Ajustes)
+    // Las revisiones del día: traen las stories y llenan los contenedores (si hay varias pendientes, una sola vez)
+    const toca = revisionPendiente(c);
+    if (toca) {
+      try { await vuelta({ anadir: true }); } catch (e) { apuntar('error', `Revisión de las ${toca}: ${e.message}`); aj.guardar('rotacion_revision', `${hoy} ${hora}`); }
+      return 'revision';
+    }
+    // Cada 15 minutos se quita de los contenedores lo que ya no vale (se programan a la hora de Ajustes)
     if (ahora().getTime() - Number(aj.leer('rotacion_ciclo', 0)) >= 15 * 60_000) {
       try { await vuelta(); } catch (e) { apuntar('error', `Contenedores: ${e.message}`); aj.guardar('rotacion_ciclo', ahora().getTime()); }
       return 'cola';
@@ -1831,6 +1881,9 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       trabajando: trabajando || enCiclo,
       cajas: (() => { try { cajasAlDia(); return verCajas(); } catch { return null; } })(),
       programarA: c.ingesta,
+      revisiones: horasRevision(c),
+      proximaRevision: horasRevision(c).find((h) => h > ya) || null,
+      ultimaRevision: aj.leer('rotacion_revision', null),
       ultimaProgramacion: Number(aj.leer('rotacion_programado', 0)) || null,
       libres: (() => { try { return libresHorizonte(); } catch { return null; } })(),
       sinPoderMirar: errorDetectar && ahora().getTime() < sinDetectarHasta ? errorDetectar : null,
@@ -1879,5 +1932,5 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return { activa: c.activa, trabajando: trabajando || enCiclo, publicadas: plan.filter((x) => x.pieza?.ig_estado === 'publicado').length, total: plan.length, proxima: plan.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null };
   }
 
-  return { actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, llenarCajas, verCajas, meterEnCaja, quitarDeCaja, devolverACaja, vaciarResiduos, juzgarEntrada, ordenarCaja, horaEnCaja, vuelta, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
+  return { actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, llenarCajas, verCajas, meterEnCaja, quitarDeCaja, devolverACaja, vaciarResiduos, juzgarEntrada, ordenarCaja, horaEnCaja, vuelta, revision, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
 }

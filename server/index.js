@@ -402,6 +402,7 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
     app.post('/api/rotacion/fondo/eliminar', h((req) => rotacion.eliminarVarias(req.body?.ids), true));
     app.post('/api/rotacion/fondo/meter', h((req) => rotacion.meterVarias(req.body?.ids), true));
     app.post('/api/rotacion/ingerir', h(() => rotacion.ingerir(), true));
+    app.post('/api/rotacion/revisar', h(() => rotacion.revision(), true));
     // Programar ya: lo nuevo delante y los huecos libres llenos hasta los días por delante (en segundo plano: renderiza)
     app.post('/api/rotacion/ciclo', h(() => {
       rotacion.ciclo().catch((e) => console.error(`Reel AI Engine: ${e.message}`));
