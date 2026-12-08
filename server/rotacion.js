@@ -1488,6 +1488,33 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     if (p.ig_estado === 'publicado' || p.ig_media_id) return false;
     return !(p.publicar_ig && p.fecha && p.fecha >= dia() && p.ig_estado !== 'error');
   };
+  // Lo que ha salido hoy en Instagram del Engine: sus publicaciones (rotacion:N) y las piezas del fondo publicadas tal
+  // cual (p. ej. una versión del Laboratorio programada desde el calendario), con la hora a la que salió.
+  // Mapa fondo_id → hora. (No depende de la fecha del plan: cuenta el día en que salió de verdad.)
+  function publicadasDeHoy() {
+    const hoy = dia();
+    const desde = new Date(new Date(`${hoy}T00:00:00`).getTime() - 36 * 3600_000).toISOString();
+    const delFondo = new Map(rows(db.prepare('SELECT id, pieza_id FROM rotacion_fondo WHERE pieza_id IS NOT NULL')).map((r) => [r.pieza_id, r.id]));
+    const delPlan = new Map(rows(db.prepare('SELECT pieza_id, fondo_id FROM rotacion_plan WHERE pieza_id IS NOT NULL AND fecha >= ?'), sumar(hoy, -2)).map((r) => [r.pieza_id, r.fondo_id]));
+    const out = new Map();
+    for (const p of rows(db.prepare("SELECT id, origen_ref, fecha, hora, ig_publicado_en FROM piezas WHERE (ig_estado = 'publicado' OR estado = 'publicado') AND (ig_publicado_en >= ? OR (ig_publicado_en IS NULL AND fecha = ?))"), desde, hoy)) {
+      const cuando = p.ig_publicado_en ? new Date(p.ig_publicado_en) : null;
+      if ((cuando ? dia(cuando) : p.fecha) !== hoy) continue;
+      const m = /^rotacion:(\d+)$/.exec(String(p.origen_ref || ''));
+      const id = m ? Number(m[1]) : delPlan.get(p.id) ?? delFondo.get(p.id);
+      if (!id) continue;
+      const h = cuando ? cuando.toTimeString().slice(0, 5) : p.hora || '00:00';
+      if (!out.has(id) || h < out.get(id)) out.set(id, h);
+    }
+    return out;
+  }
+  // Lo del fondo que se publicó tal cual (fuera de la rotación) cuenta como ya salido: no es nuevo
+  function contarPublicadasFuera() {
+    for (const r of rows(db.prepare("SELECT f.id, p.ig_publicado_en, p.fecha FROM rotacion_fondo f JOIN piezas p ON p.id = f.pieza_id WHERE f.veces = 0 AND f.story_id IS NULL AND (p.ig_estado = 'publicado' OR p.estado = 'publicado')"))) {
+      const d = r.ig_publicado_en ? dia(new Date(r.ig_publicado_en)) : r.fecha || dia();
+      db.prepare('UPDATE rotacion_fondo SET veces = 1, ultima = CASE WHEN ultima IS NULL OR ultima < ? THEN ? ELSE ultima END WHERE id = ?').run(d, d, r.id);
+    }
+  }
   const cajaDe = (f) => (!f.veces ? (f.story_id ? 'stories' : 'nuevo') : 'repe');
   // Huecos libres de hoy (los que aún no han pasado) a los días por delante
   function libresHorizonte(dias = null) {
@@ -1509,6 +1536,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   }
   // anadir: en las revisiones del día (y al programar) entra lo nuevo; el resto del tiempo solo se quita lo que ya no vale
   function llenarCajas({ anadir = false } = {}) {
+    try { contarPublicadasFuera(); } catch (e) { log(`Rotación: ${e.message}`); }
     const cola = enCola();
     const fuera = fueraHoy();
     const porId = new Map(conTipo().map((f) => [f.id, f]));
@@ -1554,12 +1582,9 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     // hueco libre. De un vídeo del Laboratorio con varias versiones vuelve la siguiente que toca (agrupar), no la misma.
     // (El resto de huecos libres los llena la programación con lo publicado hace más tiempo, como siempre.)
     const hoyPub = new Map();
-    for (const pl of rows(db.prepare('SELECT fondo_id, pieza_id, hora FROM rotacion_plan WHERE fecha = ? AND pieza_id IS NOT NULL'), dia())) {
-      const f = porId.get(pl.fondo_id);
-      const p = piezaDe(pl.pieza_id);
-      if (!f || p?.ig_estado !== 'publicado') continue;
-      const h = p.hora || pl.hora;
-      if (!hoyPub.has(famDe(f)) || h < hoyPub.get(famDe(f))) hoyPub.set(famDe(f), h);
+    for (const [id, h] of publicadasDeHoy()) {
+      const f = porId.get(id);
+      if (f && (!hoyPub.has(famDe(f)) || h < hoyPub.get(famDe(f)))) hoyPub.set(famDe(f), h);
     }
     // Las que puso el Engine y ya no son de hoy (p. ej. de ayer) salen; las que pusiste tú se quedan
     for (const r of rows(db.prepare("SELECT * FROM rotacion_caja WHERE caja = 'repe' AND fijo = 0 AND fecha IS NULL"))) {
@@ -1608,7 +1633,9 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     out.pendiente = [...porId.values()].filter((f) => f.revisar).map((f) => ({ ...item({ fondo_id: f.id }), motivo: f.nota || null }));
     out.reparto = aj.leer('rotacion_reparto', null);
     // Lo que ha salido hoy (es lo que va en «Ya publicadas»)
-    out.publicadasHoy = rows(db.prepare('SELECT pieza_id FROM rotacion_plan WHERE fecha = ? AND pieza_id IS NOT NULL'), dia()).filter((r) => piezaDe(r.pieza_id)?.ig_estado === 'publicado').length;
+    out.publicadasHoy = publicadasDeHoy().size;
+    // Por qué no están todas: lo que ya vuelve a estar programado y las versiones de un mismo vídeo cuentan una vez
+    out.publicadasHoyFuera = Math.max(0, out.publicadasHoy - out.repe.length);
     return out;
   }
   const idsDe = (ids) => (Array.isArray(ids) ? ids : []).map(Number).filter(Boolean).slice(0, 500);
