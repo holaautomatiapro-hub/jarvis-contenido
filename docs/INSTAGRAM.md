@@ -405,17 +405,22 @@ Antes se llamaba «Rotación» (por dentro, las rutas siguen siendo `/api/rotaci
 Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin nadie detrás.
 
 - **Los contenedores del día** (lo primero que ves en el Engine; sustituyen a «Hoy / Mañana», que se ve en el
-  calendario). Durante el día se va juntando lo que se programará, y a la hora de Ajustes («Programar cada día a las»,
-  23:00 por defecto) se programa:
-  - **Entrada:** todo lo que llega. Las stories se traen cada hora; JARVIS mira cada una y decide si **sirve** (se
+  calendario). Durante el día se va juntando lo que se programará en las **revisiones del día** («Revisiones del día» en
+  Ajustes: 12:00, 17:00 y 23:00 por defecto; «Revisar ahora» hace una al momento). En cada revisión se traen las
+  stories y se añaden a sus contenedores las stories de hoy, lo nuevo sin programar y lo publicado hoy; entre una y
+  otra no entra nada nuevo, solo se quita lo que ya no vale (lo programado, lo borrado, las stories de otro día). A la
+  hora de Ajustes («Programar cada día a las», 23:00 por defecto) se programa:
+  - **Entrada:** todo lo que llega. Las stories se traen en cada revisión; JARVIS mira cada una y decide si **sirve** (se
     entiende sola y vale otro día; le pone un nombre corto, que es el que verás en la biblioteca y el calendario), si
     **no sirve** (cuentas atrás, «hoy a las…», encuestas, reposts… → Residuos) o si **duda** (→ Pendiente). Lo que
-    añades de la biblioteca o del Laboratorio pasa directo a su contenedor.
-  - **Clasificados:** *Stories de hoy* y *Aún no han salido* (lo nuevo que aún no está programado ni ha salido nunca: sale delante, apartando
+    añades de la biblioteca o del Laboratorio entra en su contenedor en la siguiente revisión.
+  - **Clasificados:** *Stories de hoy* (solo las publicadas en Instagram ese día: las de ayer y otros días no
+    aparecen) y *Aún no han salido* (lo que has subido o se ha editado en el Laboratorio y aún no está programado ni ha
+    salido nunca, tampoco publicado en Instagram o programado a mano en el calendario fuera del Engine: sale delante, apartando
     republicaciones; las versiones de un mismo vídeo del Laboratorio cuentan como uno solo, así que si una ya está
     programada o ha salido, ninguna aparece aquí; en los contenedores va siempre la versión que toca, en su orden: sin
     gancho · título 1, gancho 1 · título 1… con la marca «2/12 · Gancho 1 · título 1») y
-    *Ya publicadas* (lo que se publica hoy: según va saliendo cada publicación, entra aquí, en el orden en que salió,
+    *Ya publicadas* (lo que se publica hoy: en cada revisión entra lo que ya ha salido, en el orden en que salió,
     para volver a programarse en el siguiente hueco libre; de un vídeo del Laboratorio con varias versiones no vuelve la
     misma, sino la siguiente que toca. Al día siguiente se vacía y se llena con lo de ese día; el resto de huecos
     libres los llena la programación con lo publicado hace más tiempo, con la mezcla y los turnos de clientes). En cada uno puedes cambiar el orden (↑ ↓: lo de arriba sale antes), darle a una su día y su
@@ -427,7 +432,8 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
   - **Residuos:** lo que no sirve o no quieres. No se programa; «Recuperar» lo devuelve y «Vaciar residuos» lo borra
     del Engine (las stories, también de la biblioteca, y no se vuelven a traer).
   - Cada 15 minutos, sin programar nada nuevo, el Engine marca lo pendiente para Instagram, mira la entrada y los
-    clientes, arregla los días mal repartidos de hoy y mañana con lo ya publicado y va llenando los contenedores.
+    clientes, arregla los días mal repartidos de hoy y mañana con lo ya publicado y quita de los contenedores lo que ya
+    no vale (lo nuevo entra en las revisiones).
     **Programar ahora** hace al momento lo de la hora de programar.
 
 - **El fondo:** lo que entra en el Engine. Cada noche entran solas las stories del día (se guardan también en la

@@ -39,7 +39,7 @@ export default function Rotacion() {
       <PanelRotacion onAviso={setAviso} />
       <div className="panel panel-pad rot-cabecera">
         <div className="rot-estado">
-          <button className={`rot-interruptor${a.activa ? ' on' : ''}`} onClick={() => hacer(() => api('/api/rotacion/ajustes', { method: 'PUT', body: { activa: !a.activa } }), a.activa ? 'Reel AI Engine en pausa: no se programa nada nuevo (lo ya programado sigue saliendo).' : `Reel AI Engine en marcha: programa solo ${a.porDelante} días por delante, lo que se publica vuelve a la cola y lo nuevo se pone delante. Cada noche a las ${a.ingesta} trae las stories.`)}>
+          <button className={`rot-interruptor${a.activa ? ' on' : ''}`} onClick={() => hacer(() => api('/api/rotacion/ajustes', { method: 'PUT', body: { activa: !a.activa } }), a.activa ? 'Reel AI Engine en pausa: no se programa nada nuevo (lo ya programado sigue saliendo).' : `Reel AI Engine en marcha: programa solo ${a.porDelante} días por delante, lo que se publica vuelve a la cola y lo nuevo se pone delante. En cada revisión (${a.revisiones || '12:00, 17:00, 23:00'}) trae las stories y llena los contenedores; a las ${a.ingesta} programa.`)}>
             <i /><span>{a.activa ? 'En marcha' : 'En pausa'}</span>
           </button>
           <div className="rot-cifras">
@@ -98,9 +98,9 @@ export default function Rotacion() {
 // ---------- Los contenedores: entrada → clasificados → publicación (a la hora de Ajustes), y pendiente / residuos ----------
 const CAJAS = {
   entrada: { nombre: 'Entrada', color: '#8b5cf6', ayuda: 'Todo lo que llega. JARVIS lo mira y lo clasifica.' },
-  stories: { nombre: 'Stories de hoy', color: '#ec4899', ayuda: 'Stories que sirven: salen delante como reels.' },
-  nuevo: { nombre: 'Aún no han salido', color: '#3d8bff', ayuda: 'Lo nuevo: entra delante, apartando republicaciones.' },
-  repe: { nombre: 'Ya publicadas', color: '#f59e0b', ayuda: 'Lo que se publica hoy, según va saliendo: vuelve a programarse en el siguiente hueco libre (de un vídeo del Laboratorio con varias versiones, la siguiente que toca).' },
+  stories: { nombre: 'Stories de hoy', color: '#ec4899', ayuda: 'Solo las stories de hoy que sirven: salen delante como reels.' },
+  nuevo: { nombre: 'Aún no han salido', color: '#3d8bff', ayuda: 'Lo que has subido o se ha editado en el Laboratorio y aún no está programado ni ha salido: entra delante, apartando republicaciones.' },
+  repe: { nombre: 'Ya publicadas', color: '#f59e0b', ayuda: 'Lo publicado hoy (entra en cada revisión): vuelve a programarse en el siguiente hueco libre (de un vídeo del Laboratorio con varias versiones, la siguiente que toca).' },
   publicacion: { nombre: 'Publicación', color: '#10b981', ayuda: 'Lo reparte en el calendario y le pone su nombre.' },
   pendiente: { nombre: 'Pendiente', color: '#f97316', ayuda: 'JARVIS no sabe si sirve: decide tú.' },
   residuos: { nombre: 'Residuos', color: '#6b7280', ayuda: 'Lo que no sirve o no quieres. No se programa.' },
@@ -126,6 +126,8 @@ function Contenedores({ d, hacer }) {
       <div className="panel-head">
         <span className="label">Contenedores del día</span>
         <small className="t-dim">Hoy a las <b>{a.ingesta}</b> {a.activa ? '' : '(con el Engine en marcha) '}pasa todo lo clasificado ({clasificadas}) al contenedor de publicación{d.libres != null ? ` · ${d.libres} huecos libres en los ${a.porDelante} días por delante` : ''}</small>
+        <small className="t-dim">Revisiones: <b>{(d.revisiones || []).join(' · ') || 'ninguna'}</b>{d.proximaRevision ? ` (la próxima, a las ${d.proximaRevision})` : ''}: traen las stories y añaden las de hoy, lo nuevo y lo publicado hoy.</small>
+        <button className="btn" disabled={d.trabajando} onClick={() => hacer(() => api('/api/rotacion/revisar', { method: 'POST' }), 'Revisado: stories de hoy, lo nuevo sin programar y lo publicado hoy, en sus contenedores.')}>Revisar ahora</button>
       </div>
       <div className="rot-flujo">
         <Caja k="entrada" items={c.entrada} vacio="Nada esperando: lo nuevo pasa directo a su contenedor." acciones={(x) => (<>
@@ -136,7 +138,7 @@ function Contenedores({ d, hacer }) {
         <div className="rot-clasif">
           {['stories', 'nuevo', 'repe'].map((k) => (
             <Caja key={k} k={k} items={c[k]} nota={k === 'repe' ? (c.publicadasHoy ? `Hoy han salido ${c.publicadasHoy}.` : 'Hoy aún no ha salido nada.') : null} ordenable onMover={(id, p) => mover(k, id, p)} hacer={hacer} onQuitar={(id) => post('quitar', [id])}
-              vacio={k === 'stories' ? 'Sin stories nuevas hoy.' : k === 'nuevo' ? 'Nada nuevo. Añade de la biblioteca o del Laboratorio.' : d.libres ? 'Se está llenando: vuelve en un momento.' : 'No hace falta republicar: no quedan huecos.'} />
+              vacio={k === 'stories' ? 'Sin stories de hoy (entran en cada revisión).' : k === 'nuevo' ? 'Nada nuevo sin programar. Lo que subas o edites en el Laboratorio entra en la siguiente revisión.' : 'Lo que se publique hoy entra en la siguiente revisión.'} />
           ))}
         </div>
         <span className="rot-flecha" aria-hidden="true">→</span>
@@ -225,6 +227,7 @@ function Ajustes({ a, hacer }) {
         <label className="lab-campo"><span className="label">Hasta</span><input className="campo" type="time" value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} /></label>
         <label className="lab-campo"><span className="label">Días por delante</span><input className="campo" type="number" min={1} max={30} value={f.porDelante ?? 7} onChange={(e) => setF({ ...f, porDelante: Number(e.target.value) })} /></label>
         <label className="lab-campo"><span className="label">Programar cada día a las</span><input className="campo" type="time" value={f.ingesta} onChange={(e) => setF({ ...f, ingesta: e.target.value })} /></label>
+        <label className="lab-campo lab-ancho"><span className="label">Revisiones del día (llenan los contenedores)</span><input className="campo" placeholder="12:00, 17:00, 23:00" value={f.revisiones ?? ''} onChange={(e) => setF({ ...f, revisiones: e.target.value })} /></label>
         <label className="lab-campo lab-ancho"><span className="label">Objetivo del mes (0 = {f.porDia} al día × los días del mes)</span><input className="campo" type="number" min={0} max={5000} value={f.objetivoMes || 0} onChange={(e) => setF({ ...f, objetivoMes: Number(e.target.value) })} /></label>
       </div>
       <label className="lab-check rot-aprender"><input type="checkbox" checked={f.aprender !== false} onChange={(e) => setF({ ...f, aprender: e.target.checked })} /><span><b>Aprender de los resultados</b><small className="t-dim">Repite delante lo que más se ve, deja descansar lo flojo y pone lo mejor a las mejores horas. Apagado, se republica todo cada día.</small></span></label>
