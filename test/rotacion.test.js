@@ -952,6 +952,31 @@ test('de un vídeo del Laboratorio, en el contenedor va la versión que toca: si
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('«Ya publicadas» se llena para todos los huecos libres, aunque JARVIS aún esté mirando vídeos', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-cajas-repe-'));
+  try {
+    const db = openDb(':memory:');
+    const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+    const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+    const vid = path.join(dir, 'v.mp4');
+    writeFileSync(vid, 'x');
+    const ahora = new Date('2026-12-10T08:00:00');
+    // Con JARVIS (aún no ha mirado ningún vídeo)
+    const rot = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), redactar: async () => '{}', ahora: () => ahora, esperaMs: 5 });
+    rot.ponerAjustes({ porDia: 2, desde: '10:00', hasta: '20:00', porDelante: 5 });
+    for (let i = 1; i <= 9; i++) {
+      const p = jarvis.crearPieza({ titulo: `Publicado ${i}`, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `p${i}.mp4`, mime: 'video/mp4' })] });
+      rot.anadirDeBiblioteca({ piezas: [p.id] });
+    }
+    db.prepare("UPDATE rotacion_fondo SET veces = 1, ultima = '2026-12-01', util = 1").run();
+    assert.ok(db.prepare('SELECT COUNT(*) AS n FROM rotacion_fondo WHERE cliente IS NULL').get().n > 0, 'JARVIS aún no los ha mirado');
+    rot.llenarCajas();
+    const c = rot.verCajas();
+    assert.equal(c.repe.length, 9, 'los 9 publicados vuelven (hay 12 huecos libres), no solo los de hoy y mañana');
+    assert.equal(c.publicadasHoy, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 describe('Tipos de contenido: cada día alterna testimonio, reflexión, éxito, tú hablando…', () => {
   test('el nombre delante del guion es el cliente; los tipos se reparten y se alternan', () => {
     assert.equal(personaDelTitulo('Rober - Beneficio personal'), 'Rober');
