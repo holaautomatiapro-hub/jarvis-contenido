@@ -826,12 +826,12 @@ describe('Contenedores del día', () => {
       c = rot.verCajas();
       assert.deepEqual(c.nuevo.map((x) => x.titulo), ['Nuevo 3', 'Nuevo 1']);
       assert.deepEqual(c.residuos.map((x) => [x.titulo, x.motivo]).filter((x) => x[0] === 'Nuevo 2'), [['Nuevo 2', 'lo has quitado tú']], 'lo quitado va a residuos y no vuelve a entrar solo');
-      // Al día siguiente hay huecos: se proponen republicaciones para llenarlos
+      // Al día siguiente: en «Ya publicadas» solo va lo que sale ese día (aún nada); los huecos libres se llenan
+      // igual al programar, con lo publicado hace más tiempo
       ahora.setDate(11); ahora.setHours(9, 0);
       await rot.vuelta();
       c = rot.verCajas();
-      assert.equal(c.repe.length, (await rot.estado()).libres - c.stories.length - c.nuevo.length);
-      assert.ok(c.repe.length > 0);
+      assert.deepEqual(c.repe, []);
       // A la hora de programar
       ahora.setHours(23, 0);
       const r = await rot.ciclo();
@@ -935,7 +935,13 @@ test('de un vídeo del Laboratorio, en el contenedor va la versión que toca: si
     for (const [nombre, orden] of [['G1-T2', 101], ['G0-T2', 100], ['G1-T1', 1], ['G0-T1', 0]]) ids[orden] = await nueva(nombre);
     for (const [orden, id] of Object.entries(ids)) db.prepare("UPDATE rotacion_fondo SET familia = 'motor:1:1', orden = ? WHERE id = ?").run(Number(orden), id);
     const enCaja = () => { rot.llenarCajas(); const c = rot.verCajas(); return [...c.nuevo, ...c.repe, ...c.publicacion].filter((x) => x.version); };
-    const salir = (id) => db.prepare("UPDATE rotacion_fondo SET veces = veces + 1, ultima = '2026-12-09' WHERE id = ?").run(id);
+    // Sale hoy: vuelve a «Ya publicadas» con la siguiente versión
+    const salir = (id) => {
+      const p = jarvis.crearPieza({ titulo: `Salida ${id}`, estado: 'listo', formato: 'reel', fecha: '2026-12-10', hora: '09:00' });
+      db.prepare("UPDATE piezas SET ig_estado = 'publicado' WHERE id = ?").run(p.id);
+      db.prepare("INSERT INTO rotacion_plan (fecha, hora, fondo_id, pieza_id) VALUES ('2026-12-10', '09:00', ?, ?)").run(id, p.id);
+      db.prepare("UPDATE rotacion_fondo SET veces = veces + 1, ultima = '2026-12-10' WHERE id = ?").run(id);
+    };
     let l = enCaja();
     assert.equal(l.length, 1, 'el vídeo, una sola vez');
     assert.deepEqual([l[0].id, l[0].version], [ids[0], { texto: 'Sin gancho · título 1', puesto: 1, de: 4 }]);
@@ -952,7 +958,7 @@ test('de un vídeo del Laboratorio, en el contenedor va la versión que toca: si
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('«Ya publicadas» se llena para todos los huecos libres, aunque JARVIS aún esté mirando vídeos', { timeout: 60_000 }, async () => {
+test('«Ya publicadas» es lo que sale hoy, según se publica (de un vídeo del Laboratorio, su siguiente versión)', { timeout: 60_000 }, async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-cajas-repe-'));
   try {
     const db = openDb(':memory:');
@@ -960,20 +966,46 @@ test('«Ya publicadas» se llena para todos los huecos libres, aunque JARVIS aú
     const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
     const vid = path.join(dir, 'v.mp4');
     writeFileSync(vid, 'x');
-    const ahora = new Date('2026-12-10T08:00:00');
-    // Con JARVIS (aún no ha mirado ningún vídeo)
+    const ahora = new Date('2026-12-10T15:00:00');
+    // Con JARVIS (aún no ha mirado ningún vídeo): no cambia nada
     const rot = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), redactar: async () => '{}', ahora: () => ahora, esperaMs: 5 });
     rot.ponerAjustes({ porDia: 2, desde: '10:00', hasta: '20:00', porDelante: 5 });
-    for (let i = 1; i <= 9; i++) {
-      const p = jarvis.crearPieza({ titulo: `Publicado ${i}`, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `p${i}.mp4`, mime: 'video/mp4' })] });
+    const ids = [];
+    for (let i = 1; i <= 6; i++) {
+      const p = jarvis.crearPieza({ titulo: `Pieza ${i}`, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `p${i}.mp4`, mime: 'video/mp4' })] });
       rot.anadirDeBiblioteca({ piezas: [p.id] });
+      ids.push(rot.fondo().find((x) => x.pieza_id === p.id).id);
     }
-    db.prepare("UPDATE rotacion_fondo SET veces = 1, ultima = '2026-12-01', util = 1").run();
-    assert.ok(db.prepare('SELECT COUNT(*) AS n FROM rotacion_fondo WHERE cliente IS NULL').get().n > 0, 'JARVIS aún no los ha mirado');
+    // 5 y 6: dos versiones de un vídeo del Laboratorio (sin gancho · título 1 y gancho 1 · título 1)
+    db.prepare("UPDATE rotacion_fondo SET familia = 'motor:1:1', orden = 0 WHERE id = ?").run(ids[4]);
+    db.prepare("UPDATE rotacion_fondo SET familia = 'motor:1:1', orden = 1 WHERE id = ?").run(ids[5]);
+    db.prepare("UPDATE rotacion_fondo SET util = 1").run();
+    // Salieron hace días 1 y 2; hoy, la 3 (a las 12:00), la versión sin gancho (11:00); la 4 sale hoy a las 18:00 (aún no)
+    const salida = (id, fecha, hora, estado) => {
+      const p = jarvis.crearPieza({ titulo: `Salida ${id}`, estado: 'listo', formato: 'reel', fecha, hora });
+      if (estado) db.prepare('UPDATE piezas SET ig_estado = ? WHERE id = ?').run(estado, p.id);
+      db.prepare('INSERT INTO rotacion_plan (fecha, hora, fondo_id, pieza_id) VALUES (?, ?, ?, ?)').run(fecha, hora, id, p.id);
+      db.prepare('UPDATE rotacion_fondo SET veces = veces + 1, ultima = ? WHERE id = ?').run(fecha, id);
+    };
+    salida(ids[0], '2026-12-01', '10:00', 'publicado');
+    salida(ids[1], '2026-12-02', '10:00', 'publicado');
+    salida(ids[2], '2026-12-10', '12:00', 'publicado');
+    salida(ids[4], '2026-12-10', '11:00', 'publicado');
+    salida(ids[3], '2026-12-10', '18:00', null);
     rot.llenarCajas();
-    const c = rot.verCajas();
-    assert.equal(c.repe.length, 9, 'los 9 publicados vuelven (hay 12 huecos libres), no solo los de hoy y mañana');
-    assert.equal(c.publicadasHoy, 0);
+    let c = rot.verCajas();
+    assert.deepEqual(c.repe.map((x) => x.titulo), ['Pieza 6', 'Pieza 3'], 'lo de hoy, en el orden en que salió; del vídeo del Laboratorio, la siguiente versión');
+    assert.equal(c.repe[0].version.texto, 'Gancho 1 · título 1');
+    assert.equal(c.publicadasHoy, 2);
+    // A las 18:00 sale la 4: entra al momento
+    db.prepare("UPDATE piezas SET ig_estado = 'publicado' WHERE titulo = ?").run(`Salida ${ids[3]}`);
+    rot.llenarCajas();
+    c = rot.verCajas();
+    assert.deepEqual(c.repe.map((x) => x.titulo), ['Pieza 6', 'Pieza 3', 'Pieza 4']);
+    // Al día siguiente, lo de ayer ya no está (lo que no se programó vuelve con lo publicado hace más tiempo)
+    ahora.setDate(11);
+    rot.llenarCajas();
+    assert.deepEqual(rot.verCajas().repe, []);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
