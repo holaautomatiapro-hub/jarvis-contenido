@@ -1487,7 +1487,6 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return n;
   }
   function llenarCajas() {
-    const c = config();
     const cola = enCola();
     const fuera = fueraHoy();
     const porId = new Map(conTipo().map((f) => [f.id, f]));
@@ -1527,24 +1526,31 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const libresF = agrupar(conTipo(), new Set([...cola, ...fuera])).filter((f) => f.activa && !f.revisar);
     // Las stories de hoy y lo que aún no ha salido entran todas
     for (const f of libresF.filter((x) => !x.veces)) if (!caja.has(f.id) && !vistas.has(famDe(f))) { poner.run(f.id, cajaDe(f), orden++); caja.set(f.id, { fondo_id: f.id, caja: cajaDe(f), fijo: 0 }); vistas.add(famDe(f)); }
-    // Lo ya publicado: tantas como huecos libres quedan después de lo nuevo (con la mezcla y los turnos de clientes)
-    const nuevas = [...caja.values()].filter((r) => r.caja !== 'repe').length;
-    const auto = rows(db.prepare("SELECT * FROM rotacion_caja WHERE caja = 'repe' AND fijo = 0 AND fecha IS NULL ORDER BY orden DESC, fondo_id DESC"));
-    const fijas = [...caja.values()].filter((r) => r.caja === 'repe').length - auto.length;
-    // Siempre para todos los huecos libres (aunque JARVIS aún esté mirando vídeos: eso solo limita lo que se programa)
-    const quiero = Math.max(0, libresHorizonte() - nuevas - fijas);
-    if (auto.length > quiero) { for (const r of auto.slice(0, auto.length - quiero)) { quitar.run(r.fondo_id); caja.delete(r.fondo_id); } return; }
-    const falta = quiero - auto.length;
-    if (!falta) return;
-    const ap = c.aprender ? aprendizaje() : null;
-    const pool = libresF.filter((f) => f.veces && !caja.has(f.id) && !vistas.has(famDe(f))).map((f) => ({ ...conRendimiento(paraMezcla(f), ap), clase: esFoto(f) ? 'foto' : 'video' }));
-    const turnos = ordenClientes(pool.filter(esCliente), ultimaPorPersona());
-    const otros = elegir({ fondo: pool.filter((f) => !esCliente(f)), n: falta, aprender: Boolean(ap?.activo), fecha: sumar(dia(), 1) }).elegidos;
-    const ya = [...caja.keys()].map((id) => paraMezcla(porId.get(id))).filter((f) => f && vecesFam.get(famDe(f)));
-    const yaC = ya.filter(esCliente).length;
-    const tope = Math.max(1, Math.ceil((ya.length + falta) / Math.max(1, cuantosTipos(pool.filter((f) => f.activa)))));
-    const mz = mezclar({ elegidos: [...turnos, ...otros], n: falta, yaClientes: yaC, yaOtros: ya.length - yaC, tope });
-    for (const f of mz.elegidos) poner.run(f.id, 'repe', orden++);
+    // Lo ya publicado: lo que sale hoy entra aquí según se va publicando, para volver a programarse en el siguiente
+    // hueco libre. De un vídeo del Laboratorio con varias versiones vuelve la siguiente que toca (agrupar), no la misma.
+    // (El resto de huecos libres los llena la programación con lo publicado hace más tiempo, como siempre.)
+    const hoyPub = new Map();
+    for (const pl of rows(db.prepare('SELECT fondo_id, pieza_id, hora FROM rotacion_plan WHERE fecha = ? AND pieza_id IS NOT NULL'), dia())) {
+      const f = porId.get(pl.fondo_id);
+      const p = piezaDe(pl.pieza_id);
+      if (!f || p?.ig_estado !== 'publicado') continue;
+      const h = p.hora || pl.hora;
+      if (!hoyPub.has(famDe(f)) || h < hoyPub.get(famDe(f))) hoyPub.set(famDe(f), h);
+    }
+    // Las que puso el Engine y ya no son de hoy (p. ej. de ayer) salen; las que pusiste tú se quedan
+    for (const r of rows(db.prepare("SELECT * FROM rotacion_caja WHERE caja = 'repe' AND fijo = 0 AND fecha IS NULL"))) {
+      const f = porId.get(r.fondo_id);
+      if (!f || !hoyPub.has(famDe(f))) { quitar.run(r.fondo_id); caja.delete(r.fondo_id); }
+    }
+    const deHoy = libresF.filter((f) => f.veces && hoyPub.has(famDe(f)) && !caja.has(f.id) && !vistas.has(famDe(f)))
+      .sort((x, y) => hoyPub.get(famDe(x)).localeCompare(hoyPub.get(famDe(y))) || x.id - y.id);
+    for (const f of deHoy) { poner.run(f.id, 'repe', orden++); caja.set(f.id, { fondo_id: f.id, caja: 'repe', fijo: 0 }); vistas.add(famDe(f)); }
+    // En el orden en que salieron hoy (las que pusiste tú se quedan donde estén)
+    const auto = rows(db.prepare("SELECT fondo_id, orden FROM rotacion_caja WHERE caja = 'repe' AND fijo = 0 AND fecha IS NULL ORDER BY orden, fondo_id"));
+    const huecos = auto.map((r) => r.orden);
+    const hora = (r) => hoyPub.get(famDe(porId.get(r.fondo_id))) || '';
+    const ordenar = db.prepare('UPDATE rotacion_caja SET orden = ? WHERE fondo_id = ?');
+    [...auto].sort((x, y) => hora(x).localeCompare(hora(y)) || x.orden - y.orden).forEach((r, i) => { if (r.orden !== huecos[i]) ordenar.run(huecos[i], r.fondo_id); });
   }
   // Se llenan al momento (al abrir el Engine y al empezar cada vuelta), sin esperar a lo que tarda JARVIS en mirar
   let cajasLlenas = 0;
@@ -1577,7 +1583,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     out.entrada = [...porId.values()].filter((f) => f.util == null).map((f) => item({ fondo_id: f.id }));
     out.pendiente = [...porId.values()].filter((f) => f.revisar).map((f) => ({ ...item({ fondo_id: f.id }), motivo: f.nota || null }));
     out.reparto = aj.leer('rotacion_reparto', null);
-    // Lo que ha salido hoy (vuelve en «Ya publicadas» cuando le toca: lo publicado hace más tiempo va antes)
+    // Lo que ha salido hoy (es lo que va en «Ya publicadas»)
     out.publicadasHoy = rows(db.prepare('SELECT pieza_id FROM rotacion_plan WHERE fecha = ? AND pieza_id IS NOT NULL'), dia()).filter((r) => piezaDe(r.pieza_id)?.ig_estado === 'publicado').length;
     return out;
   }

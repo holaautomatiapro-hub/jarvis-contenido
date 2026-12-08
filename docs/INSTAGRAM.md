@@ -415,10 +415,10 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
     republicaciones; las versiones de un mismo vídeo del Laboratorio cuentan como uno solo, así que si una ya está
     programada o ha salido, ninguna aparece aquí; en los contenedores va siempre la versión que toca, en su orden: sin
     gancho · título 1, gancho 1 · título 1… con la marca «2/12 · Gancho 1 · título 1») y
-    *Ya publicadas* (lo ya publicado que vuelve a salir: no es la lista de lo que ha salido hoy, sino lo que el Engine
-    propone para todos los huecos libres que quedan, lo publicado hace más tiempo primero; lo de hoy vuelve al final de la
-    cola. Se llena siempre para todos los huecos, aunque JARVIS aún esté mirando vídeos; con la mezcla y los
-    turnos de clientes). En cada uno puedes cambiar el orden (↑ ↓: lo de arriba sale antes), darle a una su día y su
+    *Ya publicadas* (lo que se publica hoy: según va saliendo cada publicación, entra aquí, en el orden en que salió,
+    para volver a programarse en el siguiente hueco libre; de un vídeo del Laboratorio con varias versiones no vuelve la
+    misma, sino la siguiente que toca. Al día siguiente se vacía y se llena con lo de ese día; el resto de huecos
+    libres los llena la programación con lo publicado hace más tiempo, con la mezcla y los turnos de clientes). En cada uno puedes cambiar el orden (↑ ↓: lo de arriba sale antes), darle a una su día y su
     hora (🕒) o mandarla a Residuos (✕). Desde el fondo, «Al contenedor» mete una pieza concreta.
   - **Publicación:** a la hora de programar, todo lo clasificado pasa aquí y se reparte en el calendario (primero lo
     que tiene tu hora; luego lo nuevo y las stories delante; lo publicado en los huecos libres), con el nombre de su

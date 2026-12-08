@@ -100,7 +100,7 @@ const CAJAS = {
   entrada: { nombre: 'Entrada', color: '#8b5cf6', ayuda: 'Todo lo que llega. JARVIS lo mira y lo clasifica.' },
   stories: { nombre: 'Stories de hoy', color: '#ec4899', ayuda: 'Stories que sirven: salen delante como reels.' },
   nuevo: { nombre: 'Aún no han salido', color: '#3d8bff', ayuda: 'Lo nuevo: entra delante, apartando republicaciones.' },
-  repe: { nombre: 'Ya publicadas', color: '#f59e0b', ayuda: 'Lo ya publicado que vuelve a salir: tantas como huecos libres quedan, lo de hace más tiempo primero.' },
+  repe: { nombre: 'Ya publicadas', color: '#f59e0b', ayuda: 'Lo que se publica hoy, según va saliendo: vuelve a programarse en el siguiente hueco libre (de un vídeo del Laboratorio con varias versiones, la siguiente que toca).' },
   publicacion: { nombre: 'Publicación', color: '#10b981', ayuda: 'Lo reparte en el calendario y le pone su nombre.' },
   pendiente: { nombre: 'Pendiente', color: '#f97316', ayuda: 'JARVIS no sabe si sirve: decide tú.' },
   residuos: { nombre: 'Residuos', color: '#6b7280', ayuda: 'Lo que no sirve o no quieres. No se programa.' },
@@ -135,7 +135,7 @@ function Contenedores({ d, hacer }) {
         <span className="rot-flecha" aria-hidden="true">→</span>
         <div className="rot-clasif">
           {['stories', 'nuevo', 'repe'].map((k) => (
-            <Caja key={k} k={k} items={c[k]} nota={k === 'repe' && c.publicadasHoy ? `Hoy han salido ${c.publicadasHoy}: vuelven al final de la cola.` : null} ordenable onMover={(id, p) => mover(k, id, p)} hacer={hacer} onQuitar={(id) => post('quitar', [id])}
+            <Caja key={k} k={k} items={c[k]} nota={k === 'repe' ? (c.publicadasHoy ? `Hoy han salido ${c.publicadasHoy}.` : 'Hoy aún no ha salido nada.') : null} ordenable onMover={(id, p) => mover(k, id, p)} hacer={hacer} onQuitar={(id) => post('quitar', [id])}
               vacio={k === 'stories' ? 'Sin stories nuevas hoy.' : k === 'nuevo' ? 'Nada nuevo. Añade de la biblioteca o del Laboratorio.' : d.libres ? 'Se está llenando: vuelve en un momento.' : 'No hace falta republicar: no quedan huecos.'} />
           ))}
         </div>
