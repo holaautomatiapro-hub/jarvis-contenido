@@ -1381,7 +1381,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     if (!redactar || ahora().getTime() < sinDetectarHasta) return { revisadas: 0, clientes: 0 };
     // Lo que no se ha mirado, los clientes de los que aún no se sabe quiénes son (los de antes de los turnos) y lo que
     // aún no tiene tipo (fotos incluidas)
-    const faltan = agrupar(conTipo().filter((f) => f.cliente == null || (f.cliente && f.persona == null) || f.categoria == null)).slice(0, max);
+    const sinCliente = (f) => f.cliente == null || (f.cliente && f.persona == null);
+    const faltan = agrupar(conTipo().filter((f) => sinCliente(f) || f.categoria == null)).sort((a, b) => Number(sinCliente(b)) - Number(sinCliente(a)) || a.id - b.id).slice(0, max);
     let revisadas = 0;
     let clientes = 0;
     for (let i = 0; i < faltan.length; i += lote) {
@@ -1530,8 +1531,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const nuevas = [...caja.values()].filter((r) => r.caja !== 'repe').length;
     const auto = rows(db.prepare("SELECT * FROM rotacion_caja WHERE caja = 'repe' AND fijo = 0 AND fecha IS NULL ORDER BY orden DESC, fondo_id DESC"));
     const fijas = [...caja.values()].filter((r) => r.caja === 'repe').length - auto.length;
-    const mirando = dudoso() && conTipo().some((f) => f.activa && (f.cliente == null || (f.cliente && f.persona == null)));
-    const quiero = Math.max(0, libresHorizonte(mirando ? 1 : null) - nuevas - fijas);
+    // Siempre para todos los huecos libres (aunque JARVIS aún esté mirando vídeos: eso solo limita lo que se programa)
+    const quiero = Math.max(0, libresHorizonte() - nuevas - fijas);
     if (auto.length > quiero) { for (const r of auto.slice(0, auto.length - quiero)) { quitar.run(r.fondo_id); caja.delete(r.fondo_id); } return; }
     const falta = quiero - auto.length;
     if (!falta) return;
@@ -1576,6 +1577,8 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     out.entrada = [...porId.values()].filter((f) => f.util == null).map((f) => item({ fondo_id: f.id }));
     out.pendiente = [...porId.values()].filter((f) => f.revisar).map((f) => ({ ...item({ fondo_id: f.id }), motivo: f.nota || null }));
     out.reparto = aj.leer('rotacion_reparto', null);
+    // Lo que ha salido hoy (vuelve en «Ya publicadas» cuando le toca: lo publicado hace más tiempo va antes)
+    out.publicadasHoy = rows(db.prepare('SELECT pieza_id FROM rotacion_plan WHERE fecha = ? AND pieza_id IS NOT NULL'), dia()).filter((r) => piezaDe(r.pieza_id)?.ig_estado === 'publicado').length;
     return out;
   }
   const idsDe = (ids) => (Array.isArray(ids) ? ids : []).map(Number).filter(Boolean).slice(0, 500);

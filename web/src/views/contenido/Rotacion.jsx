@@ -100,7 +100,7 @@ const CAJAS = {
   entrada: { nombre: 'Entrada', color: '#8b5cf6', ayuda: 'Todo lo que llega. JARVIS lo mira y lo clasifica.' },
   stories: { nombre: 'Stories de hoy', color: '#ec4899', ayuda: 'Stories que sirven: salen delante como reels.' },
   nuevo: { nombre: 'Aún no han salido', color: '#3d8bff', ayuda: 'Lo nuevo: entra delante, apartando republicaciones.' },
-  repe: { nombre: 'Ya publicadas', color: '#f59e0b', ayuda: 'Vuelven a los huecos libres que quedan.' },
+  repe: { nombre: 'Ya publicadas', color: '#f59e0b', ayuda: 'Lo ya publicado que vuelve a salir: tantas como huecos libres quedan, lo de hace más tiempo primero.' },
   publicacion: { nombre: 'Publicación', color: '#10b981', ayuda: 'Lo reparte en el calendario y le pone su nombre.' },
   pendiente: { nombre: 'Pendiente', color: '#f97316', ayuda: 'JARVIS no sabe si sirve: decide tú.' },
   residuos: { nombre: 'Residuos', color: '#6b7280', ayuda: 'Lo que no sirve o no quieres. No se programa.' },
@@ -135,7 +135,7 @@ function Contenedores({ d, hacer }) {
         <span className="rot-flecha" aria-hidden="true">→</span>
         <div className="rot-clasif">
           {['stories', 'nuevo', 'repe'].map((k) => (
-            <Caja key={k} k={k} items={c[k]} ordenable onMover={(id, p) => mover(k, id, p)} hacer={hacer} onQuitar={(id) => post('quitar', [id])}
+            <Caja key={k} k={k} items={c[k]} nota={k === 'repe' && c.publicadasHoy ? `Hoy han salido ${c.publicadasHoy}: vuelven al final de la cola.` : null} ordenable onMover={(id, p) => mover(k, id, p)} hacer={hacer} onQuitar={(id) => post('quitar', [id])}
               vacio={k === 'stories' ? 'Sin stories nuevas hoy.' : k === 'nuevo' ? 'Nada nuevo. Añade de la biblioteca o del Laboratorio.' : d.libres ? 'Se está llenando: vuelve en un momento.' : 'No hace falta republicar: no quedan huecos.'} />
           ))}
         </div>
@@ -162,12 +162,12 @@ function Contenedores({ d, hacer }) {
   );
 }
 
-function Caja({ k, items, vacio, acciones, ordenable, onMover, onQuitar, hacer, pie }) {
+function Caja({ k, items, vacio, acciones, ordenable, onMover, onQuitar, hacer, pie, nota }) {
   const def = CAJAS[k];
   return (
     <div className={`rot-caja rot-caja-${k}`} style={{ '--c': def.color }}>
       <div className="rot-caja-cab"><b>{def.nombre}</b><span className="rot-caja-n">{items.length}</span></div>
-      <small className="t-dim rot-caja-ayuda">{def.ayuda}</small>
+      <small className="t-dim rot-caja-ayuda">{def.ayuda}{nota ? <> {nota}</> : null}</small>
       <div className="rot-caja-lista">
         {!items.length && <small className="t-dim rot-caja-vacio">{vacio}</small>}
         {items.map((x, i) => <ItemCaja key={x.id} x={x} primero={i === 0} ultimo={i === items.length - 1} acciones={acciones} ordenable={ordenable} onMover={onMover} onQuitar={onQuitar} hacer={hacer} />)}
