@@ -1153,3 +1153,42 @@ test('las revisiones del día (12:00, 17:00 y 23:00) llenan los contenedores; «
     assert.equal((await rot.estado()).proximaRevision, '23:00');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('«Ya publicadas» cuenta todo lo que ha salido hoy en Instagram, aunque el plan diga otro día o se publicara desde el calendario', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-pubhoy-'));
+  try {
+    const db = openDb(':memory:');
+    const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+    const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+    const vid = path.join(dir, 'v.mp4');
+    writeFileSync(vid, 'x');
+    const ahora = new Date('2026-12-10T19:00:00');
+    const rot = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), ahora: () => ahora, esperaMs: 5 });
+    rot.ponerAjustes({ porDia: 2, desde: '10:00', hasta: '20:00', porDelante: 1 });
+    const ids = [];
+    for (let i = 1; i <= 4; i++) {
+      const p = jarvis.crearPieza({ titulo: `Pieza ${i}`, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `p${i}.mp4`, mime: 'video/mp4' })] });
+      rot.anadirDeBiblioteca({ piezas: [p.id] });
+      ids.push(rot.fondo().find((x) => x.pieza_id === p.id).id);
+    }
+    db.prepare('UPDATE rotacion_fondo SET util = 1').run();
+    const salio = (pieza, cuando) => db.prepare("UPDATE piezas SET ig_estado = 'publicado', estado = 'publicado', ig_publicado_en = ? WHERE id = ?").run(new Date(cuando).toISOString(), pieza);
+    // 1: su publicación estaba en el plan de ayer, pero salió hoy a las 09:00
+    const p1 = jarvis.crearPieza({ titulo: 'Pub 1', estado: 'listo', formato: 'reel', fecha: '2026-12-09', hora: '23:30', origen_ref: `rotacion:${ids[0]}` });
+    db.prepare("INSERT INTO rotacion_plan (fecha, hora, fondo_id, pieza_id) VALUES ('2026-12-09', '23:30', ?, ?)").run(ids[0], p1.id);
+    db.prepare("UPDATE rotacion_fondo SET veces = 1, ultima = '2026-12-09' WHERE id = ?").run(ids[0]);
+    salio(p1.id, '2026-12-10T09:00:00');
+    // 2: la propia pieza del fondo, publicada desde el calendario hoy a las 11:00 (nunca pasó por el Engine)
+    salio(rot.fondo().find((x) => x.id === ids[1]).pieza_id, '2026-12-10T11:00:00');
+    // 3: salió ayer: no cuenta
+    const p3 = jarvis.crearPieza({ titulo: 'Pub 3', estado: 'listo', formato: 'reel', fecha: '2026-12-09', hora: '12:00', origen_ref: `rotacion:${ids[2]}` });
+    db.prepare("UPDATE rotacion_fondo SET veces = 1, ultima = '2026-12-09' WHERE id = ?").run(ids[2]);
+    salio(p3.id, '2026-12-09T12:00:00');
+    rot.llenarCajas({ anadir: true });
+    const c = rot.verCajas();
+    assert.equal(c.publicadasHoy, 2);
+    assert.deepEqual(c.repe.map((x) => x.titulo), ['Pieza 1', 'Pieza 2'], 'en el orden en que salieron');
+    assert.ok(!c.nuevo.some((x) => x.titulo === 'Pieza 2'), 'lo publicado desde el calendario ya no es nuevo');
+    assert.equal(rot.fondo().find((x) => x.id === ids[1]).veces, 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

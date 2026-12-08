@@ -420,7 +420,8 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
     republicaciones; las versiones de un mismo vídeo del Laboratorio cuentan como uno solo, así que si una ya está
     programada o ha salido, ninguna aparece aquí; en los contenedores va siempre la versión que toca, en su orden: sin
     gancho · título 1, gancho 1 · título 1… con la marca «2/12 · Gancho 1 · título 1») y
-    *Ya publicadas* (lo que se publica hoy: en cada revisión entra lo que ya ha salido, en el orden en que salió,
+    *Ya publicadas* (lo que se publica hoy: en cada revisión entra lo que ya ha salido en Instagram ese día, se
+    publicara desde el Engine o desde el calendario y aunque su plan fuera de otro día, en el orden en que salió,
     para volver a programarse en el siguiente hueco libre; de un vídeo del Laboratorio con varias versiones no vuelve la
     misma, sino la siguiente que toca. Al día siguiente se vacía y se llena con lo de ese día; el resto de huecos
     libres los llena la programación con lo publicado hace más tiempo, con la mezcla y los turnos de clientes). En cada uno puedes cambiar el orden (↑ ↓: lo de arriba sale antes), darle a una su día y su

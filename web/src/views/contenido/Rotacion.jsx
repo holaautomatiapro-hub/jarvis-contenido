@@ -137,7 +137,7 @@ function Contenedores({ d, hacer }) {
         <span className="rot-flecha" aria-hidden="true">→</span>
         <div className="rot-clasif">
           {['stories', 'nuevo', 'repe'].map((k) => (
-            <Caja key={k} k={k} items={c[k]} nota={k === 'repe' ? (c.publicadasHoy ? `Hoy han salido ${c.publicadasHoy}.` : 'Hoy aún no ha salido nada.') : null} ordenable onMover={(id, p) => mover(k, id, p)} hacer={hacer} onQuitar={(id) => post('quitar', [id])}
+            <Caja key={k} k={k} items={c[k]} nota={k === 'repe' ? (c.publicadasHoy ? `Hoy han salido ${c.publicadasHoy}${c.publicadasHoyFuera ? ` (${c.publicadasHoyFuera} no están aquí: aún no ha pasado la revisión, ya vuelven a estar programadas o son otra versión del mismo vídeo)` : ''}.` : 'Hoy aún no ha salido nada.') : null} ordenable onMover={(id, p) => mover(k, id, p)} hacer={hacer} onQuitar={(id) => post('quitar', [id])}
               vacio={k === 'stories' ? 'Sin stories de hoy (entran en cada revisión).' : k === 'nuevo' ? 'Nada nuevo sin programar. Lo que subas o edites en el Laboratorio entra en la siguiente revisión.' : 'Lo que se publique hoy entra en la siguiente revisión.'} />
           ))}
         </div>
