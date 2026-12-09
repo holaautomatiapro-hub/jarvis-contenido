@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { api } from '../../lib/api.js';
 import { urlMiniatura } from '../contenido/comun.jsx';
-import { ANIMACIONES, cssSubs, cuadrosSubtitulos, estiloSubs, estiloTitulo, huecosGancho, huecosLimpieza, marcadoSubtitulo, restarTramos, trozosSubtitulos } from '../../lib/estiloReel.js';
+import { ANIMACIONES, cssSubs, cuadrosSubtitulos, estiloSubs, estiloTitulo, huecosGancho, horasPruebas, huecosLimpieza, marcadoSubtitulo, restarTramos, trozosSubtitulos } from '../../lib/estiloReel.js';
 import { Color, ElegirFuente, FondoHorizontal, Fuentes, Lienzo, Titulo, familia } from './MotorEstilo.jsx';
 
 // Las piezas del Motor que van en ventanas: elegir un trozo de la transcripción (los ganchos), ver cómo queda un vídeo
@@ -427,8 +427,11 @@ export function Validar({ ids, todos = false, ig, cerrar, hacer, onHecho = () =>
   const [hora, setHora] = useState('10:00');
   const [prueba, setPrueba] = useState('manual');
   const [porDia, setPorDia] = useState(cola?.porDia || 3);
+  const [cuando, setCuando] = useState('repartir'); // reels de prueba: repartidos por días o todos ahora
+  const [horasTxt, setHorasTxt] = useState(null); // null: las que tocan (las de la cola, o repartidas si no llegan)
+  const horasVer = horasTxt ?? horasPruebas(porDia, cola?.horas || []).join(', ');
   const OPCIONES = [
-    ...(todos ? [{ id: 'pruebas', icon: 'publish', nombre: 'Compartir como reels de prueba', ayuda: 'Se programan todos como reels de prueba (solo los ven quienes no te siguen), en el orden de las versiones y repartidos por días. JARVIS los publica solos.' }] : []),
+    ...(todos ? [{ id: 'pruebas', icon: 'publish', nombre: 'Compartir como reels de prueba', ayuda: 'Todos como reels de prueba (solo los ven quienes no te siguen), en el orden de las versiones: repartidos por días o todos ahora. JARVIS los publica solos.' }] : []),
     { id: 'biblioteca', icon: 'folder', nombre: 'Guardarlo en la biblioteca', ayuda: 'Queda listo en Reel AI Engine → Biblioteca, sin fecha. Lo publicas cuando quieras.' },
     { id: 'engine', icon: 'layers', nombre: 'Al Reel AI Engine', ayuda: 'Entra en la rotación y el Engine lo programa cuando haga falta.' },
     ...(todos ? [] : [
@@ -438,16 +441,16 @@ export function Validar({ ids, todos = false, ig, cerrar, hacer, onHecho = () =>
   ];
   const conIg = destino === 'programar' || destino === 'ahora';
   const enviar = async () => {
-    const body = destino === 'pruebas' ? { destino, prueba: prueba === 'feed' ? 'manual' : prueba, porDia, desde: fecha } : { destino, fecha, hora, prueba };
+    const body = destino === 'pruebas' ? (cuando === 'ahora' ? { destino, prueba: prueba === 'feed' ? 'manual' : prueba, cuando } : { destino, prueba: prueba === 'feed' ? 'manual' : prueba, porDia, desde: fecha, horas: horasVer.split(/[\s,;]+/).filter(Boolean) }) : { destino, fecha, hora, prueba };
     const url = todos ? todos : `/api/motor/versiones/${ids[0]}/aprobar`;
-    const r = await hacer(() => api(url, { method: 'POST', body }), (x) => x?.aviso || (destino === 'biblioteca' ? `${todos ? `${x.aprobadas} vídeos validados` : 'Validado'}: en la biblioteca.` : destino === 'engine' ? `${todos ? `${x.aprobadas} vídeos` : 'Validado'}: ya está en el Reel AI Engine.` : destino === 'programar' ? `Programado el ${fecha.slice(8)}/${fecha.slice(5, 7)} a las ${hora}.` : destino === 'pruebas' ? `${x.aprobadas} reels de prueba programados${x.desde ? ` del ${x.desde.slice(8)}/${x.desde.slice(5, 7)} al ${x.hasta.slice(8)}/${x.hasta.slice(5, 7)}` : ''}: los verás en el calendario.` : 'Publicándose en Instagram…'));
+    const r = await hacer(() => api(url, { method: 'POST', body }), (x) => x?.aviso || (destino === 'biblioteca' ? `${todos ? `${x.aprobadas} vídeos validados` : 'Validado'}: en la biblioteca.` : destino === 'engine' ? `${todos ? `${x.aprobadas} vídeos` : 'Validado'}: ya está en el Reel AI Engine.` : destino === 'programar' ? `Programado el ${fecha.slice(8)}/${fecha.slice(5, 7)} a las ${hora}.` : destino === 'pruebas' && x.ahora ? `${x.aprobadas} reels de prueba publicándose en Instagram, uno detrás de otro.` : destino === 'pruebas' ? `${x.aprobadas} reels de prueba programados${x.desde ? ` del ${x.desde.slice(8)}/${x.desde.slice(5, 7)} al ${x.hasta.slice(8)}/${x.hasta.slice(5, 7)}` : ''}: los verás en el calendario.` : 'Publicándose en Instagram…'));
     if (r) { onHecho(); cerrar(); }
   };
   return (
     <Ventana
       titulo={todos ? (destino === 'pruebas' ? 'Compartir los vídeos como reels de prueba' : 'Validar todos los vídeos por revisar') : 'Validar el vídeo'}
       cerrar={cerrar}
-      pie={(<><button className="btn btn-sec" onClick={cerrar}>Cancelar</button><button className="btn" disabled={destino === 'programar' && (!fecha || !hora)} onClick={enviar}><Icon name="check" size={14} />{destino === 'ahora' ? 'Validar y publicar' : destino === 'programar' ? 'Validar y programar' : destino === 'pruebas' ? 'Compartir como reels de prueba' : 'Validar'}</button></>)}
+      pie={(<><button className="btn btn-sec" onClick={cerrar}>Cancelar</button><button className="btn" disabled={destino === 'programar' && (!fecha || !hora)} onClick={enviar}><Icon name="check" size={14} />{destino === 'ahora' ? 'Validar y publicar' : destino === 'programar' ? 'Validar y programar' : destino === 'pruebas' ? (cuando === 'ahora' ? 'Publicar todos ahora' : 'Compartir como reels de prueba') : 'Validar'}</button></>)}
     >
       <div className="mp-destinos">
         {OPCIONES.map((o) => (
@@ -464,11 +467,17 @@ export function Validar({ ids, todos = false, ig, cerrar, hacer, onHecho = () =>
       )}
       {destino === 'pruebas' && (
         <>
+          <div className="me-fila">
+            {[['repartir', 'Repartidos por días'], ['ahora', 'Todos ahora']].map(([id, nombre]) => <button key={id} type="button" className={`chip${cuando === id ? ' on' : ''}`} onClick={() => setCuando(id)}>{nombre}</button>)}
+          </div>
+          {cuando === 'ahora' ? <small className="t-dim">Se publican ya, todos, uno detrás de otro (Instagram los procesa de uno en uno: tardan unos minutos cada uno). Instagram deja publicar 50 al día por la API.</small> : <>
           <div className="me-fila mp-cuando">
             <label className="mp-campo"><span className="label">Desde el día</span><input className="campo" type="date" value={fecha} min={new Date().toLocaleDateString('sv-SE')} onChange={(ev) => setFecha(ev.target.value)} /></label>
-            <label className="mp-campo"><span className="label">Cuántos al día</span><input className="campo" type="number" min={1} max={50} value={porDia} onChange={(ev) => setPorDia(Number(ev.target.value))} /></label>
+            <label className="mp-campo"><span className="label">Cuántos al día</span><input className="campo" type="number" min={1} max={50} value={porDia} onChange={(ev) => { setPorDia(Number(ev.target.value)); setHorasTxt(null); }} /></label>
           </div>
-          {cola?.horas?.length > 0 && <small className="t-dim">A las horas de la cola del Laboratorio: {cola.horas.slice(0, porDia).join(' · ')}.</small>}
+          <label className="mp-campo"><span className="label">A qué horas</span><input className="campo" value={horasVer} onChange={(ev) => setHorasTxt(ev.target.value)} placeholder="09:00, 13:00, 18:00" /></label>
+          <small className="t-dim">{(cola?.horas?.length || 0) >= porDia ? 'Las horas de la cola del Laboratorio.' : 'Repartidas entre las 8:00 y las 23:00.'} Puedes cambiarlas: una por reel al día, separadas por comas.</small>
+          </>}
           <div className="mp-campo">
             <span className="label">Cómo pasan al feed</span>
             <div className="mp-pruebas">{PRUEBAS.filter((x) => x.id !== 'feed').map((x) => <label key={x.id} className={`mp-prueba${(prueba === 'feed' ? 'manual' : prueba) === x.id ? ' on' : ''}`}><input type="radio" name="prueba" checked={(prueba === 'feed' ? 'manual' : prueba) === x.id} onChange={() => setPrueba(x.id)} /><span><b>{x.nombre}</b><small>{x.ayuda}</small></span></label>)}</div>

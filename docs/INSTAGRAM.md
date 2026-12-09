@@ -353,9 +353,10 @@ y se acuerda del paso en el que te quedaste en cada grabación:
      Engine, programado, publicado con enlace) y lo puedes cambiar con «Cambiar destino».
    «Validar los N» valida todos los que están por revisar a la vez (a la biblioteca o al Engine).
    «Compartir los N como reels de prueba» programa de golpe todos los vídeos montados de la grabación que aún no
-   están publicados ni programados como **reels de prueba**: eliges desde qué día, cuántos al día (a las horas de la
-   cola del Laboratorio) y si pasan al feed tú o Instagram solo si van bien. Salen en orden (gancho y título) y JARVIS
-   los publica a su hora.
+   están publicados ni programados como **reels de prueba**: **todos ahora** (se publican ya, uno detrás de otro; como
+   mucho 50, lo que Instagram deja al día por la API) o **repartidos por días** (desde qué día, cuántos al día y a qué
+   horas: las de la cola del Laboratorio o, si pides más al día, repartidas entre las 8:00 y las 23:00; puedes
+   cambiarlas). Eliges también si pasan al feed tú o Instagram solo si van bien. Salen en orden (gancho y título).
    **Variar cada versión (en pruebas):** casilla encima de «Montar». El primer vídeo sale tal cual; los demás, cada uno
    con otro zoom y encuadre (104–112 %), otro color, un ritmo un poco más rápido (2–6 %, sin cambiar el tono de la voz),
    los subtítulos algo más arriba o abajo y, si subes pistas de música (mp3, m4a, wav o un vídeo), una de fondo por
