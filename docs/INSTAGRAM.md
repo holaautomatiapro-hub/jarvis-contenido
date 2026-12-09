@@ -356,6 +356,11 @@ y se acuerda del paso en el que te quedaste en cada grabación:
    están publicados ni programados como **reels de prueba**: eliges desde qué día, cuántos al día (a las horas de la
    cola del Laboratorio) y si pasan al feed tú o Instagram solo si van bien. Salen en orden (gancho y título) y JARVIS
    los publica a su hora.
+   **Variar cada versión (en pruebas):** casilla encima de «Montar». El primer vídeo sale tal cual; los demás, cada uno
+   con otro zoom y encuadre (104–112 %), otro color, un ritmo un poco más rápido (2–6 %, sin cambiar el tono de la voz),
+   los subtítulos algo más arriba o abajo y, si subes pistas de música (mp3, m4a, wav o un vídeo), una de fondo por
+   turnos, muy baja por debajo de la voz. Los textos (título y subtítulos) no se mueven ni se recortan. Cada vídeo dice
+   qué lleva («Zoom 108 % · ritmo 1,04× · color 3 · música: …»). Solo afecta a lo que montes después de marcarla.
 
 Las vistas previas son las mismas páginas con las que el servidor dibuja los textos del vídeo (con el navegador; ffmpeg
 los pone encima), así que el vídeo sale como lo ves. El estilo se guarda en cada grabación y las nuevas empiezan con el

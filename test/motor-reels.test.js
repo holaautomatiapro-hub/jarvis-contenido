@@ -9,7 +9,7 @@ import { createVault } from '../server/vault.js';
 import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
-import { frases, montarCuerpos, tramos, planCola, argsRender, createMotor, limpiarTramo, validarClips, lineasTitulo, leerCaptions, createTitulador, TITULO, validarApertura, promptVariantes, promptGanchos, validarGanchos, promptTitulosGanchos, leerTitulosGanchos, validarTramos, validarInicio, riesgoMeta, trozosSubtitulos, listaSubtitulos } from '../server/motor-reels.js';
+import { frases, montarCuerpos, tramos, planCola, argsRender, createMotor, limpiarTramo, validarClips, lineasTitulo, leerCaptions, createTitulador, TITULO, validarApertura, promptVariantes, promptGanchos, validarGanchos, promptTitulosGanchos, leerTitulosGanchos, validarTramos, validarInicio, riesgoMeta, trozosSubtitulos, listaSubtitulos, variacion, etiquetaVariacion } from '../server/motor-reels.js';
 import { ALTO_TITULO, restarTramos, huecosLimpieza, sugerirQuitar, cuadrosSubtitulos, estiloSubs, estiloTitulo, marcadoSubtitulo } from '../web/src/lib/estiloReel.js';
 
 // Un guion de 6 frases (la última, la llamada a la acción), con el tiempo de cada palabra
@@ -185,6 +185,47 @@ describe('Motor de reels', () => {
       assert.ok(Math.max(...nada) < 40 && Math.max(...inicio) < 40, 'antes y después, nada');
       const dur = spawnSync(ff, ['-hide_banner', '-i', salida], { encoding: 'utf8' }).stderr.match(/Duration: 00:00:(\d+\.\d+)/)[1];
       assert.ok(Math.abs(Number(dur) - 3) < 0.15, `no cambia la duración (${dur})`);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test('variar cada versión (en pruebas): la 1.ª tal cual, las demás con su zoom, color, ritmo y música', { timeout: 60_000 }, async () => {
+    assert.equal(variacion(0), null, 'la primera sale tal cual');
+    const pistas = [{ ruta: 'a.mp3', nombre: 'a.mp3' }, { ruta: 'b.mp3', nombre: 'b.mp3' }];
+    const vs = Array.from({ length: 12 }, (_, i) => variacion(i + 1, { pistas }));
+    const firmas = vs.map((x) => JSON.stringify({ ...x, musica: null }));
+    assert.equal(new Set(firmas).size, 12, 'doce versiones, doce variaciones distintas');
+    assert.ok(vs.every((x) => x.zoom >= 1.04 && x.zoom <= 1.12 && x.ritmo > 1 && x.ritmo <= 1.06), 'cambios pequeños');
+    assert.deepEqual(vs.slice(0, 3).map((x) => x.musica.nombre), ['a.mp3', 'b.mp3', 'a.mp3'], 'la música va por turnos');
+    assert.equal(variacion(1).musica, null, 'sin pistas, sin música');
+    assert.match(etiquetaVariacion(vs[0]), /^Zoom 106 % · ritmo 1,03× · color 1 · música: a\.mp3$/);
+    // Con ffmpeg de verdad: el vídeo sale a 1080×1920, más corto por el ritmo y con la música mezclada
+    const ff = await rutaFfmpeg();
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-variar-'));
+    try {
+      const hacer = (nombre, args) => { const r = path.join(dir, nombre); assert.equal(spawnSync(ff, ['-v', 'error', '-y', ...args, r]).status, 0, nombre); return r; };
+      const video = hacer('v.mp4', ['-f', 'lavfi', '-i', 'testsrc=size=540x960:rate=30:duration=3', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=3', '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac']);
+      const musica = hacer('m.m4a', ['-f', 'lavfi', '-i', 'sine=frequency=1200:duration=1', '-c:a', 'aac']);
+      const titulo = hacer('t.png', ['-f', 'lavfi', '-i', 'color=c=black@0:s=1080x1920', '-vf', 'format=rgba', '-frames:v', '1']);
+      const x = variacion(2, { pistas: [{ ruta: musica, nombre: 'm.m4a' }] });
+      const salida = path.join(dir, 'o.mp4');
+      const r = spawnSync(ff, argsRender({ partes: [{ ruta: video, audio: true, duracion: 3, trozos: null }], salida, titulo, variar: x }), { encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      const meta = spawnSync(ff, ['-hide_banner', '-i', salida], { encoding: 'utf8' }).stderr;
+      assert.match(meta, /1080x1920/);
+      assert.match(meta, /Audio: aac/);
+      const dur = Number(meta.match(/Duration: 00:00:(\d+\.\d+)/)[1]);
+      assert.ok(Math.abs(dur - 3 / x.ritmo) < 0.15, `dura ${dur} s y debería durar ${(3 / x.ritmo).toFixed(2)} s`);
+      // La música (1200 Hz, en bucle aunque dure 1 s) suena al final por debajo de la voz (300 Hz)
+      const pcm = spawnSync(ff, ['-v', 'error', '-ss', '2', '-t', '0.5', '-i', salida, '-ac', '1', '-ar', '8000', '-f', 's16le', '-'], { maxBuffer: 1e7 }).stdout;
+      const muestras = Array.from({ length: pcm.length / 2 }, (_, i) => pcm.readInt16LE(i * 2));
+      const potencia = (f) => { // Goertzel: cuánto suena la frecuencia f
+        const w = (2 * Math.PI * f) / 8000;
+        let [s1, s2] = [0, 0];
+        for (const m of muestras) [s1, s2] = [m + 2 * Math.cos(w) * s1 - s2, s1];
+        return s1 * s1 + s2 * s2 - 2 * Math.cos(w) * s1 * s2;
+      };
+      const ratio = potencia(1200) / potencia(300);
+      assert.ok(ratio > 0.004 && ratio < 0.1, `la música se oye, pero por debajo de la voz (${ratio.toFixed(4)})`);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
@@ -523,6 +564,26 @@ describe('Motor de reels', () => {
       for (const v of limpias) assert.ok(Math.abs(v.revision.duracion - 8.64) < 0.25, `sin «Hoy» ni el silencio de 1,2 s (${v.revision.duracion} s)`);
       const pals = subtitulados.slice(antes)[0].flatMap((x) => x.palabras);
       assert.ok(pals.includes('Comenta ya') && !pals.includes('Hoy'), 'los subtítulos: con la corrección y sin lo quitado');
+      // Variar cada versión (en pruebas): con música subida; el vídeo nuevo sale variado y más corto por el ritmo
+      const mus = path.join(dir, 'm.m4a');
+      spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=900:duration=2', '-c:a', 'aac', mus]);
+      await assert.rejects(() => archivos.guardar(createReadStream(mus), { nombre: 'm.m4a', mime: 'audio/mp4' }), /no es una foto ni un vídeo/, 'en la biblioteca no entran audios');
+      const pista = await archivos.guardar(createReadStream(mus), { nombre: 'm.m4a', mime: 'audio/mp4', audio: true });
+      assert.equal(pista.mime, 'audio/mp4');
+      assert.throws(() => motor.actualizar(p.id, { musica: [{ path: '2020-01/nada' }] }), /No encuentro esa pista/);
+      const conV = motor.actualizar(p.id, { variar: true, musica: [pista] });
+      assert.deepEqual([conV.variar, conV.musica.map((m) => m.nombre)], [true, ['m.m4a']]);
+      motor.actualizar(p.id, { anadirTitulo: 'Variado' });
+      const antesV = subtitulados.length;
+      motor.crearVersiones(p.id);
+      await esperar(() => !motor.proyecto(p.id).trabajando);
+      const nv = motor.proyecto(p.id).versiones.at(-1);
+      assert.equal(nv.estado, 'lista', nv.error);
+      const x6 = variacion(5, { pistas: [{ nombre: 'm.m4a' }] });
+      assert.equal(nv.revision.variacion, etiquetaVariacion(x6));
+      assert.ok(Math.abs(nv.revision.duracion - 8.64 / x6.ritmo) < 0.25, `más corto por el ritmo (${nv.revision.duracion} s)`);
+      assert.ok(subtitulados[antesV].at(-1).fin <= 8.64 / x6.ritmo + 0.05, 'los subtítulos, al ritmo nuevo');
+      assert.ok(limpias.every((v) => !v.revision.variacion), 'lo montado antes no cambia');
       // Volver a los cortes vacía los títulos (son otra cosa)
       assert.equal(motor.actualizar(p.id, { entero: false }).clips.length, 0);
     } finally { rmSync(dir, { recursive: true, force: true }); }
