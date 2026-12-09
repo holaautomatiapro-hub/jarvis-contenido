@@ -129,8 +129,9 @@ function Contenedores({ d, hacer }) {
     sal.sinFondo.length > 0 && `${sal.sinFondo.length} de la biblioteca que no ${sal.sinFondo.length === 1 ? 'está' : 'están'} en el Engine`,
     sal.fueraDeJarvis > 0 && `${sal.fueraDeJarvis} ${sal.fueraDeJarvis === 1 ? 'publicada' : 'publicadas'} fuera de JARVIS`,
   ].filter(Boolean) : [];
+  const ya = c.repeYa || [];
   const notaRepe = !sal?.total ? 'Hoy aún no ha salido nada.'
-    : `Hoy han salido ${sal.total} en Instagram: ${partes.join(', ')}.${c.publicadasHoyFuera ? ` De las del fondo, ${c.publicadasHoyFuera} no ${c.publicadasHoyFuera === 1 ? 'está' : 'están'} aquí: aún no ha pasado la revisión, ya ${c.publicadasHoyFuera === 1 ? 'vuelve' : 'vuelven'} a estar ${c.publicadasHoyFuera === 1 ? 'programada' : 'programadas'} o ${c.publicadasHoyFuera === 1 ? 'es' : 'son'} otra versión del mismo vídeo.` : ''}`;
+    : `Hoy han salido ${sal.total} en Instagram: ${partes.join(', ')}.${ya.length ? ` Abajo, con su motivo, ${ya.length === 1 ? 'la que no se reprograma desde aquí' : `las ${ya.length} que no se reprograman desde aquí`} (p. ej. porque ya ${ya.length === 1 ? 'vuelve' : 'vuelven'} a estar ${ya.length === 1 ? 'programada' : 'programadas'}).` : ''}`;
   const anadibles = (sal?.sinFondo || []).filter((x) => x.anadible);
   return (
     <div className="panel panel-pad rot-cajas-panel">
@@ -148,7 +149,7 @@ function Contenedores({ d, hacer }) {
         <span className="rot-flecha" aria-hidden="true">→</span>
         <div className="rot-clasif">
           {['stories', 'nuevo', 'repe'].map((k) => (
-            <Caja key={k} k={k} items={c[k]} nota={k === 'repe' ? notaRepe : null} ordenable
+            <Caja key={k} k={k} items={k === 'repe' ? [...c.repe, ...ya] : c[k]} nota={k === 'repe' ? notaRepe : null} ordenable
               pie={k === 'repe' && anadibles.length > 0 && (
                 <div className="rot-reparto">
                   <small className="t-dim" title={anadibles.map((x) => x.titulo).join('\n')}>Han salido hoy y no están en el Engine: {anadibles.slice(0, 3).map((x) => `«${x.titulo}»`).join(', ')}{anadibles.length > 3 ? ` y ${anadibles.length - 3} más` : ''}.</small>
@@ -189,7 +190,7 @@ function Caja({ k, items, vacio, acciones, ordenable, onMover, onQuitar, hacer, 
       <small className="t-dim rot-caja-ayuda">{def.ayuda}{nota ? <> {nota}</> : null}</small>
       <div className="rot-caja-lista">
         {!items.length && <small className="t-dim rot-caja-vacio">{vacio}</small>}
-        {items.map((x, i) => <ItemCaja key={x.id} x={x} primero={i === 0} ultimo={i === items.length - 1} acciones={acciones} ordenable={ordenable} onMover={onMover} onQuitar={onQuitar} hacer={hacer} />)}
+        {items.map((x, i) => <ItemCaja key={x.id} x={x} primero={i === 0} ultimo={i === items.length - 1 || Boolean(items[i + 1]?.soloVer)} acciones={acciones} ordenable={ordenable} onMover={onMover} onQuitar={onQuitar} hacer={hacer} />)}
       </div>
       {pie}
     </div>
@@ -201,14 +202,14 @@ function ItemCaja({ x, primero, ultimo, acciones, ordenable, onMover, onQuitar, 
   const guardar = (v) => hacer(() => api(`/api/rotacion/cajas/${x.id}`, { method: 'PATCH', body: v })).then((r) => r && setHora(null));
   const manana = (() => { const t = new Date(); t.setDate(t.getDate() + 1); return t.toLocaleDateString('sv-SE'); })();
   return (
-    <div className="rot-item">
-      <Mini a={x.archivo} />
+    <div className={`rot-item${x.soloVer ? ' rot-item-ver' : ''}`}>
+      {x.miniatura ? <span className="rot-mini"><img src={x.miniatura} alt="" loading="lazy" /></span> : <Mini a={x.archivo} />}
       <div className="rot-item-txt">
         <span className="rot-item-titulo" title={x.titulo}>{x.titulo}</span>
         <span className="rot-item-fila">
-          <span className="rot-chips"><Chip clase={x.clase} cliente={x.cliente} persona={x.persona} contenido={x.contenido} />{x.version && <span className="rot-chip" style={{ '--c': '#94a3b8' }} title={`Versión ${x.version.puesto} de ${x.version.de} de este vídeo del Laboratorio: salen de una en una, una por vuelta, en orden (sin gancho · título 1, gancho 1 · título 1…)`}>{x.version.puesto}/{x.version.de} · {x.version.texto}</span>}{x.fecha && <span className="rot-chip" style={{ '--c': '#10b981' }} title="A la hora que has elegido">🕒 {diaCorto(x.fecha)} {x.hora}</span>}</span>
+          <span className="rot-chips"><Chip clase={x.clase} cliente={x.cliente} persona={x.persona} contenido={x.contenido} />{x.version && <span className="rot-chip" style={{ '--c': '#94a3b8' }} title={`Versión ${x.version.puesto} de ${x.version.de} de este vídeo del Laboratorio: salen de una en una, una por vuelta, en orden (sin gancho · título 1, gancho 1 · título 1…)`}>{x.version.puesto}/{x.version.de} · {x.version.texto}</span>}{x.fecha && <span className="rot-chip" style={{ '--c': '#10b981' }} title="A la hora que has elegido">🕒 {diaCorto(x.fecha)} {x.hora}</span>}{x.salio && <span className="rot-chip" style={{ '--c': '#f59e0b' }} title="Hora a la que salió hoy en Instagram">Salió {x.salio}</span>}</span>
         <span className="rot-item-acc">
-          {acciones ? acciones(x) : (<>
+          {x.soloVer ? (x.permalink ? <a className="chip" href={x.permalink} target="_blank" rel="noreferrer">Ver en Instagram</a> : null) : acciones ? acciones(x) : (<>
             {ordenable && <button className="icon-btn" disabled={primero} onClick={() => onMover(x.id, -1)} title="Antes" aria-label="Subir">↑</button>}
             {ordenable && <button className="icon-btn" disabled={ultimo} onClick={() => onMover(x.id, 1)} title="Después" aria-label="Bajar">↓</button>}
             <button className="icon-btn" onClick={() => setHora(hora ? null : { fecha: x.fecha || manana, hora: x.hora || '12:00' })} title="Elegir día y hora" aria-label="Elegir día y hora">🕒</button>
@@ -216,7 +217,7 @@ function ItemCaja({ x, primero, ultimo, acciones, ordenable, onMover, onQuitar, 
           </>)}
         </span>
         </span>
-        {x.motivo && <small className="t-dim">{x.motivo}</small>}
+        {x.motivo && <small className="t-dim">{x.vuelve ? <>Ya vuelve: <b>{diaCorto(x.vuelve.fecha)} {x.vuelve.hora}</b>{x.vuelve.version ? ` (${x.vuelve.version})` : ''}</> : x.motivo}</small>}
         {hora && (
           <span className="rot-item-hora">
             <input className="campo" type="date" value={hora.fecha} onChange={(e) => setHora({ ...hora, fecha: e.target.value })} />

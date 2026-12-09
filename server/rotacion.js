@@ -1550,17 +1550,19 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const m = /^rotacion:(\d+)$/.exec(String(p.origen_ref || ''));
       const id = m ? Number(m[1]) : delPlan.get(p.id) ?? delFondo.get(p.id);
       if (p.ig_media_id) medias.add(String(p.ig_media_id));
-      if (!id) { sinFondo.push({ id: p.id, titulo: p.titulo || 'Sin título' }); continue; }
+      if (!id) { sinFondo.push({ id: p.id, titulo: p.titulo || 'Sin título', hora: cuando ? cuando.toTimeString().slice(0, 5) : p.hora || '00:00' }); continue; }
       veces++;
       const h = cuando ? cuando.toTimeString().slice(0, 5) : p.hora || '00:00';
       if (!out.has(id) || h < out.get(id)) out.set(id, h);
     }
     let fueraDeJarvis = 0;
+    let listaFuera = [];
     try {
       const propias = new Set(rows(db.prepare('SELECT ig_media_id AS id FROM piezas WHERE ig_media_id IS NOT NULL AND ig_publicado_en >= ?'), desde).map((r) => String(r.id)));
-      fueraDeJarvis = rows(db.prepare('SELECT id, fecha FROM ig_media WHERE fecha >= ?'), sumar(hoy, -2)).filter((x) => x.fecha && diaLocal(x.fecha) === hoy && !medias.has(String(x.id)) && !propias.has(String(x.id))).length;
+      listaFuera = rows(db.prepare('SELECT id, fecha, caption, permalink, miniatura, formato FROM ig_media WHERE fecha >= ?'), sumar(hoy, -2)).filter((x) => x.fecha && diaLocal(x.fecha) === hoy && !medias.has(String(x.id)) && !propias.has(String(x.id)));
+      fueraDeJarvis = listaFuera.length;
     } catch { /* sin Instagram sincronizado */ }
-    return { porFondo: out, veces, sinFondo, fueraDeJarvis };
+    return { porFondo: out, veces, sinFondo, fueraDeJarvis, listaFuera };
   }
   // Lo del fondo que se publicó tal cual (fuera de la rotación) cuenta como ya salido: no es nuevo
   function contarPublicadasFuera() {
@@ -1586,7 +1588,22 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return n;
   }
   // anadir: en las revisiones del día (y al programar) entra lo nuevo; el resto del tiempo solo se quita lo que ya no vale
+  // Lo de la biblioteca que ha salido hoy y no estaba en el Engine entra en él (así puede volver a programarse)
+  function meterPublicadasDeHoy() {
+    const sal = salidasDeHoy();
+    if (!sal.sinFondo.length) return 0;
+    const vale = new Set(candidatas().map((p) => p.id));
+    let n = 0;
+    for (const x of sal.sinFondo) {
+      if (!vale.has(x.id)) continue;
+      const p = piezaDe(x.id);
+      if (p?.archivos?.[0] && anadir({ pieza_id: p.id, archivo: p.archivos[0] })) n++;
+    }
+    if (n) apuntar('cola', `${n} ${n === 1 ? 'publicación de hoy que no estaba en el Engine ha entrado' : 'publicaciones de hoy que no estaban en el Engine han entrado'} (de la biblioteca)`);
+    return n;
+  }
   function llenarCajas({ anadir = false } = {}) {
+    if (anadir) { try { meterPublicadasDeHoy(); } catch (e) { log(`Rotación: ${e.message}`); } }
     try { contarPublicadasFuera(); } catch (e) { log(`Rotación: ${e.message}`); }
     const cola = enCola();
     const fuera = fueraHoy();
@@ -1686,8 +1703,39 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     // Lo que ha salido hoy (es lo que va en «Ya publicadas»)
     const sal = salidasDeHoy();
     out.publicadasHoy = sal.porFondo.size;
-    // Por qué no están todas: lo que ya vuelve a estar programado y las versiones de un mismo vídeo cuentan una vez
-    out.publicadasHoyFuera = Math.max(0, out.publicadasHoy - out.repe.length);
+    // Todo lo de hoy se ve en «Ya publicadas»: lo que no está en su contenedor (ya vuelve a estar programado, o otra
+    // versión del mismo vídeo; está en residuos o en pausa; aún no ha pasado la revisión; no está en el Engine o se
+    // publicó fuera de JARVIS) va debajo, solo para verlo, con el motivo
+    const famDe = (f) => (f.familia ? `fam:${f.familia}` : `id:${f.id}`);
+    const enRepe = new Set(out.repe.map((x) => porId.get(x.id)).filter(Boolean).map(famDe));
+    const vuelve = new Map();
+    for (const pl of rows(db.prepare('SELECT fondo_id, pieza_id, fecha, hora FROM rotacion_plan WHERE fecha >= ? AND pieza_id IS NOT NULL ORDER BY fecha, hora'), dia())) {
+      const f = porId.get(pl.fondo_id);
+      const p = piezaDe(pl.pieza_id);
+      if (!f || !p || ['publicado', 'error'].includes(p.ig_estado) || vuelve.has(famDe(f))) continue;
+      vuelve.set(famDe(f), { fecha: p.fecha || pl.fecha, hora: p.hora || pl.hora, version: version(f)?.texto || null });
+    }
+    const enResiduos = new Set(out.residuos.map((x) => x.id));
+    const vistasYa = new Set();
+    const ya = [];
+    for (const [id, h] of sal.porFondo) {
+      const f = porId.get(id);
+      if (!f || enRepe.has(famDe(f)) || vistasYa.has(famDe(f))) continue;
+      vistasYa.add(famDe(f));
+      const v = vuelve.get(famDe(f));
+      const motivo = v ? `Ya vuelve: ${v.fecha} ${v.hora}${v.version && f.familia ? ` (${v.version})` : ''}`
+        : enResiduos.has(id) ? 'Está en residuos: no se vuelve a programar' : !f.activa ? 'En pausa en el Engine' : 'Entra en la siguiente revisión';
+      ya.push({ ...item({ fondo_id: id }), salio: h, motivo, vuelve: v || null, soloVer: true });
+    }
+    for (const x of sal.sinFondo) {
+      const p = piezaDe(x.id);
+      ya.push({ id: `pieza-${x.id}`, titulo: x.titulo, archivo: p?.archivos?.[0] || null, clase: IMAGEN.test(p?.archivos?.[0]?.mime || '') ? 'foto' : 'video', salio: x.hora, motivo: p?.archivos?.[0] ? 'De la biblioteca: entra en el Engine en la siguiente revisión' : 'Sin vídeo ni foto en la biblioteca: no se puede volver a programar', soloVer: true });
+    }
+    for (const m of sal.listaFuera) {
+      ya.push({ id: `ig-${m.id}`, titulo: String(m.caption || 'Publicación de Instagram').split('\n')[0].slice(0, 90), archivo: null, miniatura: m.miniatura || null, permalink: m.permalink || null, clase: 'video', salio: new Date(m.fecha).toTimeString().slice(0, 5), motivo: 'Publicada fuera de JARVIS: súbela a la biblioteca para que pueda volver a programarse', soloVer: true });
+    }
+    out.repeYa = ya.sort((a, b) => String(a.salio).localeCompare(String(b.salio)));
+    out.publicadasHoyFuera = out.repeYa.length;
     // El total de hoy en Instagram, para que cuadre con lo que ves allí: las publicaciones del fondo, lo de la
     // biblioteca que no está en el Engine (se puede añadir) y lo publicado fuera de JARVIS
     const anadibles = new Set(candidatas().map((p) => p.id));

@@ -2952,3 +2952,5 @@ a.ini-kpi:hover { transform: translateY(-2px); box-shadow: 0 18px 40px var(--som
   .rot-flecha { transform: rotate(90deg); justify-self: center; }
   .rot-clasif, .rot-revisar-fila, .rot-abajo .rot-lado { grid-template-columns: minmax(0, 1fr); }
 }
+/* «Ya publicadas»: lo de hoy que no se reprograma desde el contenedor (solo para verlo) */
+.rot-item-ver { opacity: 0.8; outline: 1px dashed rgba(148, 163, 184, 0.45); outline-offset: -1px; }

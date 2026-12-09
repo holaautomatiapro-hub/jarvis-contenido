@@ -424,10 +424,13 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
     publicara desde el Engine o desde el calendario y aunque su plan fuera de otro día, en el orden en que salió,
     para volver a programarse en el siguiente hueco libre; de un vídeo del Laboratorio con varias versiones no vuelve la
     misma, sino la siguiente que toca. Al día siguiente se vacía y se llena con lo de ese día; el resto de huecos
-    libres los llena la programación con lo publicado hace más tiempo, con la mezcla y los turnos de clientes. Su nota
-    desglosa todo lo que ha salido hoy en Instagram para que cuadre con lo que ves allí: las publicaciones del fondo,
-    lo de la biblioteca que no está en el Engine —con un botón para añadirlo— y lo publicado fuera de JARVIS; y cuántas
-    del fondo no aparecen porque ya vuelven a estar programadas o son otra versión del mismo vídeo). En cada uno puedes cambiar el orden (↑ ↓: lo de arriba sale antes), darle a una su día y su
+    libres los llena la programación con lo publicado hace más tiempo, con la mezcla y los turnos de clientes. Aquí
+    se ve **todo** lo publicado ese día, esté o no en el Engine: lo de la biblioteca que no estaba en el Engine entra
+    en él solo en cada revisión (también hay un botón para meterlo ya); debajo, en gris y solo para verlo, va lo que
+    no se reprograma desde aquí, con la hora a la que salió y el motivo: «Ya vuelve: día y hora» si ya está
+    programado otra vez (o la siguiente versión de su vídeo), en residuos, en pausa, o publicado fuera de JARVIS
+    —con enlace a Instagram; súbelo a la biblioteca para que pueda volver—. Su nota dice cuántas han salido hoy en
+    Instagram, para que cuadre con lo que ves allí). En cada uno puedes cambiar el orden (↑ ↓: lo de arriba sale antes), darle a una su día y su
     hora (🕒) o mandarla a Residuos (✕). Desde el fondo, «Al contenedor» mete una pieza concreta.
   - **Publicación:** a la hora de programar, todo lo clasificado pasa aquí y se reparte en el calendario (primero lo
     que tiene tu hora; luego lo nuevo y las stories delante; lo publicado en los huecos libres), con el nombre de su
