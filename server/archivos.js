@@ -12,6 +12,10 @@ const FICHERO = /^\d{13}-[a-f0-9]{6}_[A-Za-z0-9._-]{1,120}$/;
 
 export class ArchivoError extends Error {}
 
+// Audio solo donde se pide (la música de fondo del Laboratorio): en la biblioteca siguen entrando fotos y vídeos
+const AUDIOS = { mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg' };
+export const mimeAudio = (nombre, mime = '') => (/^audio\//.test(mime) ? mime : AUDIOS[String(nombre).split('.').pop().toLowerCase()] || '');
+
 export const mimeDe = (nombre, mime = '') => {
   if (/^(image|video)\//.test(mime)) return mime;
   return EXTENSIONES[String(nombre).split('.').pop().toLowerCase()] || '';
@@ -32,9 +36,9 @@ export function createArchivos({ dir }) {
     return path.join(dir, mes, fichero);
   };
 
-  async function guardar(stream, { nombre, mime }) {
-    const tipo = mimeDe(nombre, mime);
-    if (!tipo) throw new ArchivoError(`«${nombre}» no es una foto ni un vídeo`);
+  async function guardar(stream, { nombre, mime, audio = false }) {
+    const tipo = mimeDe(nombre, mime) || (audio ? mimeAudio(nombre, mime) : '');
+    if (!tipo) throw new ArchivoError(audio ? `«${nombre}» no es un audio ni un vídeo` : `«${nombre}» no es una foto ni un vídeo`);
     const ahora = new Date();
     const mes = ahora.toLocaleDateString('sv-SE').slice(0, 7);
     const fichero = `${ahora.getTime()}-${randomBytes(3).toString('hex')}_${nombreSeguro(nombre)}`;

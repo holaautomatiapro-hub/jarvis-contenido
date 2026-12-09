@@ -98,7 +98,7 @@ function VideosBiblioteca({ onElegir, onClose }) {
   );
 }
 
-function Subir({ etiqueta, multiple = false, onSubidos, deshabilitado }) {
+function Subir({ etiqueta, multiple = false, onSubidos, deshabilitado, audio = false }) {
   const ref = useRef(null);
   const [subiendo, setSubiendo] = useState(null);
   const [error, setError] = useState(null);
@@ -118,7 +118,7 @@ function Subir({ etiqueta, multiple = false, onSubidos, deshabilitado }) {
     try {
       for (const [i, f] of lista.entries()) {
         setSubiendo(lista.length > 1 ? `Subiendo ${i + 1} de ${lista.length}…` : 'Subiendo…');
-        subidos.push(await subirArchivo(f));
+        subidos.push(await subirArchivo(f, { audio }));
       }
       await onSubidos(subidos);
     } catch (e) { setError(e.message); } finally { setSubiendo(null); if (ref.current) ref.current.value = ''; }
@@ -135,8 +135,36 @@ function Subir({ etiqueta, multiple = false, onSubidos, deshabilitado }) {
       <span className="motor-soltar-ico"><Icon name="publish" size={18} /></span>
       <div><b>{subiendo || etiqueta}</b><small>{error || 'Arrástralo aquí, haz clic para elegirlo o cógelo de la biblioteca'}</small></div>
       <button type="button" className="btn btn-sec motor-soltar-bib" disabled={deshabilitado || Boolean(subiendo)} onClick={(e) => { e.stopPropagation(); setBiblioteca(true); }}><Icon name="book" size={14} />De la biblioteca</button>
-      <input ref={ref} type="file" accept="video/*,.mp4,.mov,.m4v" multiple={multiple} hidden onChange={(e) => e.target.files?.length && elegir(e.target.files)} />
+      <input ref={ref} type="file" accept={audio ? 'audio/*,.mp3,.m4a,.wav,video/*,.mp4,.mov' : 'video/*,.mp4,.mov,.m4v'} multiple={multiple} hidden onChange={(e) => e.target.files?.length && elegir(e.target.files)} />
       {biblioteca && <VideosBiblioteca onElegir={deBiblioteca} onClose={() => setBiblioteca(false)} />}
+    </div>
+  );
+}
+
+// Variar cada versión (en pruebas): cada vídeo sale con su zoom, su color, su ritmo y su música, para los reels de
+// prueba. Solo afecta a lo que montes a partir de ahora en esta grabación.
+function Variar({ p, cambiar }) {
+  const pistas = p.musica || [];
+  return (
+    <div className="motor-variar">
+      <label className="lab-check"><input type="checkbox" checked={p.variar} onChange={(e) => cambiar({ variar: e.target.checked })} />
+        <span><b>Variar cada versión <span className="chip">en pruebas</span></b>
+          <small className="t-dim">El primer vídeo sale tal cual. Los demás, cada uno con otro zoom y encuadre, otro color, un ritmo algo más rápido (2–6 %), los subtítulos un poco más arriba o abajo y, si subes música, una pista de fondo por debajo de tu voz. Para que los reels de prueba no sean el mismo vídeo con otro texto. Solo cambia lo que montes a partir de ahora: para ver el efecto en uno ya montado, elimínalo y vuelve a montarlo.</small>
+        </span>
+      </label>
+      {p.variar && (
+        <div className="motor-variar-musica">
+          {pistas.map((m, i) => (
+            <div key={m.path} className="motor-pista">
+              <Icon name="voice" size={14} /><span>{m.nombre}</span>
+              <audio src={m.url} controls preload="none" />
+              <button className="chip" onClick={() => cambiar({ musica: pistas.filter((_, k) => k !== i) })}><Icon name="x" />Quitar</button>
+            </div>
+          ))}
+          {pistas.length < 10 && <Subir audio multiple etiqueta={pistas.length ? 'Añadir otra pista de música' : 'Música de fondo (opcional): suelta aquí una o varias pistas'} onSubidos={(l) => cambiar({ musica: [...pistas, ...l].slice(0, 10) })} />}
+          {pistas.length > 0 && <small className="t-dim">Cada vídeo coge una pista distinta, por turnos, muy bajita por debajo de la voz.</small>}
+        </div>
+      )}
     </div>
   );
 }
@@ -399,6 +427,7 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
           )}
         >
           {validarTodos && <Validar todos={`/api/motor/proyectos/${p.id}/aprobar`} inicial={validarTodos === true ? 'biblioteca' : validarTodos} cola={d.cola} ig={d.instagram} cerrar={() => setValidarTodos(false)} hacer={hacer} />}
+          <Variar p={p} cambiar={cambiar} />
           <div className="motor-total">
             <div className="motor-cuenta">
               {cortes ? (
@@ -458,6 +487,7 @@ function Version({ p, d, v, hacer }) {
         <small className={`motor-estado aprobada${dest.mal ? ' mal' : ''}`}><Icon name="check" size={11} />{dest.enlace ? <a href={dest.enlace} target="_blank" rel="noreferrer">{dest.texto}</a> : dest.texto}</small>
       ) : <small className={`motor-estado ${v.estado}`}>{ESTADO[v.estado] || v.estado}</small>}
       {r?.abre && <small className="motor-revision ok" title={`Esperado ${r.esperado} s`}><Icon name="check" size={11} />{r.tamano} · {mmss(r.duracion)}</small>}
+      {r?.variacion && <small className="motor-revision" title="Variar cada versión (en pruebas)">{r.variacion}</small>}
       {cara && <small className={`motor-revision ${cara[1]}`} title={r.caraMotivo || ''}>{cara[1] === 'ok' ? <Icon name="check" size={11} /> : cara[1] === 'mal' ? <Icon name="x" size={11} /> : null}{cara[0]}</small>}
       {v.error && <small className="motor-err">{v.error}</small>}
       <div className="motor-fila motor-acciones">

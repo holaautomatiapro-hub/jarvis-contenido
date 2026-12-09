@@ -639,10 +639,47 @@ function normalizar(e, n, { ancho, alto, modo, fondo = FONDO_HORIZONTAL }) {
   return `[${e}:v]scale=${ancho}:${alto}:force_original_aspect_ratio=increase,crop=${ancho}:${alto},setsar=1,fps=30,format=yuv420p`;
 }
 
+// Variar cada versión (en pruebas): para los reels de prueba, que cada versión no sea el mismo vídeo con otro texto
+// encima. La 1.ª versión (k = 0) sale tal cual; las demás, cada una con su zoom y encuadre, su color, su ritmo, sus
+// subtítulos un poco más arriba o abajo y, si subiste pistas, su música de fondo (por debajo de la voz). Los pasos de
+// cada lista son primos entre sí, así que las combinaciones no se repiten en mucho tiempo.
+const V_ZOOM = [1.06, 1.1, 1.04, 1.08, 1.12];
+const V_ENCUADRE = [[0.5, 0.5], [0.25, 0.35], [0.75, 0.4], [0.5, 0.2], [0.35, 0.65], [0.65, 0.6], [0.5, 0.8]];
+const V_RITMO = [1.03, 1.05, 1.02, 1.04, 1.06];
+const V_COLOR = [
+  { brillo: 0.02, contraste: 1.04, saturacion: 1.1, tono: 0 },
+  { brillo: -0.015, contraste: 1.07, saturacion: 0.92, tono: 3 },
+  { brillo: 0.01, contraste: 0.97, saturacion: 1.14, tono: -3 },
+  { brillo: 0.03, contraste: 1.02, saturacion: 1, tono: 2 },
+  { brillo: -0.02, contraste: 1.09, saturacion: 1.05, tono: -2 },
+];
+const V_SUBS = [-70, 50, -35, 80, -100, 25];
+export const VOLUMEN_MUSICA = 0.12;
+export function variacion(k, { pistas = [] } = {}) {
+  if (!(Number(k) > 0)) return null;
+  const i = Number(k) - 1;
+  const [fx, fy] = V_ENCUADRE[i % V_ENCUADRE.length];
+  return {
+    zoom: V_ZOOM[i % V_ZOOM.length], fx, fy,
+    ...V_COLOR[(i * 3) % V_COLOR.length],
+    ritmo: V_RITMO[(i * 2) % V_RITMO.length],
+    subY: V_SUBS[i % V_SUBS.length],
+    musica: pistas.length ? pistas[i % pistas.length] : null,
+  };
+}
+// «Zoom 108 % · ritmo 1,04× · color 3 · música: pista.mp3»: lo que se ve en cada vídeo para saber qué lleva
+export function etiquetaVariacion(x) {
+  if (!x) return null;
+  const n = (v, d = 2) => String(+v.toFixed(d)).replace('.', ',');
+  return [`Zoom ${Math.round(x.zoom * 100)} %`, `ritmo ${n(x.ritmo)}×`, `color ${V_COLOR.findIndex((c) => c.tono === x.tono && c.brillo === x.brillo) + 1}`, x.musica ? `música: ${x.musica.nombre || 'pista'}` : null].filter(Boolean).join(' · ');
+}
+
 // partes: [{ ruta, audio, duracion, trozos: [[ini, fin], …] | null (entera) }, …] en orden (el hook, el cuerpo…).
 // encuadre: llenar | doble | ajustar; arriba: { ruta } (doble pantalla); titulo: PNG 1080×1920 transparente encima.
 // subtitulos: la lista concat de listaSubtitulos (PNG 1080×1920 transparentes con su duración)
-export function argsRender({ partes, salida, encuadre = 'llenar', fondo = FONDO_HORIZONTAL, arriba = null, titulo = null, subtitulos = null }) {
+// variar: lo de variacion() (zoom, encuadre, color y ritmo van al vídeo antes de los textos, que no se mueven; la música
+// va por debajo de la voz). Los subtítulos ya vienen al ritmo nuevo.
+export function argsRender({ partes, salida, encuadre = 'llenar', fondo = FONDO_HORIZONTAL, arriba = null, titulo = null, subtitulos = null, variar = null }) {
   if (encuadre === 'doble' && !arriba) throw new MotorError('Para la doble pantalla falta el vídeo de arriba');
   const tam = encuadre === 'doble' ? { ancho: 1080, alto: 960, modo: 'llenar' } : { ancho: 1080, alto: 1920, modo: encuadre, fondo };
   const entradas = [];
@@ -674,6 +711,24 @@ export function argsRender({ partes, salida, encuadre = 'llenar', fondo = FONDO_
     v = '[vd]';
     e++;
   }
+  let a = '[a]';
+  if (variar) {
+    const par = (x) => Math.round(x / 2) * 2;
+    const zw = par(1080 * variar.zoom);
+    const zh = par(1920 * variar.zoom);
+    const r = Number(variar.ritmo) || 1;
+    filtros.push(`${v}scale=${zw}:${zh},crop=1080:1920:${Math.round((zw - 1080) * variar.fx)}:${Math.round((zh - 1920) * variar.fy)},`
+      + `eq=brightness=${variar.brillo}:contrast=${variar.contraste}:saturation=${variar.saturacion},hue=h=${variar.tono}`
+      + `${r !== 1 ? `,setpts=PTS/${r}` : ''},setsar=1,format=yuv420p[vv]`);
+    v = '[vv]';
+    if (r !== 1) { filtros.push(`${a}atempo=${r}[ar]`); a = '[ar]'; }
+    if (variar.musica) {
+      entradas.push('-stream_loop', '-1', '-i', variar.musica.ruta);
+      filtros.push(`[${e}:a]${AUDIO},volume=${VOLUMEN_MUSICA}[mus];${a}[mus]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[am]`);
+      a = '[am]';
+      e++;
+    }
+  }
   if (subtitulos) {
     entradas.push('-f', 'concat', '-safe', '0', '-i', subtitulos);
     filtros.push(`[${e}:v]fps=30,format=rgba[sub];${v}[sub]overlay=0:0:format=auto:eof_action=pass,format=yuv420p[vs]`);
@@ -685,7 +740,7 @@ export function argsRender({ partes, salida, encuadre = 'llenar', fondo = FONDO_
     filtros.push(`${v}[${e}:v]overlay=0:0:format=auto,format=yuv420p[vt]`);
     v = '[vt]';
   }
-  return ['-v', 'error', '-y', ...entradas, '-filter_complex', filtros.join(';'), '-map', v, '-map', '[a]',
+  return ['-v', 'error', '-y', ...entradas, '-filter_complex', filtros.join(';'), '-map', v, '-map', a,
     '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-r', '30',
     '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-shortest', salida];
 }
@@ -728,7 +783,7 @@ export function planCola({ pendientes, ocupados = new Map(), desde, porDia, hora
 
 // ---------- El motor ----------
 
-const COLUMNAS_PROYECTO = ['limpieza TEXT', 'fondo TEXT', 'modo TEXT', 'encuadre TEXT', 'arriba TEXT', 'palabras TEXT', 'clips TEXT', 'numero INTEGER', 'caption_variado INTEGER', 'titulo_y INTEGER', 'indicaciones TEXT', 'entero INTEGER', 'variantes INTEGER', 'apertura INTEGER', 'subtitulos INTEGER', 'titulo_estilo TEXT', 'sub_estilo TEXT', 'n_ganchos INTEGER', 'n_titulos INTEGER', 'titulos_mismos INTEGER'];
+const COLUMNAS_PROYECTO = ['limpieza TEXT', 'fondo TEXT', 'modo TEXT', 'encuadre TEXT', 'arriba TEXT', 'palabras TEXT', 'clips TEXT', 'numero INTEGER', 'caption_variado INTEGER', 'titulo_y INTEGER', 'indicaciones TEXT', 'entero INTEGER', 'variantes INTEGER', 'apertura INTEGER', 'subtitulos INTEGER', 'titulo_estilo TEXT', 'sub_estilo TEXT', 'n_ganchos INTEGER', 'n_titulos INTEGER', 'titulos_mismos INTEGER', 'variar INTEGER', 'musica TEXT'];
 const COLUMNAS_VERSION = ['clip INTEGER', 'titulo INTEGER', 'nombre TEXT', 'caption TEXT', 'revision TEXT', 'receta TEXT', 'destino TEXT'];
 
 // Lo que se quita del vídeo entero: palabras (por su número) y, si quieres, los silencios de más de `pausa` segundos
@@ -795,6 +850,8 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
       entero: Boolean(p.entero),
       apertura: Boolean(p.apertura),
       subtitulos: Boolean(p.subtitulos),
+      variar: Boolean(p.variar),
+      musica: json(p.musica, []),
       variantes: Math.min(10, Math.max(2, Number(p.variantes) || 10)),
       n_ganchos: Math.min(6, Math.max(1, Number(p.n_ganchos) || 1)), // cuántas entradas distintas: la 1.ª siempre sin gancho
       // El estilo del título y de los subtítulos: el del proyecto o, si aún no tiene, el último que usaste
@@ -972,6 +1029,16 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
     if ('entero' in cambios && Boolean(cambios.entero) !== p.entero) Object.assign(set, { entero: Boolean(cambios.entero), clips: [] });
     if ('apertura' in cambios) set.apertura = Boolean(cambios.apertura);
     if ('subtitulos' in cambios) set.subtitulos = Boolean(cambios.subtitulos);
+    if ('variar' in cambios) set.variar = Boolean(cambios.variar);
+    if ('musica' in cambios) {
+      const l = Array.isArray(cambios.musica) ? cambios.musica : [];
+      if (l.length > 10) throw new MotorError('Como mucho 10 pistas de música');
+      set.musica = l.map((a) => {
+        if (!a?.path || !archivos.existe(a.path)) throw new MotorError('No encuentro esa pista de música: vuelve a subirla');
+        if (!/^(audio|video)\//.test(a.mime || '') && !/\.(mp3|m4a|aac|wav|ogg|mp4|mov|m4v|webm)$/i.test(a.path)) throw new MotorError('La música tiene que ser un audio (mp3, m4a, wav…) o un vídeo');
+        return { path: a.path, url: a.url, nombre: String(a.nombre || '').slice(0, 200), mime: a.mime || '' };
+      });
+    }
     if ('nGanchos' in cambios) {
       const n = Math.round(Number(cambios.nGanchos));
       if (!(n >= 1 && n <= 6)) throw new MotorError('De 1 a 6 entradas (una siempre sin gancho)');
@@ -1449,10 +1516,15 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
         } catch (e) { guardar(p.id, { error: `Los captions distintos no han salido (${e.message}): se usa el mismo en todas.` }); }
       }
       const montadas = []; // cortes montados en esta tanda: { vid, clip, ruta, hasta, duracion }
+      // Variar cada versión: la posición de cada vídeo en la grabación (por orden de creación) decide su variación
+      const pistas = p.variar ? p.musica.filter((m) => archivos.existe(m.path)).map((m) => ({ ruta: archivos.ruta(m.path), nombre: m.nombre })) : [];
       try {
         for (const vid of nuevas) {
           const v = db.prepare('SELECT * FROM motor_versiones WHERE id = ?').get(vid);
           if (!v) continue; // descartada mientras tanto
+          const vari = p.variar
+            ? variacion(rows(db.prepare('SELECT id FROM motor_versiones WHERE proyecto_id = ? ORDER BY id'), p.id).findIndex((x) => x.id === vid), { pistas })
+            : null;
           const tmp = mkdtempSync(path.join(os.tmpdir(), 'jarvis-motor-'));
           try {
             db.prepare("UPDATE motor_versiones SET estado = 'montando' WHERE id = ?").run(vid);
@@ -1527,14 +1599,16 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
               tituloPieza = `${p.nombre} · ${etiquetaDe(p, v)}`;
             }
             if (esperado > DURACION_MAX) throw new MotorError('Esta versión pasa de 15 minutos (lo máximo de un reel)');
+            if (vari) esperado /= vari.ritmo; // al ritmo nuevo dura un poco menos
             // Subtítulos (opcionales): lo que se dice, en frases cortas, al tiempo del vídeo montado
             let subtitulos = null;
-            const subEstilo = rec?.subEstilo || p.sub_estilo;
+            const subBase = rec?.subEstilo || p.sub_estilo;
+            const subEstilo = vari ? { ...subBase, y: Math.min(1780, Math.max(200, subBase.y + vari.subY)) } : subBase;
             if ((rec ? rec.subtitulos : p.subtitulos) && v.cuerpo === 'clip' && p.palabras.length) {
               const trozos = trozosSubtitulos(p.palabras, partes.map((x) => ({ trozos: x.trozos, duracion: x.duracion })));
               if (trozos.length) {
                 if (!tit.subtitulos) throw new MotorError('No se pueden dibujar los subtítulos');
-                const cuadros = cuadrosSubtitulos(trozos, subEstilo.animacion);
+                const cuadros = cuadrosSubtitulos(trozos, subEstilo.animacion).map((x) => (vari ? { ...x, ini: +(x.ini / vari.ritmo).toFixed(3), fin: +(x.fin / vari.ritmo).toFixed(3) } : x));
                 const { vacia, imagenes } = await tit.subtitulos({ cuadros, estilo: subEstilo, dir: tmp });
                 subtitulos = path.join(tmp, 'subtitulos.txt');
                 writeFileSync(subtitulos, listaSubtitulos(cuadros, { vacia, imagenes, total: esperado }));
@@ -1542,10 +1616,10 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
             }
             const encuadre = rec?.encuadre || p.encuadre;
             if (encuadre === 'doble' && !arriba && !p.arriba) throw new MotorError('Para la doble pantalla, sube el vídeo de arriba');
-            await correr(await ff(), argsRender({ partes, salida, encuadre, fondo: rec?.fondo || p.fondo, arriba: encuadre === 'doble' ? arriba || { ruta: archivos.ruta(p.arriba.path) } : null, titulo, subtitulos }), ejecutar);
+            await correr(await ff(), argsRender({ partes, salida, encuadre, fondo: rec?.fondo || p.fondo, arriba: encuadre === 'doble' ? arriba || { ruta: archivos.ruta(p.arriba.path) } : null, titulo, subtitulos, variar: vari }), ejecutar);
             // Revisión: que se abre, que es 1080×1920, que dura lo que debe y que el título no baja a la cara
             const r = existsSync(salida) && statSync(salida).size ? await info(salida) : null;
-            const revision = { abre: Boolean(r?.duracion), tamano: r ? `${r.ancho}x${r.alto}` : null, duracion: r?.duracion ? +r.duracion.toFixed(2) : null, esperado: +esperado.toFixed(2), tituloHasta: metrica ? metrica.y + metrica.h : null, tituloDesde: metrica ? metrica.y : null };
+            const revision = { abre: Boolean(r?.duracion), tamano: r ? `${r.ancho}x${r.alto}` : null, duracion: r?.duracion ? +r.duracion.toFixed(2) : null, esperado: +esperado.toFixed(2), tituloHasta: metrica ? metrica.y + metrica.h : null, tituloDesde: metrica ? metrica.y : null, variacion: etiquetaVariacion(vari) };
             const fallos = [];
             if (!revision.abre) fallos.push('el archivo no se abre');
             if (revision.abre && revision.tamano !== '1080x1920') fallos.push(`sale a ${revision.tamano}`);

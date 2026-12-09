@@ -2961,3 +2961,12 @@ button.rot-item-titulo { padding: 0; border: 0; background: none; color: inherit
 button.rot-item-titulo:hover { text-decoration: underline; }
 .rot-previa { display: grid; place-items: center; background: #000; border-radius: 10px; overflow: hidden; margin-bottom: 10px; }
 .rot-previa video, .rot-previa img { width: 100%; max-height: 72vh; object-fit: contain; display: block; }
+
+/* Laboratorio · Variar cada versión (en pruebas) */
+.motor-variar { border: 1px dashed var(--line, rgba(127,127,127,.35)); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; display: grid; gap: 10px; }
+.motor-variar .lab-check span { display: grid; gap: 4px; }
+.motor-variar .chip { font-size: 11px; padding: 1px 8px; margin-left: 6px; vertical-align: middle; }
+.motor-variar-musica { display: grid; gap: 8px; }
+.motor-pista { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.motor-pista span { flex: 1; min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.motor-pista audio { height: 32px; max-width: 260px; }

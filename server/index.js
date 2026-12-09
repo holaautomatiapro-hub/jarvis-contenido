@@ -693,7 +693,7 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
     // Con ?jpg=1, una imagen que no sea JPG se pasa a JPG (lo usa el conector de Claude Code: Instagram solo publica JPG)
     const fotogramas = createFotogramas({ archivos });
     app.post('/api/contenido/archivos', h(async (req) => {
-      const a = await archivos.guardar(req, { nombre: String(req.query.nombre || ''), mime: String(req.query.mime || '') });
+      const a = await archivos.guardar(req, { nombre: String(req.query.nombre || ''), mime: String(req.query.mime || ''), audio: req.query.audio === '1' });
       return req.query.jpg === '1' ? fotogramas.aJpg(a) : a;
     }));
     // La portada de un reel: un fotograma del vídeo, en el segundo elegido (y la franja que sale en el perfil)

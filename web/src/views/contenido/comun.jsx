@@ -81,9 +81,11 @@ async function aJpg(f) {
 }
 
 // Sube un archivo al PC (data/contenido) tal cual, sin formularios
-export async function subirArchivo(original) {
+// Con { audio: true } también admite audios (la música de fondo del Laboratorio)
+export async function subirArchivo(original, { audio = false } = {}) {
   const f = await aJpg(original);
-  const r = await fetch(`/api/contenido/archivos?nombre=${encodeURIComponent(f.name)}&mime=${encodeURIComponent(mimeDe(f))}`, {
+  const mime = mimeDe(f) || (audio && /^audio\//.test(f.type) ? f.type : '');
+  const r = await fetch(`/api/contenido/archivos?nombre=${encodeURIComponent(f.name)}&mime=${encodeURIComponent(mime)}${audio ? '&audio=1' : ''}`, {
     method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: f,
   });
   const d = await r.json().catch(() => ({}));
