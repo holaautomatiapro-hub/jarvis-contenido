@@ -1312,16 +1312,16 @@ test('«Ya publicadas» desglosa todo lo que ha salido hoy en Instagram: lo del 
     salio(jarvis.crearPieza({ titulo: 'Sin archivo', estado: 'listo', formato: 'post', fecha: '2026-12-10', hora: '12:00' }).id, '12:00');
     // Y dos que Instagram tiene de hoy: una es la de arriba; la otra se publicó desde el móvil
     db.prepare('INSERT INTO ig_media (id, fecha) VALUES (?, ?), (?, ?), (?, ?)').run('m-suelto', new Date('2026-12-10T11:00:00').toISOString(), 'movil', new Date('2026-12-10T16:00:00').toISOString(), 'ayer', new Date('2026-12-09T16:00:00').toISOString());
-    rot.llenarCajas({ anadir: true });
+    // Antes de la revisión: una pieza del fondo (que ha salido dos veces) y dos de la biblioteca sin Engine
     const c = rot.verCajas();
     assert.equal(c.publicadasHoy, 1, 'una pieza del fondo');
-    assert.deepEqual({ ...c.salidasHoy, sinFondo: c.salidasHoy.sinFondo.map((x) => [x.titulo, x.anadible]) }, { total: 5, delFondo: 2, sinFondo: [['Reel suelto', true], ['Sin archivo', false]], fueraDeJarvis: 1 });
-    // Añadida al Engine, cuenta como del fondo y entra en «Ya publicadas» en la siguiente revisión
-    rot.anadirDeBiblioteca({ piezas: [suelto.id] });
+    assert.deepEqual({ total: c.salidasHoy.total, delFondo: c.salidasHoy.delFondo, sinFondo: c.salidasHoy.sinFondo.map((x) => [x.titulo, x.anadible]), fueraDeJarvis: c.salidasHoy.fueraDeJarvis }, { total: 5, delFondo: 2, sinFondo: [['Reel suelto', true], ['Sin archivo', false]], fueraDeJarvis: 1 });
+    // En la revisión, el reel suelto entra solo en el Engine y en «Ya publicadas»; lo que no se puede reprogramar se ve debajo
     rot.llenarCajas({ anadir: true });
     const d = rot.verCajas();
     assert.deepEqual([d.salidasHoy.total, d.salidasHoy.delFondo, d.salidasHoy.sinFondo.length], [5, 3, 1]);
     assert.deepEqual(d.repe.map((x) => x.titulo), ['A', 'Reel suelto']);
+    assert.deepEqual(d.repeYa.map((x) => [x.salio, x.soloVer]), [['12:00', true], ['16:00', true]], 'el carrusel sin archivo y lo publicado desde el móvil');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -1342,4 +1342,48 @@ test('panel: lo que ya ha salido hoy sigue contando como programado de hoy (al p
   const r = resumenPanel({ media: [], piezas, porDia: 3, ahora });
   assert.deepEqual([r.hoy.publicadas, r.hoy.programadas, r.hoy.pendientes], [3, 3, 0]);
   assert.equal(r.mes.esperado, 12 + 3, '4 días a 3 + las 3 de hoy');
+});
+
+test('«Ya publicadas» enseña todo lo publicado hoy: lo que ya vuelve a estar programado (con su día), lo de la biblioteca (entra en el Engine) y lo de fuera de JARVIS', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-todohoy-'));
+  try {
+    const db = openDb(':memory:');
+    const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+    const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+    const vid = path.join(dir, 'v.mp4');
+    writeFileSync(vid, 'x');
+    const ahora = new Date('2026-12-10T19:00:00');
+    const rot = createRotacion({ db, jarvis, archivos, dirAudios: path.join(dir, 'a'), ahora: () => ahora, esperaMs: 5 });
+    rot.ponerAjustes({ porDia: 2, desde: '10:00', hasta: '20:00', porDelante: 3 });
+    const pieza = async (t) => jarvis.crearPieza({ titulo: t, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `${t}.mp4`, mime: 'video/mp4' })] });
+    const ids = [];
+    for (const t of ['Suelta', 'V1-G0', 'V1-G1']) { const p = await pieza(t); rot.anadirDeBiblioteca({ piezas: [p.id] }); ids.push(rot.fondo().find((x) => x.pieza_id === p.id).id); }
+    db.prepare("UPDATE rotacion_fondo SET familia = 'motor:9:1', orden = 0 WHERE id = ?").run(ids[1]);
+    db.prepare("UPDATE rotacion_fondo SET familia = 'motor:9:1', orden = 1 WHERE id = ?").run(ids[2]);
+    db.prepare('UPDATE rotacion_fondo SET util = 1').run();
+    const salio = (id, cuando) => db.prepare("UPDATE piezas SET ig_estado = 'publicado', estado = 'publicado', ig_publicado_en = ?, publicar_ig = 0 WHERE id = ?").run(new Date(cuando).toISOString(), id);
+    const pub = (fondo, fecha, hora, cuando) => {
+      const p = jarvis.crearPieza({ titulo: `Pub ${fondo}`, estado: 'listo', formato: 'reel', fecha, hora, origen_ref: `rotacion:${fondo}` });
+      db.prepare('INSERT INTO rotacion_plan (fecha, hora, fondo_id, pieza_id) VALUES (?, ?, ?, ?)').run(fecha, hora, fondo, p.id);
+      db.prepare('UPDATE rotacion_fondo SET veces = veces + 1, ultima = ? WHERE id = ?').run(fecha, fondo);
+      if (cuando) salio(p.id, cuando); else db.prepare('UPDATE piezas SET publicar_ig = 1 WHERE id = ?').run(p.id);
+    };
+    pub(ids[0], '2026-12-10', '10:00', '2026-12-10T10:00:00'); // suelta: salió hoy, vuelve a su contenedor
+    pub(ids[1], '2026-12-10', '11:00', '2026-12-10T11:00:00'); // versión sin gancho: salió hoy…
+    pub(ids[2], '2026-12-12', '09:00', null); // …y la siguiente versión ya está programada el 12
+    // De la biblioteca, sin Engine: salió hoy a las 12:00
+    const lib = await pieza('De la biblioteca');
+    salio(lib.id, '2026-12-10T12:00:00');
+    // Fuera de JARVIS: solo en Instagram
+    db.prepare("INSERT INTO ig_media (id, caption, permalink, fecha) VALUES ('IG1', 'Directo de hoy\nmás texto', 'https://instagram.com/p/x', ?)").run(new Date('2026-12-10T13:00:00').toISOString());
+    let c = rot.verCajas();
+    assert.deepEqual(c.repeYa.map((x) => [x.titulo.split(' ')[0], x.salio]), [['Suelta', '10:00'], ['V1-G0', '11:00'], ['De', '12:00'], ['Directo', '13:00']], 'antes de la revisión, todo se ve abajo');
+    rot.llenarCajas({ anadir: true });
+    c = rot.verCajas();
+    assert.deepEqual(c.repe.map((x) => x.titulo), ['Suelta', 'De la biblioteca'], 'lo que puede volver a programarse, en su contenedor (lo de la biblioteca ha entrado en el Engine)');
+    assert.deepEqual(c.repeYa.map((x) => x.titulo.split(' ')[0]), ['V1-G0', 'Directo']);
+    assert.deepEqual(c.repeYa[0].vuelve, { fecha: '2026-12-12', hora: '09:00', version: 'Gancho 1 · título 1' });
+    assert.match(c.repeYa[1].motivo, /fuera de JARVIS/);
+    assert.equal(c.repe.length + c.repeYa.length, c.salidasHoy.total, 'cuadra con lo que ha salido hoy en Instagram');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
