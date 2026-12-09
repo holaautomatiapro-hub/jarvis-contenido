@@ -8,7 +8,7 @@ import { rutaFfmpeg, lanzarNavegador } from './diseno/motor.js';
 import { transcribir as sttTranscribir, sttConfigurado } from './stt.js';
 import { ajustes, rows } from './db.js';
 import { enMadrid } from './stories-drive.js';
-import { ALTO_TITULO, ANIMACIONES, FUENTES, SUBTITULOS, TITULO, cuadrosSubtitulos, estiloSubs, estiloTitulo, fuenteDe, htmlSubtitulo, htmlTitulo, limpiarTitulo, srcDatos, trozosSubtitulos, restarTramos, huecosGancho, normalPalabra, esMuletilla, huecosLimpieza, LIMPIEZA } from '../web/src/lib/estiloReel.js';
+import { horasPruebas, ALTO_TITULO, ANIMACIONES, FUENTES, SUBTITULOS, TITULO, cuadrosSubtitulos, estiloSubs, estiloTitulo, fuenteDe, htmlSubtitulo, htmlTitulo, limpiarTitulo, srcDatos, trozosSubtitulos, restarTramos, huecosGancho, normalPalabra, esMuletilla, huecosLimpieza, LIMPIEZA } from '../web/src/lib/estiloReel.js';
 
 // Motor de reels (Laboratorio → Motor): grabas UNA vez y salen muchas versiones distintas para publicarlas como reels
 // de prueba, poco a poco, todo el mes. Dos modos:
@@ -759,6 +759,7 @@ function correr(bin, args, ejecutar, { conSalida = false, limite = 30 * 60_000 }
 // ---------- La cola ----------
 
 const sumarDias = (dia, n) => { const d = new Date(`${dia}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+export const LIMITE_IG_DIA = 50; // lo que Instagram deja publicar en 24 h por la API
 export const HORAS_POR_DEFECTO = ['10:00', '13:00', '17:00', '20:00', '22:00'];
 
 // Reparte las pendientes desde el día `desde`: como mucho porDia al día, en las horas dadas, sin pisar las horas ya
@@ -1785,22 +1786,23 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
   // programan todos, en el orden de las versiones (sin gancho · título 1, gancho 1 · título 1…), tantos al día como
   // digas, a las horas de la cola del Laboratorio. Entran los que están por revisar y los validados a la biblioteca
   // que aún no tienen fecha ni han salido.
-  function compartirPrueba(proyectoId, { prueba = 'manual', porDia = null, desde = null } = {}) {
+  function compartirPrueba(proyectoId, { prueba = 'manual', porDia = null, desde = null, horas = null, cuando = 'repartir' } = {}) {
     if (!['manual', 'automatica'].includes(prueba)) throw new MotorError('Elige cómo pasan al feed los reels de prueba');
+    if (cuando === 'ahora') return publicarPruebasYa(proyectoId, prueba);
     const c = cola();
     const n = Math.round(Number(porDia ?? c.porDia));
     if (!(n >= 1 && n <= 50)) throw new MotorError('Entre 1 y 50 reels de prueba al día');
-    if (c.horas.length < n) throw new MotorError(`Para ${n} al día hacen falta ${n} horas distintas en la cola del Laboratorio (ahora hay ${c.horas.length})`);
+    // Las horas: las que elijas o, si no, las de la cola (repartidas entre las 8:00 y las 23:00 si no llegan)
+    let hs = horasPruebas(n, c.horas);
+    if (Array.isArray(horas)) {
+      hs = [...new Set(horas.map((h) => String(h).trim()).filter(Boolean))].sort();
+      if (hs.some((h) => !/^([01]\d|2[0-3]):[0-5]\d$/.test(h))) throw new MotorError('Escribe las horas así: 09:00, 13:30…');
+      if (hs.length < n) throw new MotorError(`Para ${n} al día hacen falta ${n} horas distintas (has puesto ${hs.length})`);
+    }
     const hoyD = hoy();
     const dia0 = desde || hoyD;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dia0)) || dia0 < hoyD) throw new MotorError('Elige desde qué día (hoy o más adelante)');
-    const vs = rows(db.prepare("SELECT * FROM motor_versiones WHERE proyecto_id = ? AND estado IN ('lista', 'aprobada') ORDER BY titulo, hook, id"), Number(proyectoId))
-      .filter((v) => {
-        const pz = piezaDe(v.pieza_id);
-        if (!pz || pz.fecha || pz.ig_estado === 'publicado' || pz.ig_estado === 'procesando') return false;
-        return v.estado === 'lista' || (json(v.destino, {})?.tipo || 'biblioteca') === 'biblioteca';
-      });
-    if (!vs.length) throw new MotorError('No hay vídeos montados sin publicar ni programar en esta grabación');
+    const vs = compartiblesDe(proyectoId);
     const ocupados = new Map();
     for (const pz of jarvis.listarPiezas()) if (pz.fecha && pz.hora) { if (!ocupados.has(pz.fecha)) ocupados.set(pz.fecha, new Set()); ocupados.get(pz.fecha).add(pz.hora); }
     // Hoy, solo las horas que aún no han pasado (con 10 minutos de margen)
@@ -1808,10 +1810,10 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
       const m = enMadrid(ahora() + 10 * 60_000);
       const ya = `${m.hora}:${m.minuto}`;
       const u = ocupados.get(hoyD) || new Set();
-      for (const h of c.horas) if (h <= ya) u.add(h);
+      for (const h of hs) if (h <= ya) u.add(h);
       ocupados.set(hoyD, u);
     }
-    const plan = planCola({ pendientes: vs.map((v) => v.id), ocupados, desde: dia0, porDia: n, horas: c.horas });
+    const plan = planCola({ pendientes: vs.map((v) => v.id), ocupados, desde: dia0, porDia: n, horas: hs });
     const avisos = [];
     for (const { id, fecha, hora } of plan) {
       const v = vs.find((x) => x.id === id);
@@ -1823,6 +1825,36 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
     }
     alCambiar();
     return { aprobadas: plan.length, desde: plan[0]?.fecha || null, hasta: plan[plan.length - 1]?.fecha || null, aviso: avisos[0] || null };
+  }
+  // Los vídeos montados de una grabación que aún no están publicados, publicándose ni programados
+  function compartiblesDe(proyectoId) {
+    const vs = rows(db.prepare("SELECT * FROM motor_versiones WHERE proyecto_id = ? AND estado IN ('lista', 'aprobada') ORDER BY titulo, hook, id"), Number(proyectoId))
+      .filter((v) => {
+        const pz = piezaDe(v.pieza_id);
+        if (!pz || pz.fecha || pz.ig_estado === 'publicado' || pz.ig_estado === 'procesando') return false;
+        return v.estado === 'lista' || (json(v.destino, {})?.tipo || 'biblioteca') === 'biblioteca';
+      });
+    if (!vs.length) throw new MotorError('No hay vídeos montados sin publicar ni programar en esta grabación');
+    return vs;
+  }
+  // Todos de golpe: se publican ya, uno detrás de otro (Instagram los procesa de uno en uno)
+  function publicarPruebasYa(proyectoId, prueba) {
+    if (!publicadorIg) throw new MotorError('Instagram no está conectado: no se pueden publicar ahora');
+    const vs = compartiblesDe(proyectoId);
+    if (vs.length > LIMITE_IG_DIA) throw new MotorError(`Instagram deja publicar ${LIMITE_IG_DIA} al día por la API: comparte como mucho ${LIMITE_IG_DIA} de golpe o repártelos por días`);
+    const fallos = [];
+    let enviadas = 0;
+    for (const v of vs) {
+      try {
+        jarvis.actualizarPieza(v.pieza_id, { estado: 'listo', ig_prueba: prueba });
+        publicadorIg.publicarAhora(v.pieza_id);
+        db.prepare("UPDATE motor_versiones SET estado = 'aprobada', destino = ? WHERE id = ?").run(JSON.stringify({ tipo: 'ahora', cuando: new Date(ahora()).toISOString(), prueba }), v.id);
+        enviadas++;
+      } catch (e) { fallos.push(`${v.nombre || `vídeo ${v.id}`}: ${e.message}`); }
+    }
+    alCambiar();
+    if (!enviadas) throw new MotorError(`No se ha podido publicar ninguno. ${fallos[0] || ''}`.trim());
+    return { aprobadas: enviadas, ahora: true, aviso: fallos.length ? `${fallos.length} no se han podido publicar (${fallos[0]})` : null };
   }
   function aprobarTodas(proyectoId, opciones = {}) {
     if (opciones.destino === 'pruebas') return compartirPrueba(proyectoId, opciones);

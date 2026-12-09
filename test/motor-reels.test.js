@@ -9,6 +9,7 @@ import { createVault } from '../server/vault.js';
 import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
+import { horasPruebas } from '../web/src/lib/estiloReel.js';
 import { frases, montarCuerpos, tramos, planCola, argsRender, createMotor, limpiarTramo, validarClips, lineasTitulo, leerCaptions, createTitulador, TITULO, validarApertura, promptVariantes, promptGanchos, validarGanchos, promptTitulosGanchos, leerTitulosGanchos, validarTramos, validarInicio, riesgoMeta, trozosSubtitulos, listaSubtitulos, variacion, etiquetaVariacion } from '../server/motor-reels.js';
 import { ALTO_TITULO, restarTramos, huecosLimpieza, sugerirQuitar, cuadrosSubtitulos, estiloSubs, estiloTitulo, marcadoSubtitulo } from '../web/src/lib/estiloReel.js';
 
@@ -431,7 +432,8 @@ describe('Motor de reels', () => {
       const enEngine = [];
       const marcadas = [];
       const rotacion = { anadirDeBiblioteca: (o) => { enEngine.push(o); return { anadidas: o.piezas.length }; } };
-      const publicadorIg = { estado: () => ({ disponible: true }), marcar: (id, si) => marcadas.push([id, si]), publicarAhora: () => {} };
+      const publicadorIg = { estado: () => ({ disponible: true }), marcar: (id, si) => marcadas.push([id, si]), publicarAhora: (id) => ahoras.push(id) };
+      const ahoras = [];
       const motor = createMotor({ db, jarvis, archivos, redactar, titulador, rotacion, publicadorIg, dirRevision: path.join(dir, 'rev'), env: { ELEVENLABS_API_KEY: 'x' }, transcribirImpl: async (_b, { alPalabras }) => { alPalabras(PALABRAS); return ''; } });
       const esperar = async (fn) => { for (let i = 0; i < 900 && !fn(); i++) await new Promise((ok) => setTimeout(ok, 100)); assert.ok(fn(), 'se ha quedado a medias'); };
       motor.ponerFirma({ quien: 'Jose', cierre: 'Comenta PALABRA 👇' });
@@ -530,6 +532,13 @@ describe('Motor de reels', () => {
       assert.equal(motor.proyecto(p.id).versiones[0].destino.tipo, 'biblioteca');
       // Compartir como reels de prueba: entra el que está en la biblioteca sin fecha (el ya programado, no)
       assert.throws(() => motor.aprobarTodas(p.id, { destino: 'pruebas', prueba: 'feed' }), /Elige cómo/);
+      assert.throws(() => motor.aprobarTodas(p.id, { destino: 'pruebas', porDia: 3, horas: ['10:00', '10:00', '12:00'] }), /hacen falta 3 horas distintas \(has puesto 2\)/);
+      assert.throws(() => motor.aprobarTodas(p.id, { destino: 'pruebas', porDia: 1, horas: ['9h'] }), /Escribe las horas así/);
+      // Más al día que horas en la cola: se reparten entre las 8:00 y las 23:00 (antes daba error)
+      assert.deepEqual(horasPruebas(12, ['10:00', '13:00', '17:00', '20:00', '22:00']).slice(0, 3), ['08:00', '09:20', '10:45']);
+      assert.equal(horasPruebas(12, []).length, 12);
+      assert.equal(horasPruebas(12, []).at(-1), '23:00');
+      assert.deepEqual(horasPruebas(2, ['17:00', '10:00', '13:00']), ['10:00', '13:00'], 'si llegan, las de la cola');
       const compartidas = motor.aprobarTodas(p.id, { destino: 'pruebas', prueba: 'automatica', porDia: 1, desde: '2027-01-10' });
       assert.equal(compartidas.aprobadas, 1);
       const pz1 = jarvis.leerPieza(vs[0].pieza.id);
@@ -584,6 +593,12 @@ describe('Motor de reels', () => {
       assert.ok(Math.abs(nv.revision.duracion - 8.64 / x6.ritmo) < 0.25, `más corto por el ritmo (${nv.revision.duracion} s)`);
       assert.ok(subtitulados[antesV].at(-1).fin <= 8.64 / x6.ritmo + 0.05, 'los subtítulos, al ritmo nuevo');
       assert.ok(limpias.every((v) => !v.revision.variacion), 'lo montado antes no cambia');
+      // Todos de golpe: se publican ya como reels de prueba, en el orden de las versiones
+      const ya = motor.aprobarTodas(p.id, { destino: 'pruebas', prueba: 'manual', cuando: 'ahora' });
+      assert.deepEqual([ya.aprobadas, ya.ahora], [4, true]);
+      assert.equal(ahoras.length, 4);
+      assert.equal(jarvis.leerPieza(ahoras[0]).ig_prueba, 'manual');
+      assert.ok(motor.proyecto(p.id).versiones.slice(-4).every((v) => v.destino.tipo === 'ahora'));
       // Volver a los cortes vacía los títulos (son otra cosa)
       assert.equal(motor.actualizar(p.id, { entero: false }).clips.length, 0);
     } finally { rmSync(dir, { recursive: true, force: true }); }

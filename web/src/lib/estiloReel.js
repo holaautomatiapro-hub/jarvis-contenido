@@ -20,6 +20,20 @@ export const fuenteDe = (id) => FUENTES.find((f) => f.id === id) || FUENTES[0];
 // El título: de serie como los textos de Instagram (letra negra sobre una caja blanca por línea), arriba, a la altura de
 // la frente. El bloque nunca pasa de ALTO px de alto: si un título no cabe, se hace más pequeño.
 export const TITULO = { y: 290, fs: 64, ancho: 0.86, limite: 0.31 };
+// Las horas de los reels de prueba: las de la cola si llegan; si quieres más al día, repartidas por igual entre las 8:00
+// y las 23:00 (de 5 en 5 minutos), para no poner dos a la misma hora
+export function horasPruebas(n, base = []) {
+  const k = Math.max(1, Math.min(50, Math.round(Number(n) || 1)));
+  const propias = [...new Set(base)].sort();
+  if (propias.length >= k) return propias.slice(0, k);
+  const ini = 8 * 60;
+  const fin = 23 * 60;
+  return Array.from({ length: k }, (_, i) => {
+    const m = Math.round((k === 1 ? ini : ini + ((fin - ini) * i) / (k - 1)) / 5) * 5;
+    return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  });
+}
+
 export const ALTO_TITULO = Math.round(1920 * TITULO.limite - TITULO.y); // 305 px
 export const ESTILO_TITULO = { fuente: 'instrument', color: '#000000', fondo: '#ffffff', caja: true, x: 540, y: TITULO.y, tamano: TITULO.fs };
 
