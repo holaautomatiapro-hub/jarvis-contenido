@@ -142,11 +142,6 @@ function Contenedores({ d, hacer }) {
         <button className="btn" disabled={d.trabajando} onClick={() => hacer(() => api('/api/rotacion/revisar', { method: 'POST' }), 'Revisado: stories de hoy, lo nuevo sin programar y lo publicado hoy, en sus contenedores.')}>Revisar ahora</button>
       </div>
       <div className="rot-flujo">
-        <Caja k="entrada" items={c.entrada} vacio="Nada esperando: lo nuevo pasa directo a su contenedor." acciones={(x) => (<>
-          <button className="chip" onClick={() => post('devolver', [x.id])} title="Sirve: a su contenedor">✓ Sirve</button>
-          <button className="chip" onClick={() => post('quitar', [x.id])} title="A residuos">✕</button>
-        </>)} />
-        <span className="rot-flecha" aria-hidden="true">→</span>
         <div className="rot-clasif">
           {['stories', 'nuevo', 'repe'].map((k) => (
             <Caja key={k} k={k} items={k === 'repe' ? [...c.repe, ...ya] : c[k]} nota={k === 'repe' ? notaRepe : null} ordenable
@@ -186,8 +181,7 @@ function Caja({ k, items, vacio, acciones, ordenable, onMover, onQuitar, hacer, 
   const def = CAJAS[k];
   return (
     <div className={`rot-caja rot-caja-${k}`} style={{ '--c': def.color }}>
-      <div className="rot-caja-cab"><b>{def.nombre}</b><span className="rot-caja-n">{items.length}</span></div>
-      <small className="t-dim rot-caja-ayuda">{def.ayuda}{nota ? <> {nota}</> : null}</small>
+      <div className="rot-caja-cab" title={nota ? `${def.ayuda}\n\n${nota}` : def.ayuda}><b>{def.nombre}</b><span className="rot-caja-n">{items.length}</span></div>
       <div className="rot-caja-lista">
         {!items.length && <small className="t-dim rot-caja-vacio">{vacio}</small>}
         {items.map((x, i) => <ItemCaja key={x.id} x={x} primero={i === 0} ultimo={i === items.length - 1 || Boolean(items[i + 1]?.soloVer)} acciones={acciones} ordenable={ordenable} onMover={onMover} onQuitar={onQuitar} hacer={hacer} />)}

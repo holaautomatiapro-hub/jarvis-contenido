@@ -410,7 +410,7 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
   stories y se añaden a sus contenedores las stories de hoy, lo nuevo sin programar y lo publicado hoy; entre una y
   otra no entra nada nuevo, solo se quita lo que ya no vale (lo programado, lo borrado, las stories de otro día). A la
   hora de Ajustes («Programar cada día a las», 23:00 por defecto) se programa:
-  - **Entrada:** todo lo que llega. Las stories se traen en cada revisión; JARVIS mira cada una y decide si **sirve** (se
+  - **Entrada** (no se ve como columna: es un paso interno): todo lo que llega. Las stories se traen en cada revisión; JARVIS mira cada una y decide si **sirve** (se
     entiende sola y vale otro día; le pone un nombre corto, que es el que verás en la biblioteca y el calendario), si
     **no sirve** (cuentas atrás, «hoy a las…», encuestas, reposts… → Residuos) o si **duda** (→ Pendiente). Lo que
     añades de la biblioteca o del Laboratorio entra en su contenedor en la siguiente revisión.
@@ -431,7 +431,8 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
     programado otra vez (o la siguiente versión de su vídeo), en residuos, en pausa, o publicado fuera de JARVIS
     —con enlace a Instagram; súbelo a la biblioteca para que pueda volver—. Su nota dice cuántas han salido hoy en
     Instagram, para que cuadre con lo que ves allí). En cada uno puedes cambiar el orden (↑ ↓: lo de arriba sale antes), darle a una su día y su
-    hora (🕒) o mandarla a Residuos (✕). Desde el fondo, «Al contenedor» mete una pieza concreta.
+    hora (🕒) o mandarla a Residuos (✕). Desde el fondo, «Al contenedor» mete una pieza concreta. La explicación de
+    cada columna está en su título (pasa el ratón por encima).
   - **Publicación:** a la hora de programar, todo lo clasificado pasa aquí y se reparte en el calendario (primero lo
     que tiene tu hora; luego lo nuevo y las stories delante; lo publicado en los huecos libres), con el nombre de su
     reel. Muestra lo que repartió la última vez y dónde; lo que no cupo espera aquí, delante de todo, a la siguiente.
