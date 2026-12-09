@@ -49,7 +49,6 @@ export default function Rotacion() {
           </div>
         </div>
         <div className="motor-fila">
-          <button className="btn btn-sec" disabled={d.trabajando} onClick={() => hacer(() => api('/api/rotacion/ingerir', { method: 'POST' }), (r) => `${r.nuevas} stories nuevas en la biblioteca y en el fondo (${r.yaEstaban} ya estaban). Entran delante en la cola.`)}><Icon name="publish" size={14} style={{ transform: 'rotate(180deg)' }} />Traer las stories de hoy</button>
           <button className="btn" disabled={d.trabajando} title={`No hace falta: se hace solo cada día a las ${a.ingesta}. Esto pasa ya lo de los contenedores al de publicación, que lo reparte en el calendario.`} onClick={() => hacer(() => api('/api/rotacion/ciclo', { method: 'POST' }), 'Programando: el contenedor de publicación reparte lo nuevo delante y lo publicado en los huecos libres. Lo verás en el calendario.')}>
             <Icon name="calendar" size={14} />{d.trabajando ? 'Programando…' : 'Programar ahora'}
           </button>
@@ -191,15 +190,34 @@ function Caja({ k, items, vacio, acciones, ordenable, onMover, onQuitar, hacer, 
   );
 }
 
+// Ver un contenido: el vídeo (con sonido) o la foto, en grande
+function Previa({ x, onClose }) {
+  const a = x.archivo;
+  const video = /^video\//.test(a?.mime || '');
+  return (
+    <Modal titulo={x.titulo} onClose={onClose} ancho={440}>
+      <div className="rot-previa">
+        {a?.url ? (video ? <video src={a.url} controls autoPlay playsInline /> : <img src={a.url} alt={x.titulo} />)
+          : x.miniatura ? <img src={x.miniatura} alt={x.titulo} /> : <small className="t-dim">No hay archivo que enseñar.</small>}
+      </div>
+      {x.permalink && <a className="btn btn-sec" href={x.permalink} target="_blank" rel="noreferrer">Ver en Instagram</a>}
+    </Modal>
+  );
+}
+
 function ItemCaja({ x, primero, ultimo, acciones, ordenable, onMover, onQuitar, hacer }) {
   const [hora, setHora] = useState(null); // { fecha, hora } mientras la editas
+  const [ver, setVer] = useState(false);
   const guardar = (v) => hacer(() => api(`/api/rotacion/cajas/${x.id}`, { method: 'PATCH', body: v })).then((r) => r && setHora(null));
   const manana = (() => { const t = new Date(); t.setDate(t.getDate() + 1); return t.toLocaleDateString('sv-SE'); })();
   return (
     <div className={`rot-item${x.soloVer ? ' rot-item-ver' : ''}`}>
-      {x.miniatura ? <span className="rot-mini"><img src={x.miniatura} alt="" loading="lazy" /></span> : <Mini a={x.archivo} />}
+      <button type="button" className="rot-item-ver-btn" onClick={() => setVer(true)} title="Ver" aria-label={`Ver «${x.titulo}»`}>
+        {x.miniatura ? <span className="rot-mini"><img src={x.miniatura} alt="" loading="lazy" /></span> : <Mini a={x.archivo} />}
+      </button>
+      {ver && <Previa x={x} onClose={() => setVer(false)} />}
       <div className="rot-item-txt">
-        <span className="rot-item-titulo" title={x.titulo}>{x.titulo}</span>
+        <button type="button" className="rot-item-titulo" title={`Ver «${x.titulo}»`} onClick={() => setVer(true)}>{x.titulo}</button>
         <span className="rot-item-fila">
           <span className="rot-chips"><Chip clase={x.clase} cliente={x.cliente} persona={x.persona} contenido={x.contenido} />{x.version && <span className="rot-chip" style={{ '--c': '#94a3b8' }} title={`Versión ${x.version.puesto} de ${x.version.de} de este vídeo del Laboratorio: salen de una en una, una por vuelta, en orden (sin gancho · título 1, gancho 1 · título 1…)`}>{x.version.puesto}/{x.version.de} · {x.version.texto}</span>}{x.fecha && <span className="rot-chip" style={{ '--c': '#10b981' }} title="A la hora que has elegido">🕒 {diaCorto(x.fecha)} {x.hora}</span>}{x.salio && <span className="rot-chip" style={{ '--c': '#f59e0b' }} title="Hora a la que salió hoy en Instagram">Salió {x.salio}</span>}</span>
         <span className="rot-item-acc">
