@@ -352,6 +352,10 @@ y se acuerda del paso en el que te quedaste en cada grabación:
      prueba que pasas tú al feed o como reel de prueba automático. Luego se ve su estado (en la biblioteca, en el
      Engine, programado, publicado con enlace) y lo puedes cambiar con «Cambiar destino».
    «Validar los N» valida todos los que están por revisar a la vez (a la biblioteca o al Engine).
+   «Compartir los N como reels de prueba» programa de golpe todos los vídeos montados de la grabación que aún no
+   están publicados ni programados como **reels de prueba**: eliges desde qué día, cuántos al día (a las horas de la
+   cola del Laboratorio) y si pasan al feed tú o Instagram solo si van bien. Salen en orden (gancho y título) y JARVIS
+   los publica a su hora.
 
 Las vistas previas son las mismas páginas con las que el servidor dibuja los textos del vídeo (con el navegador; ffmpeg
 los pone encima), así que el vídeo sale como lo ves. El estilo se guarda en cada grabación y las nuevas empiezan con el
@@ -435,7 +439,7 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
     cada columna está en su título (pasa el ratón por encima).
   - **Publicación:** a la hora de programar, todo lo clasificado pasa aquí y se reparte en el calendario (primero lo
     que tiene tu hora; luego lo nuevo y las stories delante; lo publicado en los huecos libres), con el nombre de su
-    reel. Muestra lo que repartió la última vez y dónde; lo que no cupo espera aquí, delante de todo, a la siguiente.
+    reel. Lo que no cupo espera aquí, delante de todo, a la siguiente.
   - **Pendiente:** lo que JARVIS no sabe si sirve (con el motivo). Tú decides: «Sirve» o «A residuos».
   - **Residuos:** lo que no sirve o no quieres. No se programa; «Recuperar» lo devuelve y «Vaciar residuos» lo borra
     del Engine (las stories, también de la biblioteca, y no se vuelven a traer).

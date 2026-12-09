@@ -1707,7 +1707,51 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
     alCambiar();
     return { ok: true, aviso };
   }
+  // Compartir los vídeos de una grabación como reels de prueba (solo los ven quienes no te siguen): se validan y se
+  // programan todos, en el orden de las versiones (sin gancho · título 1, gancho 1 · título 1…), tantos al día como
+  // digas, a las horas de la cola del Laboratorio. Entran los que están por revisar y los validados a la biblioteca
+  // que aún no tienen fecha ni han salido.
+  function compartirPrueba(proyectoId, { prueba = 'manual', porDia = null, desde = null } = {}) {
+    if (!['manual', 'automatica'].includes(prueba)) throw new MotorError('Elige cómo pasan al feed los reels de prueba');
+    const c = cola();
+    const n = Math.round(Number(porDia ?? c.porDia));
+    if (!(n >= 1 && n <= 50)) throw new MotorError('Entre 1 y 50 reels de prueba al día');
+    if (c.horas.length < n) throw new MotorError(`Para ${n} al día hacen falta ${n} horas distintas en la cola del Laboratorio (ahora hay ${c.horas.length})`);
+    const hoyD = hoy();
+    const dia0 = desde || hoyD;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dia0)) || dia0 < hoyD) throw new MotorError('Elige desde qué día (hoy o más adelante)');
+    const vs = rows(db.prepare("SELECT * FROM motor_versiones WHERE proyecto_id = ? AND estado IN ('lista', 'aprobada') ORDER BY titulo, hook, id"), Number(proyectoId))
+      .filter((v) => {
+        const pz = piezaDe(v.pieza_id);
+        if (!pz || pz.fecha || pz.ig_estado === 'publicado' || pz.ig_estado === 'procesando') return false;
+        return v.estado === 'lista' || (json(v.destino, {})?.tipo || 'biblioteca') === 'biblioteca';
+      });
+    if (!vs.length) throw new MotorError('No hay vídeos montados sin publicar ni programar en esta grabación');
+    const ocupados = new Map();
+    for (const pz of jarvis.listarPiezas()) if (pz.fecha && pz.hora) { if (!ocupados.has(pz.fecha)) ocupados.set(pz.fecha, new Set()); ocupados.get(pz.fecha).add(pz.hora); }
+    // Hoy, solo las horas que aún no han pasado (con 10 minutos de margen)
+    if (dia0 === hoyD) {
+      const m = enMadrid(ahora() + 10 * 60_000);
+      const ya = `${m.hora}:${m.minuto}`;
+      const u = ocupados.get(hoyD) || new Set();
+      for (const h of c.horas) if (h <= ya) u.add(h);
+      ocupados.set(hoyD, u);
+    }
+    const plan = planCola({ pendientes: vs.map((v) => v.id), ocupados, desde: dia0, porDia: n, horas: c.horas });
+    const avisos = [];
+    for (const { id, fecha, hora } of plan) {
+      const v = vs.find((x) => x.id === id);
+      jarvis.actualizarPieza(v.pieza_id, { estado: 'listo', fecha, hora, ig_prueba: prueba });
+      let aviso = null;
+      if (publicadorIg) { try { publicadorIg.marcar(v.pieza_id, true); } catch (e) { aviso = `Están en el calendario, pero no se publicarán solas: ${e.message}`; } } else aviso = 'Están en el calendario; Instagram no está conectado para publicarlas solas.';
+      if (aviso) avisos.push(aviso);
+      db.prepare("UPDATE motor_versiones SET estado = 'aprobada', destino = ? WHERE id = ?").run(JSON.stringify({ tipo: 'programar', cuando: new Date(ahora()).toISOString(), fecha, hora, prueba, aviso }), v.id);
+    }
+    alCambiar();
+    return { aprobadas: plan.length, desde: plan[0]?.fecha || null, hasta: plan[plan.length - 1]?.fecha || null, aviso: avisos[0] || null };
+  }
   function aprobarTodas(proyectoId, opciones = {}) {
+    if (opciones.destino === 'pruebas') return compartirPrueba(proyectoId, opciones);
     const vs = rows(db.prepare("SELECT * FROM motor_versiones WHERE proyecto_id = ? AND estado = 'lista'"), Number(proyectoId));
     if (opciones.destino === 'programar' || opciones.destino === 'ahora') throw new MotorError('Para publicar o programar, hazlo vídeo a vídeo');
     const avisos = [];
