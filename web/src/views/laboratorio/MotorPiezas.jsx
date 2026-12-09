@@ -421,12 +421,14 @@ export const PRUEBAS = [
   { id: 'automatica', nombre: 'Reel de prueba · automático', ayuda: 'Instagram lo pasa al feed solo si funciona bien.' },
 ];
 
-export function Validar({ ids, todos = false, ig, cerrar, hacer, onHecho = () => {} }) {
-  const [destino, setDestino] = useState('biblioteca');
-  const [fecha, setFecha] = useState(manana());
+export function Validar({ ids, todos = false, ig, cerrar, hacer, onHecho = () => {}, inicial = 'biblioteca', cola = null }) {
+  const [destino, setDestino] = useState(inicial);
+  const [fecha, setFecha] = useState(inicial === 'pruebas' ? new Date().toLocaleDateString('sv-SE') : manana());
   const [hora, setHora] = useState('10:00');
   const [prueba, setPrueba] = useState('manual');
+  const [porDia, setPorDia] = useState(cola?.porDia || 3);
   const OPCIONES = [
+    ...(todos ? [{ id: 'pruebas', icon: 'publish', nombre: 'Compartir como reels de prueba', ayuda: 'Se programan todos como reels de prueba (solo los ven quienes no te siguen), en el orden de las versiones y repartidos por días. JARVIS los publica solos.' }] : []),
     { id: 'biblioteca', icon: 'folder', nombre: 'Guardarlo en la biblioteca', ayuda: 'Queda listo en Reel AI Engine → Biblioteca, sin fecha. Lo publicas cuando quieras.' },
     { id: 'engine', icon: 'layers', nombre: 'Al Reel AI Engine', ayuda: 'Entra en la rotación y el Engine lo programa cuando haga falta.' },
     ...(todos ? [] : [
@@ -436,16 +438,16 @@ export function Validar({ ids, todos = false, ig, cerrar, hacer, onHecho = () =>
   ];
   const conIg = destino === 'programar' || destino === 'ahora';
   const enviar = async () => {
-    const body = { destino, fecha, hora, prueba };
+    const body = destino === 'pruebas' ? { destino, prueba: prueba === 'feed' ? 'manual' : prueba, porDia, desde: fecha } : { destino, fecha, hora, prueba };
     const url = todos ? todos : `/api/motor/versiones/${ids[0]}/aprobar`;
-    const r = await hacer(() => api(url, { method: 'POST', body }), (x) => x?.aviso || (destino === 'biblioteca' ? `${todos ? `${x.aprobadas} vídeos validados` : 'Validado'}: en la biblioteca.` : destino === 'engine' ? `${todos ? `${x.aprobadas} vídeos` : 'Validado'}: ya está en el Reel AI Engine.` : destino === 'programar' ? `Programado el ${fecha.slice(8)}/${fecha.slice(5, 7)} a las ${hora}.` : 'Publicándose en Instagram…'));
+    const r = await hacer(() => api(url, { method: 'POST', body }), (x) => x?.aviso || (destino === 'biblioteca' ? `${todos ? `${x.aprobadas} vídeos validados` : 'Validado'}: en la biblioteca.` : destino === 'engine' ? `${todos ? `${x.aprobadas} vídeos` : 'Validado'}: ya está en el Reel AI Engine.` : destino === 'programar' ? `Programado el ${fecha.slice(8)}/${fecha.slice(5, 7)} a las ${hora}.` : destino === 'pruebas' ? `${x.aprobadas} reels de prueba programados${x.desde ? ` del ${x.desde.slice(8)}/${x.desde.slice(5, 7)} al ${x.hasta.slice(8)}/${x.hasta.slice(5, 7)}` : ''}: los verás en el calendario.` : 'Publicándose en Instagram…'));
     if (r) { onHecho(); cerrar(); }
   };
   return (
     <Ventana
-      titulo={todos ? 'Validar todos los vídeos por revisar' : 'Validar el vídeo'}
+      titulo={todos ? (destino === 'pruebas' ? 'Compartir los vídeos como reels de prueba' : 'Validar todos los vídeos por revisar') : 'Validar el vídeo'}
       cerrar={cerrar}
-      pie={(<><button className="btn btn-sec" onClick={cerrar}>Cancelar</button><button className="btn" disabled={destino === 'programar' && (!fecha || !hora)} onClick={enviar}><Icon name="check" size={14} />{destino === 'ahora' ? 'Validar y publicar' : destino === 'programar' ? 'Validar y programar' : 'Validar'}</button></>)}
+      pie={(<><button className="btn btn-sec" onClick={cerrar}>Cancelar</button><button className="btn" disabled={destino === 'programar' && (!fecha || !hora)} onClick={enviar}><Icon name="check" size={14} />{destino === 'ahora' ? 'Validar y publicar' : destino === 'programar' ? 'Validar y programar' : destino === 'pruebas' ? 'Compartir como reels de prueba' : 'Validar'}</button></>)}
     >
       <div className="mp-destinos">
         {OPCIONES.map((o) => (
@@ -459,6 +461,20 @@ export function Validar({ ids, todos = false, ig, cerrar, hacer, onHecho = () =>
           <label className="mp-campo"><span className="label">Día</span><input className="campo" type="date" value={fecha} min={new Date().toLocaleDateString('sv-SE')} onChange={(ev) => setFecha(ev.target.value)} /></label>
           <label className="mp-campo"><span className="label">Hora</span><input className="campo" type="time" value={hora} onChange={(ev) => setHora(ev.target.value)} /></label>
         </div>
+      )}
+      {destino === 'pruebas' && (
+        <>
+          <div className="me-fila mp-cuando">
+            <label className="mp-campo"><span className="label">Desde el día</span><input className="campo" type="date" value={fecha} min={new Date().toLocaleDateString('sv-SE')} onChange={(ev) => setFecha(ev.target.value)} /></label>
+            <label className="mp-campo"><span className="label">Cuántos al día</span><input className="campo" type="number" min={1} max={50} value={porDia} onChange={(ev) => setPorDia(Number(ev.target.value))} /></label>
+          </div>
+          {cola?.horas?.length > 0 && <small className="t-dim">A las horas de la cola del Laboratorio: {cola.horas.slice(0, porDia).join(' · ')}.</small>}
+          <div className="mp-campo">
+            <span className="label">Cómo pasan al feed</span>
+            <div className="mp-pruebas">{PRUEBAS.filter((x) => x.id !== 'feed').map((x) => <label key={x.id} className={`mp-prueba${(prueba === 'feed' ? 'manual' : prueba) === x.id ? ' on' : ''}`}><input type="radio" name="prueba" checked={(prueba === 'feed' ? 'manual' : prueba) === x.id} onChange={() => setPrueba(x.id)} /><span><b>{x.nombre}</b><small>{x.ayuda}</small></span></label>)}</div>
+            {!ig?.disponible && <small className="motor-err">Instagram no está conectado: quedarán en el calendario, pero no se publicarán solos.</small>}
+          </div>
+        </>
       )}
       {conIg && (
         <div className="mp-campo">

@@ -120,7 +120,6 @@ function Contenedores({ d, hacer }) {
     hacer(() => api('/api/rotacion/cajas/orden', { method: 'PUT', body: { ids: l } }));
   };
   const clasificadas = c.stories.length + c.nuevo.length + c.repe.length;
-  const r = c.reparto;
   // «Ya publicadas» frente a lo que ves en Instagram: de dónde sale cada cifra
   const sal = c.salidasHoy;
   const partes = sal ? [
@@ -155,14 +154,7 @@ function Contenedores({ d, hacer }) {
         </div>
         <span className="rot-flecha" aria-hidden="true">→</span>
         <Caja k="publicacion" items={c.publicacion} ordenable onMover={(id, p) => mover('publicacion', id, p)} hacer={hacer} onQuitar={(id) => post('quitar', [id])}
-          vacio="Vacío hasta la hora de programar."
-          pie={r && (
-            <div className="rot-reparto">
-              <small className="t-dim">Última vez, {new Date(r.cuando).toLocaleString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}: {r.total} {r.total === 1 ? 'repartida' : 'repartidas'}</small>
-              {r.items.slice(0, 6).map((x, i) => <small key={i} className="rot-reparto-it"><b>{diaCorto(x.fecha)} {x.hora}</b> {x.titulo}</small>)}
-              {r.total > 6 && <small className="t-dim">… y {r.total - 6} más (en el calendario)</small>}
-            </div>
-          )} />
+          vacio="Vacío hasta la hora de programar." />
       </div>
       <div className="rot-revisar-fila">
         <Caja k="pendiente" items={c.pendiente} vacio="Nada que revisar." acciones={(x) => (<>

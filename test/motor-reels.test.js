@@ -487,6 +487,16 @@ describe('Motor de reels', () => {
       // Cambiar de idea: de vuelta a la biblioteca
       motor.aprobar(v1.id, { destino: 'biblioteca' });
       assert.equal(motor.proyecto(p.id).versiones[0].destino.tipo, 'biblioteca');
+      // Compartir como reels de prueba: entra el que está en la biblioteca sin fecha (el ya programado, no)
+      assert.throws(() => motor.aprobarTodas(p.id, { destino: 'pruebas', prueba: 'feed' }), /Elige cómo/);
+      const compartidas = motor.aprobarTodas(p.id, { destino: 'pruebas', prueba: 'automatica', porDia: 1, desde: '2027-01-10' });
+      assert.equal(compartidas.aprobadas, 1);
+      const pz1 = jarvis.leerPieza(vs[0].pieza.id);
+      assert.equal(pz1.ig_prueba, 'automatica');
+      assert.ok(pz1.fecha >= '2027-01-10' && `${pz1.fecha} ${pz1.hora}` !== '2027-01-10 10:00', 'en un hueco libre');
+      assert.deepEqual(marcadas.at(-1), [vs[0].pieza.id, true], 'JARVIS lo publica solo');
+      assert.equal(motor.proyecto(p.id).versiones[0].destino.prueba, 'automatica');
+      assert.throws(() => motor.aprobarTodas(p.id, { destino: 'pruebas' }), /No hay vídeos/);
 
       // Generar de nuevo: los títulos se sustituyen y los vídeos validados se quedan (fuera de la lista)
       motor.sacarClips(p.id);

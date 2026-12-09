@@ -229,6 +229,8 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
   const creando = p.estado === 'creando' || p.trabajando;
   const usables = p.cuerposMontados.filter((c) => p.cuerpos.includes(c.id) && !c.igualQue && c.bloques.length).length;
   const porRevisar = p.versiones.filter((v) => v.estado === 'lista').length;
+  // Los que se pueden compartir como reels de prueba: montados y sin publicar ni programar (por revisar o en la biblioteca)
+  const compartibles = p.versiones.filter((v) => v.pieza && !v.pieza.fecha && !['publicado', 'procesando'].includes(v.pieza.ig_estado) && (v.estado === 'lista' || (v.estado === 'aprobada' && (v.destino?.tipo || 'biblioteca') === 'biblioteca'))).length;
   const transcrito = cortes ? p.palabras > 0 : p.frases.length > 0;
   const borrar = async () => {
     if (!window.confirm(`¿Borrar «${p.nombre}»? Los vídeos sin validar se borran; los validados se quedan en Contenido.`)) return;
@@ -389,9 +391,14 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
           n="5"
           titulo={p.versiones.length ? `Los vídeos (${p.versiones.length})` : 'Los vídeos'}
           ayuda="Cada uno está revisado: que se abre, que dura lo que debe y que el título no tapa la cara. Puedes verlo, descargarlo, editarlo, eliminarlo o darlo por válido y decidir a dónde va."
-          extra={porRevisar > 1 && <button className="btn" onClick={() => setValidarTodos(true)}><Icon name="check" size={14} />Validar los {porRevisar}</button>}
+          extra={(porRevisar > 1 || compartibles > 0) && (
+            <span className="motor-fila">
+              {compartibles > 0 && <button className="btn btn-sec" onClick={() => setValidarTodos('pruebas')} title="Programar todos como reels de prueba: solo los ven quienes no te siguen"><Icon name="publish" size={14} />Compartir {compartibles === 1 ? 'como reel' : `los ${compartibles} como reels`} de prueba</button>}
+              {porRevisar > 1 && <button className="btn" onClick={() => setValidarTodos('biblioteca')}><Icon name="check" size={14} />Validar los {porRevisar}</button>}
+            </span>
+          )}
         >
-          {validarTodos && <Validar todos={`/api/motor/proyectos/${p.id}/aprobar`} ig={d.instagram} cerrar={() => setValidarTodos(false)} hacer={hacer} />}
+          {validarTodos && <Validar todos={`/api/motor/proyectos/${p.id}/aprobar`} inicial={validarTodos === true ? 'biblioteca' : validarTodos} cola={d.cola} ig={d.instagram} cerrar={() => setValidarTodos(false)} hacer={hacer} />}
           <div className="motor-total">
             <div className="motor-cuenta">
               {cortes ? (
