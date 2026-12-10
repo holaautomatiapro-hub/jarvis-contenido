@@ -1826,13 +1826,14 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
     alCambiar();
     return { aprobadas: plan.length, desde: plan[0]?.fecha || null, hasta: plan[plan.length - 1]?.fecha || null, aviso: avisos[0] || null };
   }
-  // Los vídeos montados de una grabación que aún no están publicados, publicándose ni programados
+  // Los vídeos montados de una grabación que aún no están publicados, publicándose ni programados (también los que están
+  // en el Reel AI Engine: el Engine publica su propia copia en el feed, así que pueden salir además como reel de prueba)
   function compartiblesDe(proyectoId) {
     const vs = rows(db.prepare("SELECT * FROM motor_versiones WHERE proyecto_id = ? AND estado IN ('lista', 'aprobada') ORDER BY titulo, hook, id"), Number(proyectoId))
       .filter((v) => {
         const pz = piezaDe(v.pieza_id);
         if (!pz || pz.fecha || pz.ig_estado === 'publicado' || pz.ig_estado === 'procesando') return false;
-        return v.estado === 'lista' || (json(v.destino, {})?.tipo || 'biblioteca') === 'biblioteca';
+        return v.estado === 'lista' || ['biblioteca', 'engine'].includes(json(v.destino, {})?.tipo || 'biblioteca');
       });
     if (!vs.length) throw new MotorError('No hay vídeos montados sin publicar ni programar en esta grabación');
     return vs;
@@ -1855,6 +1856,28 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
     alCambiar();
     if (!enviadas) throw new MotorError(`No se ha podido publicar ninguno. ${fallos[0] || ''}`.trim());
     return { aprobadas: enviadas, ahora: true, aviso: fallos.length ? `${fallos.length} no se han podido publicar (${fallos[0]})` : null };
+  }
+  // Meter un vídeo en el Reel AI Engine (o sacarlo) sin tocar lo demás: aunque ya haya salido o esté programado como reel
+  // de prueba. El Engine publica su propia copia, en el feed, cuando le toque.
+  const enEngine = () => { try { return new Set(rows(db.prepare('SELECT pieza_id FROM rotacion_fondo WHERE pieza_id IS NOT NULL')).map((r) => r.pieza_id)); } catch { return new Set(); } };
+  function alEngine(id, { si = true } = {}) {
+    if (!rotacion) throw new MotorError('El Reel AI Engine no está disponible');
+    const v = version(id);
+    if (v.estado !== 'lista' && v.estado !== 'aprobada') throw new MotorError('Ese vídeo aún no está montado');
+    if (!v.pieza_id || !piezaDe(v.pieza_id)) throw new MotorError('Ese vídeo no tiene archivo');
+    if (si) {
+      if (!enEngine().has(v.pieza_id)) rotacion.anadirDeBiblioteca({ piezas: [v.pieza_id] });
+      if (v.estado === 'lista') {
+        jarvis.actualizarPieza(v.pieza_id, { estado: 'listo' });
+        db.prepare("UPDATE motor_versiones SET estado = 'aprobada', destino = ? WHERE id = ?").run(JSON.stringify({ tipo: 'engine', cuando: new Date(ahora()).toISOString() }), v.id);
+      }
+    } else {
+      const f = db.prepare('SELECT id FROM rotacion_fondo WHERE pieza_id = ?').get(v.pieza_id);
+      if (f) rotacion.eliminarFondo(f.id);
+      if ((json(v.destino, {})?.tipo) === 'engine') db.prepare('UPDATE motor_versiones SET destino = ? WHERE id = ?').run(JSON.stringify({ tipo: 'biblioteca', cuando: new Date(ahora()).toISOString() }), v.id);
+    }
+    alCambiar();
+    return { ok: true, enEngine: si };
   }
   function aprobarTodas(proyectoId, opciones = {}) {
     if (opciones.destino === 'pruebas') return compartirPrueba(proyectoId, opciones);
@@ -1949,11 +1972,13 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
   // ---------- Lo que ve la página ----------
   function proyecto(id) {
     const p = leer(id);
+    const engine = enEngine();
     const versiones = rows(db.prepare('SELECT * FROM motor_versiones WHERE proyecto_id = ? ORDER BY clip, titulo, hook, id'), p.id).map((v) => {
       const pz = piezaDe(v.pieza_id);
       return {
         id: v.id, hook: v.hook, cuerpo: v.cuerpo, clip: v.clip, titulo: v.titulo, nombre: v.nombre, etiqueta: etiquetaDe(p, v), estado: v.estado, error: v.error,
         caption: v.caption || null, revision: json(v.revision, null), receta: json(v.receta, null), destino: json(v.destino, null),
+        enEngine: Boolean(v.pieza_id && engine.has(v.pieza_id)),
         pieza: pz ? { id: pz.id, titulo: pz.titulo, fecha: pz.fecha, hora: pz.hora, estado: pz.estado, ig_estado: pz.ig_estado || null, ig_prueba: pz.ig_prueba || null, ig_permalink: pz.ig_permalink || null, archivo: pz.archivos?.[0] || null } : null,
       };
     });
@@ -1994,5 +2019,5 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
   // Para La Oficina: lo que está en marcha (t = transcribiendo, c = sacando clips, v = montando)
   const actividad = () => [...enMarcha].map((k) => ({ que: { t: 'transcribiendo', c: 'sacando clips', v: 'montando vídeos', e: 'escribiendo captions', l: 'escribiendo captions', g: 'buscando ganchos' }[k[0]], proyecto: (() => { try { return leer(k.slice(1)).nombre; } catch { return null; } })() }));
 
-  return { actividad, estado, crear, actualizar, borrar, transcribir, sacarClips, escribirCaptions, sacarGanchos, crearVersiones, aprobar, aprobarTodas, descartar, editarVersion, palabras: palabrasDe, cola, ponerCola, programar, resumenCola, proyecto, firma, ponerFirma };
+  return { actividad, estado, crear, actualizar, borrar, transcribir, sacarClips, escribirCaptions, sacarGanchos, crearVersiones, aprobar, aprobarTodas, alEngine, descartar, editarVersion, palabras: palabrasDe, cola, ponerCola, programar, resumenCola, proyecto, firma, ponerFirma };
 }

@@ -431,7 +431,11 @@ describe('Motor de reels', () => {
       };
       const enEngine = [];
       const marcadas = [];
-      const rotacion = { anadirDeBiblioteca: (o) => { enEngine.push(o); return { anadidas: o.piezas.length }; } };
+      db.exec('CREATE TABLE IF NOT EXISTS rotacion_fondo (id INTEGER PRIMARY KEY, pieza_id INTEGER)');
+      const rotacion = {
+        anadirDeBiblioteca: (o) => { enEngine.push(o); for (const id of o.piezas) db.prepare('INSERT INTO rotacion_fondo (pieza_id) VALUES (?)').run(id); return { anadidas: o.piezas.length }; },
+        eliminarFondo: (id) => { db.prepare('DELETE FROM rotacion_fondo WHERE id = ?').run(id); return { ok: true }; },
+      };
       const publicadorIg = { estado: () => ({ disponible: true }), marcar: (id, si) => marcadas.push([id, si]), publicarAhora: (id) => ahoras.push(id) };
       const ahoras = [];
       const motor = createMotor({ db, jarvis, archivos, redactar, titulador, rotacion, publicadorIg, dirRevision: path.join(dir, 'rev'), env: { ELEVENLABS_API_KEY: 'x' }, transcribirImpl: async (_b, { alPalabras }) => { alPalabras(PALABRAS); return ''; } });
@@ -530,7 +534,15 @@ describe('Motor de reels', () => {
       // Cambiar de idea: de vuelta a la biblioteca
       motor.aprobar(v1.id, { destino: 'biblioteca' });
       assert.equal(motor.proyecto(p.id).versiones[0].destino.tipo, 'biblioteca');
-      // Compartir como reels de prueba: entra el que está en la biblioteca sin fecha (el ya programado, no)
+      // Sacarlo del Engine y volver a meterlo (una sola vez aunque se pulse dos)
+      motor.alEngine(v1.id, { si: false });
+      assert.equal(motor.proyecto(p.id).versiones[0].enEngine, false);
+      motor.alEngine(v1.id);
+      motor.alEngine(v1.id);
+      assert.equal(enEngine.length, 2);
+      assert.deepEqual([motor.proyecto(p.id).versiones[0].enEngine, motor.proyecto(p.id).versiones[0].destino.tipo], [true, 'biblioteca'], 'en el Engine, sin cambiar su destino');
+      motor.aprobar(v1.id, { destino: 'engine' });
+      // Compartir como reels de prueba: entra también el que está en el Engine (el ya programado, no)
       assert.throws(() => motor.aprobarTodas(p.id, { destino: 'pruebas', prueba: 'feed' }), /Elige cómo/);
       assert.throws(() => motor.aprobarTodas(p.id, { destino: 'pruebas', porDia: 3, horas: ['10:00', '10:00', '12:00'] }), /hacen falta 3 horas distintas \(has puesto 2\)/);
       assert.throws(() => motor.aprobarTodas(p.id, { destino: 'pruebas', porDia: 1, horas: ['9h'] }), /Escribe las horas así/);
@@ -547,6 +559,12 @@ describe('Motor de reels', () => {
       assert.deepEqual(marcadas.at(-1), [vs[0].pieza.id, true], 'JARVIS lo publica solo');
       assert.equal(motor.proyecto(p.id).versiones[0].destino.prueba, 'automatica');
       assert.throws(() => motor.aprobarTodas(p.id, { destino: 'pruebas' }), /No hay vídeos/);
+      assert.equal(motor.proyecto(p.id).versiones[0].enEngine, true, 'compartido como reel de prueba, sigue en el Engine');
+      // Y al revés: el que está programado como reel de prueba también puede entrar en el Engine, sin perder su fecha
+      motor.alEngine(v2.id);
+      assert.deepEqual(enEngine.at(-1), { piezas: [v2.pieza.id] });
+      const v2b = motor.proyecto(p.id).versiones[1];
+      assert.deepEqual([v2b.enEngine, v2b.destino.tipo, v2b.pieza.fecha, v2b.pieza.ig_prueba], [true, 'programar', '2027-01-10', 'manual']);
 
       // Generar de nuevo: los títulos se sustituyen y los vídeos validados se quedan (fuera de la lista)
       motor.sacarClips(p.id);

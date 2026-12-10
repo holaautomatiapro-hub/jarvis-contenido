@@ -360,6 +360,12 @@ y se acuerda del paso en el que te quedaste en cada grabación:
    mucho 50, lo que Instagram deja al día por la API) o **repartidos por días** (desde qué día, cuántos al día y a qué
    horas: las de la cola del Laboratorio o, si pides más al día, repartidas entre las 8:00 y las 23:00; puedes
    cambiarlas). Eliges también si pasan al feed tú o Instagram solo si van bien. Salen en orden (gancho y título).
+   **Reel de prueba y Engine a la vez:** un vídeo validado puede estar en los dos sitios. «Al Engine» en su tarjeta lo
+   mete en la rotación aunque ya haya salido o esté programado como reel de prueba (dice «También en el Reel AI
+   Engine»; el icono de capas lo saca). Y lo que está en el Engine entra en «Compartir como reels de prueba». El Engine
+   publica su propia copia, en el feed, cuando le toca. Un reel de prueba cuenta para el Engine como **nuevo** (no ha
+   salido en tu feed) y no entra solo: solo si lo pides. Ojo: si Instagram ya lo pasó al feed (prueba automática o
+   porque lo pasaste tú), el Engine no lo sabe y puede volver a publicarlo.
    **Variar cada versión (en pruebas):** casilla encima de «Montar». El primer vídeo sale tal cual; los demás, cada uno
    con otro zoom y encuadre (104–112 %), otro color, un ritmo un poco más rápido (2–6 %, sin cambiar el tono de la voz),
    los subtítulos algo más arriba o abajo y, si subes pistas de música (mp3, m4a, wav o un vídeo), una de fondo por
