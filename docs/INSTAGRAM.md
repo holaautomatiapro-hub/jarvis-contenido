@@ -468,6 +468,9 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
 - **Autopublicación:** el Engine es una cola que se publica sola. Programa por delante todo lo que cabe en los huecos
   libres (30 al día de 7:00 a 22:00 y 7 días por delante, se puede cambiar en Ajustes), sin esperar a la noche:
   **Programar ya** lo hace al momento y, con el Engine en marcha, lo repasa solo cada 15 minutos.
+  En cada repaso vuelve a completar hoy y mañana con lo que ya se ha publicado (y con la versión que toque de los
+  vídeos del Laboratorio), así que si un día se rehace y se queda corto porque no hay con qué llenarlo sin juntar
+  clientes, se llena en cuanto sale lo de hoy, sin esperar a la programación de la noche.
   - Los huecos libres se llenan, por este orden, con lo que aún no ha salido nunca, las stories nuevas y lo ya publicado
     que lleva más tiempo sin salir. Cada pieza está una sola vez en la cola: cuando se publica, vuelve a programarse
     sola en el siguiente hueco libre, al final. Por eso la cola da para tantos días como piezas distintas hay en el
