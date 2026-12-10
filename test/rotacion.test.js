@@ -1387,3 +1387,37 @@ test('«Ya publicadas» enseña todo lo publicado hoy: lo que ya vuelve a estar 
     assert.equal(c.repe.length + c.repeYa.length, c.salidasHoy.total, 'cuadra con lo que ha salido hoy en Instagram');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('cuando se rehace mañana durante el día, se vuelve a llenar también con las versiones de los vídeos del Laboratorio', { timeout: 90_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-rehacer-fam-'));
+  try {
+    let ahora = new Date('2026-12-10T08:00:00');
+    const { db, rot, nueva } = montar(dir, () => ahora);
+    rot.ponerAjustes({ porDia: 4, desde: '10:00', hasta: '20:00', porDelante: 1, aprender: false });
+    // 8 vídeos del Laboratorio con 3 versiones cada uno (tú hablando) y 4 testimonios de clientes distintos
+    for (let v = 0; v < 8; v++) for (let k = 0; k < 3; k++) {
+      const id = await nueva(`V${v} versión ${k}`);
+      db.prepare('UPDATE rotacion_fondo SET familia = ?, orden = ?, categoria = ?, cliente = 0, persona = ? WHERE id = ?').run(`motor:${v}:0`, k, 'yo', '', id);
+    }
+    for (let c = 0; c < 4; c++) rot.cambiarFondo(await nueva(`Cliente${c} - testimonio`), { cliente: true, persona: `Cliente${c}` });
+    db.prepare("UPDATE rotacion_fondo SET categoria = 'testimonio' WHERE cliente = 1").run();
+    await rot.ciclo();
+    const manana = () => rot.verPlan('2026-12-11').filter((x) => x.pieza);
+    assert.equal(manana().length, 4);
+    // Algo deja mañana con dos clientes seguidos (p. ej. la detección de clientes cambia de opinión)
+    const l = manana();
+    const noCliente = l.find((x) => !x.cliente);
+    db.prepare('UPDATE rotacion_fondo SET cliente = 1, categoria = ?, persona = ? WHERE id = ?').run('testimonio', 'Cliente0', noCliente.fondo.id);
+    rot.ponerAjustes({ activa: true });
+    ahora = new Date('2026-12-10T08:20:00');
+    await rot.revisar();
+    assert.ok(rows(db, 'SELECT detalle FROM rotacion_registro').some((x) => /se rehacen/.test(x.detalle || '')), 'mañana se ha rehecho');
+    // Con lo que hay libre no da para llenarlo sin juntar clientes: se queda corto un rato…
+    assert.ok(manana().length < 4);
+    // …y en cuanto sale lo de hoy, la siguiente pasada lo vuelve a llenar (sin esperar a la programación de la noche)
+    db.prepare("UPDATE piezas SET ig_estado = 'publicado', estado = 'publicado', publicar_ig = 0, ig_publicado_en = ? WHERE fecha = '2026-12-10' AND origen_ref LIKE 'rotacion:%'").run(new Date('2026-12-10T10:00:00').toISOString());
+    ahora = new Date('2026-12-10T10:40:00');
+    await rot.revisar();
+    assert.equal(manana().length, 4, `mañana vuelve a estar lleno (${manana().map((x) => x.pieza.titulo)})`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

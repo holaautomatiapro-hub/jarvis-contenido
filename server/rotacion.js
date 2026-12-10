@@ -1015,10 +1015,14 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const usados = new Set([...quedan.map((q) => q.fondo_id), ...enCola()]);
       const ap = c.aprender ? aprendizaje() : null;
       const aprende = Boolean(ap?.activo);
+      // solo: esas piezas del fondo y, de un vídeo del Laboratorio, cualquiera de sus versiones (sale la que toca, que
+      // puede no ser la que estaba)
       const soloIds = solo ? new Set(solo.map(Number)) : null;
+      const soloFam = soloIds ? new Set(rows(db.prepare('SELECT id, familia FROM rotacion_fondo WHERE familia IS NOT NULL')).filter((r) => soloIds.has(r.id)).map((r) => r.familia)) : null;
+      const enSolo = (f) => !soloIds || soloIds.has(f.id) || Boolean(f.familia && soloFam.has(f.familia));
       const prio = prioridadCajas();
       const preparar = (f) => ({ ...conRendimiento(paraMezcla(f), ap), clase: esFoto(f) ? 'foto' : 'video', prioridad: prio.get(f.id) ?? (f.familia ? prio.get(`fam:${f.familia}`) : undefined) });
-      const pool = candidatasPlan(usados).filter((f) => !soloIds || soloIds.has(f.id)).map(preparar).sort(porPrioridad);
+      const pool = candidatasPlan(usados).filter(enSolo).map(preparar).sort(porPrioridad);
       // Lo que no es de clientes, como siempre; los clientes, por turnos (ordenClientes)
       const eleccion = elegir({ fondo: pool.filter((f) => !esCliente(f)), n: horas.length, aprender: aprende, fecha });
       const { pendientes, descansan } = eleccion;
@@ -1839,14 +1843,16 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const manana = sumar(dia(), 1);
       const devueltas = [];
       const rehechas = equilibrar({ hasta: manana, alQuitar: (id) => devueltas.push(id) });
-      if (rehechas) {
-        // Lo que se ha quitado de hoy y mañana se rellena ya con eso mismo y con lo publicado (lo nuevo que aún no se
-        // había programado espera en su contenedor)
-        const nuevo = new Set(rows(db.prepare("SELECT fondo_id FROM rotacion_caja WHERE caja <> 'repe'")).map((r) => r.fondo_id));
-        const solo = [...new Set([...devueltas, ...conTipo().filter((f) => f.activa && f.veces && !nuevo.has(f.id)).map((f) => f.id)])];
-        for (let k = 0; k <= 1; k++) { try { await planificar(sumar(dia(), k), { completar: true, solo }); } catch (e) { log(`Rotación: ${e.message}`); } }
-        bendecir(manana);
+      // Hoy y mañana se mantienen llenos: lo que se ha quitado (al rehacer, porque lo borraste o lo moviste, o porque
+      // dio error) se rellena ya con eso mismo y con lo publicado que no está en la cola (lo de hoy, según va saliendo).
+      // Lo nuevo que aún no se había programado espera en su contenedor, como siempre.
+      const nuevo = new Set(rows(db.prepare("SELECT fondo_id FROM rotacion_caja WHERE caja <> 'repe'")).map((r) => r.fondo_id));
+      const solo = [...new Set([...devueltas, ...conTipo().filter((f) => f.activa && f.veces && !nuevo.has(f.id)).map((f) => f.id)])];
+      let rellenadas = 0;
+      for (let k = 0; k <= 1; k++) {
+        try { rellenadas += (await planificar(sumar(dia(), k), { completar: true, solo })).programadas || 0; } catch (e) { log(`Rotación: ${e.message}`); }
       }
+      if (rehechas || rellenadas) bendecir(manana);
       cajasAlDia(true);
       if (anadir && instagram?.stories) {
         aj.guardar('rotacion_stories', ahora().getTime());
