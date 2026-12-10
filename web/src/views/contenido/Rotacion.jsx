@@ -43,7 +43,7 @@ export default function Rotacion() {
             <i /><span>{a.activa ? 'En marcha' : 'En pausa'}</span>
           </button>
           <div className="rot-cifras">
-            <div><b>{d.hoy.plan.length || '—'}</b><span>del Engine hoy</span></div>
+            <div title="Las del Engine que siguen hoy en el calendario (sin las que dieron error al prepararse ni las que has borrado o movido a otro día)"><b>{d.hoy.plan.filter((x) => x.pieza && (!x.pieza.fecha || x.pieza.fecha === d.hoy.fecha)).length || '—'}</b><span>del Engine hoy</span></div>
             <div><b>{d.cola?.total || '—'}</b><span>{d.cola?.hasta ? `en la cola, hasta el ${new Date(`${d.cola.hasta}T12:00:00`).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })}` : 'en la cola'}</span></div>
             <div><b>{d.fondo.activos}</b><span>en el fondo</span></div>
           </div>

@@ -269,3 +269,33 @@ test('con varias cuentas: cambiar a otra sin volver a conectar, y los datos de l
   assert.equal(db2.prepare('SELECT COUNT(*) AS n FROM ig_media').get().n, 0, 'lo sincronizado de la otra cuenta se borra');
   assert.deepEqual(ig2.estado().otras.map((o) => o.username), ['automatia']);
 });
+
+test('con Meta y Windsor a la vez, Windsor solo completa métricas: nunca mete publicaciones de otra cuenta, y las que ya estaban se quitan', async () => {
+  const db3 = openDb(':memory:');
+  const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
+  const t = (h) => new Date(Date.now() - h * 3600_000).toISOString().replace('Z', '+0000');
+  const fetchImpl = async (url) => {
+    const u = new URL(url);
+    if (u.hostname === 'connectors.windsor.ai') {
+      const campos = u.searchParams.get('fields').split(',');
+      if (campos.includes('media_id')) return json({ data: [
+        { media_id: 'mia', timestamp: t(3), media_views: 777, username: 'automatia' },
+        { media_id: 'andrea1', timestamp: t(2), media_views: 900, username: 'andrea.fit' },
+      ].map((f) => Object.fromEntries(campos.map((c) => [c, f[c] ?? null]))) });
+      return json({ data: [] });
+    }
+    const ruta = u.pathname.replace(/^\/v[\d.]+\//, '');
+    if (ruta === 'me/accounts') return json({ data: [{ id: 'p1', name: 'AutomatIA Pro', access_token: 'T1', instagram_business_account: { id: 'ig1', username: 'automatia' } }] });
+    if (ruta === 'ig1') return json({ username: 'automatia', followers_count: 10 });
+    if (ruta === 'ig1/media') return json({ data: [{ id: 'mia', media_type: 'VIDEO', media_product_type: 'REELS', timestamp: t(3) }, { id: 'vieja', media_type: 'IMAGE', timestamp: t(48) }] });
+    if (/insights$/.test(ruta)) return json({ data: [] });
+    return json({ error: { code: 803, message: ruta } }, 404);
+  };
+  const ig3 = createInstagram({ db: db3, vault, env: { WINDSOR_API_KEY: 'clave-windsor-123456' }, fetchImpl });
+  await ig3.conectarConToken('TOKEN_USUARIO');
+  // De antes del arreglo: dos de la cuenta de Andrea guardadas (una de hoy y otra de anteayer)
+  db3.prepare('INSERT INTO ig_media (id, fecha) VALUES (?, ?), (?, ?)').run('andrea0', t(1), 'andrea-vieja', t(40));
+  await ig3.sincronizar({ transcribir: false });
+  assert.deepEqual(db3.prepare('SELECT id FROM ig_media ORDER BY id').all().map((x) => x.id), ['mia', 'vieja']);
+  assert.equal(db3.prepare("SELECT views FROM ig_media WHERE id = 'mia'").get().views, 777, 'Windsor sí completa las métricas de lo tuyo');
+});
