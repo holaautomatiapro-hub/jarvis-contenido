@@ -2000,7 +2000,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const f = leerFondo(pl.fondo_id);
       const r = f ? ap.porFondo.get(f.id) : null;
       const p = piezaDe(pl.pieza_id);
-      return { id: pl.id, hora: p?.hora || pl.hora, clase: f ? (esFoto(f) ? 'foto' : 'video') : null, contenido: tipoDe(f), cliente: esCliente(f), persona: esCliente(f) ? f.persona || null : null, fondo: f ? { id: f.id, titulo: tituloDe(f), descripcion: f.descripcion, archivo: f.archivo, nivel: r?.nivel || null, ratio: r?.ratio ?? null } : null, pieza: p ? { id: p.id, titulo: p.titulo, caption: p.caption, archivo: p.archivos?.[0] || null, ig_estado: p.ig_estado || null, ig_error: p.ig_error || null, ig_permalink: p.ig_permalink || null } : null, error: pl.error };
+      return { id: pl.id, hora: p?.hora || pl.hora, clase: f ? (esFoto(f) ? 'foto' : 'video') : null, contenido: tipoDe(f), cliente: esCliente(f), persona: esCliente(f) ? f.persona || null : null, fondo: f ? { id: f.id, titulo: tituloDe(f), descripcion: f.descripcion, archivo: f.archivo, nivel: r?.nivel || null, ratio: r?.ratio ?? null } : null, pieza: p ? { id: p.id, fecha: p.fecha || null, titulo: p.titulo, caption: p.caption, archivo: p.archivos?.[0] || null, ig_estado: p.ig_estado || null, ig_error: p.ig_error || null, ig_permalink: p.ig_permalink || null } : null, error: pl.error };
     }).sort((a, b) => a.hora.localeCompare(b.hora));
   }
   async function estado() {

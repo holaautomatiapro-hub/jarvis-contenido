@@ -25,7 +25,10 @@ La primera vez trae un año de publicaciones y tarda un poco: además comprueba 
 - **La cuenta, día a día**: seguidores, seguidores nuevos, alcance, impresiones, visitas al perfil, cuentas que interactúan, clics en la web y en los botones de contacto, toques en enlaces…
 - **Historias**: alcance, visualizaciones, respuestas, toques para avanzar o volver y salidas.
 
-Si en Windsor tienes varias cuentas de Instagram, pon la tuya en `.env`: `WINDSOR_CUENTA=tu_usuario`.
+Si en Windsor tienes varias cuentas de Instagram (p. ej. las de tus clientes), solo se guardan las publicaciones de la
+tuya: con la conexión de Facebook también activa, Windsor solo completa las métricas de lo que trae Meta (que es solo
+de tu cuenta) y lo de otras cuentas que se hubiera guardado antes se quita en la siguiente sincronización. Usando solo
+Windsor, pon la tuya en `.env`: `WINDSOR_CUENTA=tu_usuario` (si no, se avisa de que se mezclan).
 
 Lo que Windsor **no** sustituye: la pestaña **Competencia** y la Ad Library de **Meta Ads** necesitan la conexión con Facebook (opción A), porque Windsor no da datos de otros perfiles. Puedes tener las dos: entonces JARVIS usa la de Meta y Windsor completa las métricas que faltan.
 

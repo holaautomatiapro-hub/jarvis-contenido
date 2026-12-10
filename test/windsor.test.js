@@ -158,3 +158,26 @@ test('una sincronización que no trae me gusta ni comentarios no borra los que y
   assert.equal(p.comentarios, 65);
   assert.equal(p.likes, 30);
 });
+
+test('con varias cuentas en Windsor, solo se guardan las publicaciones de la tuya (y las de otra que ya estaban se quitan)', async () => {
+  const validos = new Set(['media_id', 'timestamp', 'media_type', 'media_views', 'username', 'date', 'reach']);
+  const filas = {
+    media: [
+      { media_id: 'mia', timestamp: `${dia(1)}T10:00:00+0000`, media_type: 'VIDEO', media_views: 100, username: 'micuenta' },
+      { media_id: 'andrea', timestamp: `${dia(1)}T11:00:00+0000`, media_type: 'VIDEO', media_views: 900, username: 'andrea.fit' },
+    ],
+    cuenta: [{ date: dia(1), username: 'micuenta', reach: 10 }, { date: dia(1), username: 'andrea.fit', reach: 99 }],
+    historias: [],
+  };
+  const db = openDb(':memory:');
+  // Sin decir cuál es la tuya: se guarda todo y se avisa
+  const sin = createInstagram({ db, vault: null, env: { WINDSOR_API_KEY: 'clave-windsor-123456' }, fetchImpl: windsorFalso({ validos, filas }).fetchImpl });
+  const r1 = await sin.sincronizar({ transcribir: false });
+  assert.equal(r1.publicaciones, 2);
+  assert.ok(r1.avisos.some((a) => /publicaciones de 2 cuentas/.test(a)), JSON.stringify(r1.avisos));
+  // Con WINDSOR_CUENTA: solo la tuya, y la de la otra cuenta que ya estaba guardada se quita
+  const con = createInstagram({ db, vault: null, env: { WINDSOR_API_KEY: 'clave-windsor-123456', WINDSOR_CUENTA: '@MiCuenta' }, fetchImpl: windsorFalso({ validos, filas }).fetchImpl });
+  const r2 = await con.sincronizar({ transcribir: false });
+  assert.equal(r2.publicaciones, 1);
+  assert.deepEqual(db.prepare('SELECT id FROM ig_media ORDER BY id').all().map((x) => x.id), ['mia']);
+});

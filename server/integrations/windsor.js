@@ -17,6 +17,8 @@ export const GRUPOS = {
     // Imprescindibles solo el id y la fecha; el resto se comprueba uno a uno
     base: ['media_id', 'timestamp'],
     extra: [
+      // De qué cuenta es (Windsor puede tener varias conectadas: solo se guarda lo de la tuya)
+      'account_name', 'username',
       // Los que usa el CRM, que se sabe que funcionan
       'media_type', 'media_caption', 'media_permalink', 'media_thumbnail_url', 'media_views', 'media_reach', 'media_like_count', 'media_comments_count', 'media_saved', 'media_shares',
       'media_product_type', 'media_url', 'media_impressions', 'media_total_interactions', 'media_engagement', 'media_plays',
@@ -170,23 +172,36 @@ export function createWindsor({ env = process.env, fetchImpl = fetch, ajustesDb,
   }
 
   // Trae todo y lo entrega a quien guarda (instagram.js), que es el dueño de las tablas
-  async function sincronizar({ guardarMedia, guardarSerie, guardarHistoria, dias }) {
+  // cuenta: tu usuario de Instagram si ya se sabe (p. ej. el de la conexión con Meta); WINDSOR_CUENTA manda.
+  // descartarMedia(ids): las publicaciones de otras cuentas que se hubieran guardado antes se quitan.
+  async function sincronizar({ guardarMedia, guardarSerie, guardarHistoria, descartarMedia = null, dias, cuenta = null }) {
     if (!configurado()) throw new WindsorError('Falta WINDSOR_API_KEY en .env (npm run claves)');
     const previo = ajustesDb.leer('windsor_sync', {});
     const n = dias || (previo.fin ? 60 : 365); // la primera vez, un año de histórico
     const rango = { desde: fecha(hoy() - n * DIA), hasta: fecha(hoy()) };
-    const filtroCuenta = String(env.WINDSOR_CUENTA || '').replace(/^@/, '').toLowerCase();
+    const filtroCuenta = String(env.WINDSOR_CUENTA || cuenta || '').replace(/^@/, '').toLowerCase();
     const deMiCuenta = (f) => !filtroCuenta || [f.account_name, f.username].some((x) => String(x || '').replace(/^@/, '').toLowerCase() === filtroCuenta);
     const res = { publicaciones: 0, dias: 0, historias: 0, metricas: [], cuentas: [], avisos: [] };
 
     // Publicaciones
     const camposMedia = await camposValidos('media');
     if (!camposMedia) throw new WindsorError('Windsor no tiene datos de publicaciones de Instagram. Comprueba en onboard.windsor.ai que tu cuenta de Instagram está conectada.');
+    const cuentasMedia = new Set();
+    const ajenas = [];
     for (const f of await pedirConLimites('media', camposMedia, rango)) {
       if (!f.media_id || !f.timestamp) continue; // filas agregadas
+      const de = String(f.username || f.account_name || '').replace(/^@/, '');
+      if (de) cuentasMedia.add(de);
+      // De otra cuenta conectada en Windsor (p. ej. la de un cliente): no se guarda. Con tu usuario sacado de la
+      // conexión de Meta se mira solo el usuario (el nombre de la cuenta puede ser otro, p. ej. «AutomatIA Pro»)
+      const ajena = filtroCuenta && (env.WINDSOR_CUENTA ? (f.username || f.account_name) && !deMiCuenta(f) : f.username && String(f.username).replace(/^@/, '').toLowerCase() !== filtroCuenta);
+      if (ajena) { ajenas.push(String(f.media_id)); continue; }
       guardarMedia(f);
       res.publicaciones++;
     }
+    res.ajenas = ajenas.length;
+    if (ajenas.length && descartarMedia) descartarMedia(ajenas);
+    if (cuentasMedia.size > 1 && !filtroCuenta) res.avisos.push(`Windsor tiene publicaciones de ${cuentasMedia.size} cuentas (${[...cuentasMedia].join(', ')}): se mezclan. Pon WINDSOR_CUENTA=tu_usuario en .env para quedarte solo con la tuya.`);
 
     // Cuenta, día a día (si falla, las publicaciones ya están guardadas: se avisa y se sigue)
     const camposCuenta = await camposValidos('cuenta').catch((e) => { res.avisos.push(`Métricas de la cuenta: ${e.message}`); return undefined; });

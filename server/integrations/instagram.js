@@ -217,7 +217,12 @@ export function createInstagram({ db, vault, env = process.env, fetchImpl = fetc
     guardarMedia: (f) => { const m = mediaDeWindsor(f); q.upsert.run({ ...m, gancho: primeraFrase(m.caption) }); },
     guardarSerie: (dia, metrica, valor) => q.serie.run(dia, metrica, valor),
     guardarHistoria: (f) => q.historia.run(String(f.story_id), normalizarFecha(f.story_timestamp || f.timestamp || f.date), JSON.stringify(f)),
+    descartarMedia: (ids) => { const del = db.prepare('DELETE FROM ig_media WHERE id = ?'); for (const id of ids) del.run(String(id)); },
   };
+  // Con la app de Meta conectada, Windsor solo completa las métricas de lo que Meta ya ha traído (que es solo de tu
+  // cuenta): nunca añade publicaciones, que podrían ser de otra cuenta conectada en Windsor
+  const existeMedia = db.prepare('SELECT 1 FROM ig_media WHERE id = ?');
+  const completarWindsor = (cuenta) => ({ ...guardarWindsor, cuenta, guardarMedia: (f) => { if (existeMedia.get(String(f.media_id))) guardarWindsor.guardarMedia(f); } });
 
   async function sincronizar(opciones = {}) {
     const c = conexion();
@@ -225,7 +230,7 @@ export function createInstagram({ db, vault, env = process.env, fetchImpl = fetc
     if (!c?.token) throw new Error('Instagram no está conectado');
     const r = await sincronizarMeta(opciones);
     // Con las dos fuentes, Windsor completa las métricas que la app de Meta no trae
-    if (windsor.configurado()) { try { await windsor.sincronizar(guardarWindsor); } catch (e) { aj.guardar('windsor_sync', { ...windsor.estado(), error: e.message }); } alCambiar(); }
+    if (windsor.configurado()) { try { await windsor.sincronizar(completarWindsor(conexion()?.username || c.username || null)); } catch (e) { aj.guardar('windsor_sync', { ...windsor.estado(), error: e.message }); } alCambiar(); }
     return r;
   }
 
@@ -290,6 +295,17 @@ export function createInstagram({ db, vault, env = process.env, fetchImpl = fetc
         if (vistos.has(id)) continue;
         try { await guardarMedia(await g.get(id, { fields: CAMPOS_MEDIA })); }
         catch (e) { if (e instanceof MetaError && e.caducado) throw e; /* borrada en Instagram o sin acceso: se deja */ }
+      }
+      // Lo que hay guardado de esas mismas fechas y Meta no ha devuelto no es de tu cuenta (p. ej. lo que metió Windsor
+      // de otra cuenta) o ya se borró en Instagram: fuera, para que no cuente en las cifras
+      if (media.length) {
+        const desde = Math.min(...media.map((m) => new Date(m.timestamp).getTime()).filter(Number.isFinite));
+        const tuyas = new Set([...vistos, ...propios.map((p) => String(p.id))]);
+        const del = db.prepare('DELETE FROM ig_media WHERE id = ?');
+        for (const r of rows(db.prepare('SELECT id, fecha FROM ig_media'))) {
+          const t = new Date(r.fecha).getTime();
+          if (Number.isFinite(t) && t >= desde && !tuyas.has(String(r.id))) del.run(r.id);
+        }
       }
       const trans = transcribir ? await transcribirPendientes() : { hechas: 0 };
       const fin = new Date().toISOString();
