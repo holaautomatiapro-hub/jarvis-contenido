@@ -427,6 +427,7 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
     app.put('/api/motor/firma', h((req) => motorReels.ponerFirma(req.body || {}), true));
     app.post('/api/motor/proyectos/:id/aprobar', h((req) => motorReels.aprobarTodas(req.params.id, req.body || {}), true));
     app.post('/api/motor/versiones/:id/aprobar', h((req) => motorReels.aprobar(req.params.id, req.body || {}), true));
+    app.post('/api/motor/versiones/:id/engine', h((req) => motorReels.alEngine(req.params.id, req.body || {}), true));
     app.delete('/api/motor/versiones/:id', h((req) => motorReels.descartar(req.params.id), true));
     app.put('/api/motor/cola', h((req) => motorReels.ponerCola(req.body || {}), true));
     app.post('/api/motor/cola/programar', h(() => motorReels.programar(), true));

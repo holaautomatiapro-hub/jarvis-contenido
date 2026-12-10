@@ -1421,3 +1421,27 @@ test('cuando se rehace mañana durante el día, se vuelve a llenar también con 
     assert.equal(manana().length, 4, `mañana vuelve a estar lleno (${manana().map((x) => x.pieza.titulo)})`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('un reel de prueba publicado no entra solo en el Engine; si lo metes tú, cuenta como nuevo (no ha salido en el feed)', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-prueba-'));
+  try {
+    const ahora = new Date('2026-12-10T12:00:00');
+    const { db, jarvis, archivos, rot } = montar(dir, () => ahora);
+    const vid = path.join(dir, 'v.mp4');
+    const pieza = async (t, extra) => {
+      const p = jarvis.crearPieza({ titulo: t, estado: 'listo', archivos: [await archivos.guardar(createReadStream(vid), { nombre: `${t}.mp4`, mime: 'video/mp4' })] });
+      db.prepare("UPDATE piezas SET ig_estado = 'publicado', estado = 'publicado', ig_publicado_en = ?, fecha = '2026-12-10', hora = '11:00', ig_prueba = ? WHERE id = ?").run(new Date('2026-12-10T11:00:00').toISOString(), extra, p.id);
+      return p.id;
+    };
+    const prueba = await pieza('Reel de prueba', 'manual');
+    const feed = await pieza('En el feed', null);
+    rot.llenarCajas({ anadir: true });
+    const enFondo = () => rot.fondo().map((f) => f.pieza_id);
+    assert.ok(enFondo().includes(feed), 'lo publicado hoy en el feed entra solo');
+    assert.ok(!enFondo().includes(prueba), 'el reel de prueba, no');
+    rot.anadirDeBiblioteca({ piezas: [prueba] });
+    rot.llenarCajas();
+    const f = rot.fondo().find((x) => x.pieza_id === prueba);
+    assert.equal(f.veces, 0, 'nuevo: en el feed aún no ha salido');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

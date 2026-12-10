@@ -258,7 +258,7 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
   const usables = p.cuerposMontados.filter((c) => p.cuerpos.includes(c.id) && !c.igualQue && c.bloques.length).length;
   const porRevisar = p.versiones.filter((v) => v.estado === 'lista').length;
   // Los que se pueden compartir como reels de prueba: montados y sin publicar ni programar (por revisar o en la biblioteca)
-  const compartibles = p.versiones.filter((v) => v.pieza && !v.pieza.fecha && !['publicado', 'procesando'].includes(v.pieza.ig_estado) && (v.estado === 'lista' || (v.estado === 'aprobada' && (v.destino?.tipo || 'biblioteca') === 'biblioteca'))).length;
+  const compartibles = p.versiones.filter((v) => v.pieza && !v.pieza.fecha && !['publicado', 'procesando'].includes(v.pieza.ig_estado) && (v.estado === 'lista' || (v.estado === 'aprobada' && ['biblioteca', 'engine'].includes(v.destino?.tipo || 'biblioteca')))).length;
   const transcrito = cortes ? p.palabras > 0 : p.frases.length > 0;
   const borrar = async () => {
     if (!window.confirm(`¿Borrar «${p.nombre}»? Los vídeos sin validar se borran; los validados se quedan en Contenido.`)) return;
@@ -467,6 +467,7 @@ function Version({ p, d, v, hacer }) {
   const cerrar = () => setVer(null);
   const fuera = v.pieza?.ig_estado === 'publicado' || v.pieza?.ig_estado === 'procesando';
   const dest = v.estado === 'aprobada' ? textoDestino(v) : null;
+  const engine = (si) => hacer(() => api(`/api/motor/versiones/${v.id}/engine`, { method: 'POST', body: { si } }), si ? 'En el Reel AI Engine: lo publicará en el feed cuando le toque.' : 'Fuera del Reel AI Engine.');
   const eliminar = () => window.confirm(`¿Eliminar el vídeo ${v.etiqueta}? ${v.estado === 'aprobada' ? 'Se quita también de Contenido.' : ''}`) && hacer(() => api(`/api/motor/versiones/${v.id}`, { method: 'DELETE' }), 'Eliminado.');
   return (
     <div className={`motor-version ${v.estado}`}>
@@ -486,6 +487,7 @@ function Version({ p, d, v, hacer }) {
       {dest ? (
         <small className={`motor-estado aprobada${dest.mal ? ' mal' : ''}`}><Icon name="check" size={11} />{dest.enlace ? <a href={dest.enlace} target="_blank" rel="noreferrer">{dest.texto}</a> : dest.texto}</small>
       ) : <small className={`motor-estado ${v.estado}`}>{ESTADO[v.estado] || v.estado}</small>}
+      {v.enEngine && v.destino?.tipo !== 'engine' && <small className="motor-estado aprobada"><Icon name="layers" size={11} />También en el Reel AI Engine</small>}
       {r?.abre && <small className="motor-revision ok" title={`Esperado ${r.esperado} s`}><Icon name="check" size={11} />{r.tamano} · {mmss(r.duracion)}</small>}
       {r?.variacion && <small className="motor-revision" title="Variar cada versión (en pruebas)">{r.variacion}</small>}
       {cara && <small className={`motor-revision ${cara[1]}`} title={r.caraMotivo || ''}>{cara[1] === 'ok' ? <Icon name="check" size={11} /> : cara[1] === 'mal' ? <Icon name="x" size={11} /> : null}{cara[0]}</small>}
@@ -494,6 +496,9 @@ function Version({ p, d, v, hacer }) {
         {v.estado === 'lista' && <button className="btn" onClick={() => setVer('validar')}><Icon name="check" size={14} />Validar</button>}
         {v.estado === 'aprobada' && !fuera && <button className="btn btn-sec" onClick={() => setVer('validar')} title="Llevarlo a otro sitio">Cambiar destino</button>}
         {['lista', 'aprobada', 'error'].includes(v.estado) && !fuera && <button className="icon-btn" title="Editarlo (título, gancho, subtítulos, encuadre, caption)" onClick={() => setVer('editar')}><Icon name="pen" size={14} /></button>}
+        {v.estado === 'aprobada' && v.pieza && (v.enEngine
+          ? <button className="icon-btn" title="Sacarlo del Reel AI Engine (sigue en la biblioteca)" onClick={() => engine(false)}><Icon name="layers" size={14} style={{ opacity: 0.45 }} /></button>
+          : <button className="btn btn-sec" title="El Engine publicará su propia copia en el feed cuando le toque, aunque ya haya salido como reel de prueba" onClick={() => engine(true)}><Icon name="layers" size={14} />Al Engine</button>)}
         {v.pieza?.archivo && <a className="icon-btn" href={v.pieza.archivo.url} download={v.pieza.archivo.nombre} title={`Descargar ${v.pieza.archivo.nombre}`}><Icon name="publish" size={14} style={{ transform: 'rotate(180deg)' }} /></a>}
         {v.estado !== 'montando' && !fuera && <button className="icon-btn" title="Eliminarlo" onClick={eliminar}><Icon name="trash" size={14} /></button>}
       </div>

@@ -433,7 +433,7 @@ export function Validar({ ids, todos = false, ig, cerrar, hacer, onHecho = () =>
   const OPCIONES = [
     ...(todos ? [{ id: 'pruebas', icon: 'publish', nombre: 'Compartir como reels de prueba', ayuda: 'Todos como reels de prueba (solo los ven quienes no te siguen), en el orden de las versiones: repartidos por días o todos ahora. JARVIS los publica solos.' }] : []),
     { id: 'biblioteca', icon: 'folder', nombre: 'Guardarlo en la biblioteca', ayuda: 'Queda listo en Reel AI Engine → Biblioteca, sin fecha. Lo publicas cuando quieras.' },
-    { id: 'engine', icon: 'layers', nombre: 'Al Reel AI Engine', ayuda: 'Entra en la rotación y el Engine lo programa cuando haga falta.' },
+    { id: 'engine', icon: 'layers', nombre: 'Al Reel AI Engine', ayuda: 'Entra en la rotación y el Engine lo programa cuando haga falta. Después puedes compartirlo también como reel de prueba.' },
     ...(todos ? [] : [
       { id: 'programar', icon: 'calendar', nombre: 'Programarlo yo', ayuda: 'Eliges el día y la hora; JARVIS lo publica solo.' },
       { id: 'ahora', icon: 'publish', nombre: 'Publicarlo ahora', ayuda: 'Sale ya en Instagram.' },

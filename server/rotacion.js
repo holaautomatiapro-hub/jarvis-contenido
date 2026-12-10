@@ -1568,9 +1568,10 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     } catch { /* sin Instagram sincronizado */ }
     return { porFondo: out, veces, sinFondo, fueraDeJarvis, listaFuera };
   }
-  // Lo del fondo que se publicó tal cual (fuera de la rotación) cuenta como ya salido: no es nuevo
+  // Lo del fondo que se publicó tal cual (fuera de la rotación) cuenta como ya salido: no es nuevo. Un reel de prueba no
+  // cuenta: solo lo vio quien no te sigue, así que en el feed sigue siendo nuevo.
   function contarPublicadasFuera() {
-    for (const r of rows(db.prepare("SELECT f.id, p.ig_publicado_en, p.fecha FROM rotacion_fondo f JOIN piezas p ON p.id = f.pieza_id WHERE f.veces = 0 AND f.story_id IS NULL AND (p.ig_estado = 'publicado' OR p.estado = 'publicado')"))) {
+    for (const r of rows(db.prepare("SELECT f.id, p.ig_publicado_en, p.fecha FROM rotacion_fondo f JOIN piezas p ON p.id = f.pieza_id WHERE f.veces = 0 AND f.story_id IS NULL AND p.ig_prueba IS NULL AND (p.ig_estado = 'publicado' OR p.estado = 'publicado')"))) {
       const d = r.ig_publicado_en ? dia(new Date(r.ig_publicado_en)) : r.fecha || dia();
       db.prepare('UPDATE rotacion_fondo SET veces = 1, ultima = CASE WHEN ultima IS NULL OR ultima < ? THEN ? ELSE ultima END WHERE id = ?').run(d, d, r.id);
     }
@@ -1601,6 +1602,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     for (const x of sal.sinFondo) {
       if (!vale.has(x.id)) continue;
       const p = piezaDe(x.id);
+      if (p?.ig_prueba) continue; // un reel de prueba entra en el Engine solo si lo pides tú (desde el Laboratorio)
       if (p?.archivos?.[0] && anadir({ pieza_id: p.id, archivo: p.archivos[0] })) n++;
     }
     if (n) apuntar('cola', `${n} ${n === 1 ? 'publicación de hoy que no estaba en el Engine ha entrado' : 'publicaciones de hoy que no estaban en el Engine han entrado'} (de la biblioteca)`);
