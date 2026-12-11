@@ -437,6 +437,7 @@ Todas las imágenes salen en **JPG** (la API de Instagram no acepta PNG). Las qu
 - **Comentarios IG**: un hilo de comentarios en modo oscuro. Los tuyos salen con tu usuario, tu foto y tu verificado (los de Post Instagram); detrás de otro comentario, como respuesta con sangría. Caption: el primer comentario de otra persona, entre comillas, con su usuario.
 - **Recordatorios**: una lista de Recordatorios de iPhone con su color. «[ ] » por hacer, «[x] » hecho y una línea que empieza por «— » es la nota del de arriba.
 - **Notion**: icono, ruta, título, una propiedad (p. ej. «Estado: En marcha») y el texto con «## » encabezado, casillas, «- » viñetas, «1. » listas y «> » citas.
+- **Mensaje WhatsApp, modo claro u oscuro**: cada chat elige su modo. El oscuro es el de WhatsApp (fondo casi negro, burbujas #202c33 y #005c4b, texto claro). Cada modo tiene su propio fondo: una imagen tuya o, sin ella, los garabatos (más marcados que antes).
 - **Mensaje WhatsApp**: la foto de perfil de la persona se puede difuminar («Difuminar su foto»), para tapar a quién es en una conversación real.
 
 Imágenes 1080×1350 con fondo negro estilo tweet: tu foto, tu nombre con el sello azul, tu usuario, el icono de Instagram y la frase.

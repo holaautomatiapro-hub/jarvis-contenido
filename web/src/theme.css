@@ -3063,3 +3063,8 @@ button.rot-item-titulo:hover { text-decoration: underline; }
 .fr-grande .fr-flecha { font-size: 30px; width: 48px; height: 48px; background: rgba(0, 0, 0, 0.55); color: #fff; border-radius: 50%; margin: 0 12px; }
 .fr-grande .fr-flecha:disabled { opacity: 0.25; }
 .modal-fondo.fr-grande { display: flex; flex-direction: row; align-items: center; justify-content: center; }
+.fr-fondo { align-items: flex-start; gap: 18px; }
+.fr-fondo-uno { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.fr-fondo-uno img, .fr-fondo-uno .fr-vista { width: 96px !important; height: 96px !important; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
+.fr-fondo > small { flex: 1; min-width: 220px; align-self: center; }
+.fr-modo { align-self: flex-start; }

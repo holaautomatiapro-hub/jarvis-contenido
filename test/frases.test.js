@@ -52,6 +52,8 @@ test('frases: los párrafos y lo que devuelve JARVIS', () => {
   assert.ok(c.includes('<svg class="fondo"') && !c.includes('<img class="fondo"'), 'sin fondo propio, los garabatos');
   const conFondo = htmlChat({ fondo: 'data:image/png;base64,AAA', datos: { persona: { nombre: 'A' }, burbujas: [{ de: 'ellos', texto: 'x' }] } });
   assert.ok(conFondo.includes('<img class="fondo" src="data:image/png;base64,AAA"') && !conFondo.includes('<svg class="fondo"'), 'con fondo propio, tu imagen');
+  const osc = htmlChat({ datos: { tema: 'oscuro', persona: { nombre: 'A' }, burbujas: [{ de: 'ellos', texto: 'x' }] } });
+  assert.ok(osc.includes('background:rgb(11,20,26)') && osc.includes('.b.ellos{background:#202c33;color:rgb(233,237,239)}'), 'modo oscuro: fondo y burbujas oscuras, texto claro');
   assert.equal((c.match(/class="nom"/g) || []).length, 1, 'el nombre, solo en el primer mensaje seguido de la persona');
   assert.equal((c.match(/class="b /g) || []).length, 3, 'los mensajes vacíos no salen');
   assert.ok(c.includes('Ana &lt;x&gt;') && c.includes('<span>A</span>'), 'sin foto, la inicial');
@@ -200,6 +202,16 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     assert.deepEqual(medidas(readFileSync(archivos.ruta(noHecha.imagen.archivo.path))), [1080, 1350], 'una nota, 4:5');
     assert.equal(jarvis.leerPieza(noHecha.imagen.id).caption, 'Si empezara hoy:\n\n1. Daría 100 bienvenidas\n2. Respondería rápido\n✅ Hecho\n◻️ Pendiente\n\nNo te falta tiempo.\n\nComenta YA');
     assert.match(jarvis.leerPieza(noHecha.imagen.id).titulo, /^Nota · Si empezara hoy:/);
+
+    // Modo oscuro: las burbujas toman los colores oscuros de WhatsApp, y el fondo es el del modo oscuro
+    const osc = frases.crear({ tipo: 'chat', datos: { tema: 'oscuro', persona: { nombre: 'Ana' }, burbujas: [{ texto: 'Hola' }] } });
+    assert.deepEqual([osc.datos.tema, osc.datos.colores.suyas, osc.datos.colores.tuyas], ['oscuro', '#202c33', '#005c4b']);
+    assert.equal(frases.crear({ tipo: 'chat', datos: { tema: 'raro', persona: { nombre: 'Ana' }, burbujas: [{ texto: 'Hola' }] } }).datos.tema, 'claro');
+    assert.equal(frases.ponerFondoChat({ fondo: avatar, tema: 'oscuro' }).fondoChatOscuro.path, avatar.path);
+    frases.ponerFondoChat({ fondo: null });
+    assert.deepEqual([frases.listar().fondoChat, frases.listar().fondoChatOscuro?.path], [null, avatar.path], 'cada modo, su fondo');
+    await frases.aprobar({ ids: [osc.id] });
+    assert.equal(frases.listar().frases.find((x) => x.id === osc.id).estado, 'hecha');
 
     // La foto de perfil del chat, difuminada (solo si hay foto)
     const dif = frases.crear({ tipo: 'chat', datos: { persona: { nombre: 'Rober', foto: avatar, difuminar: true }, burbujas: [{ texto: 'Hola' }] } });
