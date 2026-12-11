@@ -4,6 +4,7 @@ import { api, useRecurso } from '../../lib/api.js';
 import { Modal, subirArchivo } from '../contenido/comun.jsx';
 import { htmlFrase, ANCHO_FRASE, ALTO_FRASE } from '../../lib/frase.js';
 import { htmlChat, LADO_CHAT, CHAT_INICIAL, MAX_BURBUJAS } from '../../lib/chat.js';
+import { htmlNota, ANCHO_NOTA, ALTO_NOTA, notaInicial } from '../../lib/nota.js';
 import { FormPruebas, cuerpoPruebas, pruebasInicial } from './MotorPiezas.jsx';
 
 // Laboratorio → Frases: imágenes estilo tweet con tu foto, tu nombre y tu usuario. Las escribes tú o las saca JARVIS de
@@ -27,20 +28,60 @@ export function VistaChat({ datos, ancho = 270, onClick }) {
   const html = useMemo(() => htmlChat({ datos }), [datos]);
   return <VistaHtml html={html} w={LADO_CHAT} h={LADO_CHAT} ancho={ancho} onClick={onClick} />;
 }
+export function VistaNota({ datos, ancho = 270, onClick }) {
+  const html = useMemo(() => htmlNota({ datos }), [datos]);
+  return <VistaHtml html={html} w={ANCHO_NOTA} h={ALTO_NOTA} ancho={ancho} onClick={onClick} />;
+}
 // Lo que se ve de una frase o un chat: la imagen hecha o, si aún no está, la vista previa
 function Vista({ f, plantilla, ancho, onClick }) {
   if (f.estado === 'hecha' && f.imagen?.archivo) return <img className="fr-img" src={f.imagen.archivo.url} alt="" loading="lazy" style={{ width: ancho }} onClick={onClick} title={onClick ? 'Ver más grande' : undefined} />;
+  if (f.tipo === 'nota') return <VistaNota datos={f.datos} ancho={ancho} onClick={onClick} />;
   return f.tipo === 'chat' ? <VistaChat datos={f.datos} ancho={ancho} onClick={onClick} /> : <VistaFrase plantilla={plantilla} texto={f.texto} ancho={ancho} onClick={onClick} />;
 }
 // Ver una imagen grande (clic en cualquier sitio o Esc para cerrar)
 function Grande({ f, plantilla, cerrar }) {
   useEffect(() => { const k = (e) => e.key === 'Escape' && cerrar(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [cerrar]);
-  const [w, h] = f.tipo === 'chat' ? [LADO_CHAT, LADO_CHAT] : [ANCHO_FRASE, ALTO_FRASE];
+  const [w, h] = f.tipo === 'chat' ? [LADO_CHAT, LADO_CHAT] : f.tipo === 'nota' ? [ANCHO_NOTA, ALTO_NOTA] : [ANCHO_FRASE, ALTO_FRASE];
   const ancho = Math.floor(Math.min(window.innerWidth * 0.92, (window.innerHeight * 0.88 * w) / h, w));
   return (
     <div className="modal-fondo fr-grande" onMouseDown={cerrar} role="dialog" aria-modal="true" aria-label="Imagen">
       <Vista f={f} plantilla={plantilla} ancho={ancho} />
     </div>
+  );
+}
+
+// Crear o editar una nota de iPhone: título, texto (listas con «1. » o «- »), la fecha de arriba y la hora
+function EditorNota({ f = null, cerrar, hacer }) {
+  const [d, setD] = useState(() => (f?.datos ? { ...f.datos } : notaInicial()));
+  const [guardando, setGuardando] = useState(false);
+  const campo = (c) => setD((x) => ({ ...x, ...c }));
+  const guardar = async () => {
+    setGuardando(true);
+    const r = await hacer(() => (f ? api(`/api/frases/${f.id}`, { method: 'PATCH', body: { datos: d } }) : api('/api/frases', { method: 'POST', body: { tipo: 'nota', datos: d } })), f?.estado === 'hecha' ? 'Nota editada: valídala para rehacer la imagen.' : 'Nota guardada: revísala y valídala.');
+    setGuardando(false);
+    if (r) cerrar();
+  };
+  return (
+    <Modal titulo={f ? 'Editar la nota' : 'Nueva nota de iPhone'} onClose={cerrar} ancho={1040} cerrarFuera={false}>
+      <div className="fr-chat">
+        <div className="fr-chat-campos">
+          <label className="mp-campo"><span className="label">Título</span><input className="campo" value={d.titulo} maxLength={140} placeholder="Si empezara hoy a settear haría esto:" onChange={(e) => campo({ titulo: e.target.value })} /></label>
+          <label className="mp-campo"><span className="label">Texto</span><textarea className="campo" rows={12} value={d.cuerpo} placeholder={'1. Daría al menos 100 bienvenidas al día\n2. Tardaría menos de 5 minutos en responder\n\nNo te falta tiempo. Te sobran tareas que no deberías hacer tú.'} onChange={(e) => campo({ cuerpo: e.target.value })} /></label>
+          <small className="t-dim">Empieza una línea con «1. » para una lista numerada o con «- » para viñetas. Una línea vacía deja un espacio. Si no cabe, el texto se hace más pequeño.</small>
+          <div className="me-fila">
+            <label className="mp-campo"><span className="label">Fecha de la nota</span><input className="campo" value={d.fecha} maxLength={60} onChange={(e) => campo({ fecha: e.target.value })} /></label>
+            <label className="mp-campo"><span className="label">Hora del móvil</span><input className="campo fr-hora" value={d.hora} maxLength={8} onChange={(e) => campo({ hora: e.target.value })} /></label>
+          </div>
+        </div>
+        <div className="fr-chat-vista">
+          <VistaNota datos={d} ancho={380} />
+          <div className="motor-fila">
+            <button className="btn btn-sec" onClick={cerrar}>Cancelar</button>
+            <button className="btn" disabled={!(d.titulo.trim() || d.cuerpo.trim()) || guardando} onClick={guardar}><Icon name="check" size={14} />Guardar</button>
+          </div>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
@@ -177,7 +218,7 @@ function Frase({ f, plantilla, elegida, marcar, hacer, ampliar, editarChat }) {
       {!editando && (
         <div className="motor-fila">
           {f.estado !== 'hecha' && f.texto !== '(sin frase)' && <button className="btn" onClick={() => hacer(() => api('/api/frases/aprobar', { method: 'POST', body: { ids: [f.id] } }), 'Imagen hecha: está en la biblioteca.')}><Icon name="check" size={14} />Validar</button>}
-          {f.texto !== '(sin frase)' && <button className="icon-btn" title={f.tipo === 'chat' ? 'Editar el chat' : 'Editar el texto'} onClick={() => (f.tipo === 'chat' ? editarChat() : setTexto(f.texto))}><Icon name="pen" size={14} /></button>}
+          {f.texto !== '(sin frase)' && <button className="icon-btn" title={f.tipo === 'chat' ? 'Editar el chat' : f.tipo === 'nota' ? 'Editar la nota' : 'Editar el texto'} onClick={() => (f.tipo === 'chat' || f.tipo === 'nota' ? editarChat() : setTexto(f.texto))}><Icon name="pen" size={14} /></button>}
           {img?.archivo && <a className="icon-btn" href={img.archivo.url} download={img.archivo.nombre} title="Descargar la imagen"><Icon name="publish" size={14} style={{ transform: 'rotate(180deg)' }} /></a>}
           <button className="icon-btn" title="Eliminarla (lo ya publicado o programado se queda)" onClick={() => window.confirm('¿Eliminar esta frase? Si su imagen no ha salido ni está programada, se borra también.') && hacer(() => api(`/api/frases/${f.id}`, { method: 'DELETE' }), 'Eliminada.')}><Icon name="trash" size={14} /></button>
         </div>
@@ -186,7 +227,17 @@ function Frase({ f, plantilla, elegida, marcar, hacer, ampliar, editarChat }) {
   );
 }
 
+// Las tres subsecciones de Frases (dentro de una grabación del Motor solo salen los posts de Instagram)
+const SECCIONES = [
+  { id: 'frase', nombre: 'Post Instagram', icono: 'instagram', vacio: 'Aún no hay posts.' },
+  { id: 'chat', nombre: 'Mensaje WhatsApp', icono: 'send', vacio: 'Aún no hay chats.' },
+  { id: 'nota', nombre: 'Notas iPhone', icono: 'notes', vacio: 'Aún no hay notas.' },
+];
+const leerSeccion = () => { try { const v = localStorage.getItem('frases_seccion'); return SECCIONES.some((x) => x.id === v) ? v : 'frase'; } catch { return 'frase'; } };
+
 export default function Frases({ proyecto = null }) {
+  const [seccionElegida, setSeccion] = useState(leerSeccion);
+  const seccion = proyecto ? 'frase' : seccionElegida;
   const [d, recargar, error] = useRecurso(`/api/frases${proyecto ? `?proyecto=${proyecto}` : ''}`, null);
   const [aviso, setAviso] = useState(null);
   const [nueva, setNueva] = useState('');
@@ -195,12 +246,15 @@ export default function Frases({ proyecto = null }) {
   const [cuantas, setCuantas] = useState(6);
   const [grande, setGrande] = useState(null);
   const [chat, setChat] = useState(null); // {} para uno nuevo, o la ficha del que se edita
+  const [nota, setNota] = useState(null);
   const hacer = async (fn, ok) => {
     setAviso(null);
     try { const r = await fn(); if (ok) setAviso({ tipo: 'ok', texto: typeof ok === 'function' ? ok(r) : ok }); recargar(); return r || true; } catch (e) { setAviso({ tipo: 'error', texto: e.message }); return null; }
   };
   if (!d) return <div className="panel panel-pad vacio">{error ? `No se han podido cargar las frases: ${error}` : 'Cargando…'}</div>;
-  const lista = d.frases;
+  const lista = d.frases.filter((f) => (f.tipo || 'frase') === seccion);
+  const cambiar = (id) => { setSeccion(id); setElegidas([]); setAviso(null); try { localStorage.setItem('frases_seccion', id); } catch { /* sin almacenamiento */ } };
+  const cuantasDe = (id) => d.frases.filter((f) => (f.tipo || 'frase') === id).length;
   const sacando = proyecto && d.sacando.includes(Number(proyecto));
   const porValidar = lista.filter((f) => f.estado === 'borrador');
   const sel = lista.filter((f) => elegidas.includes(f.id));
@@ -209,7 +263,12 @@ export default function Frases({ proyecto = null }) {
   const validar = (ids) => hacer(() => api('/api/frases/aprobar', { method: 'POST', body: { ids } }), (r) => `${r.hechas} ${r.hechas === 1 ? 'imagen hecha' : 'imágenes hechas'}: en la biblioteca${r.fallos ? ` (${r.fallos} con error)` : ''}.`);
   return (
     <div className="fr">
-      {!proyecto && <Plantilla p={d.plantilla} hacer={hacer} />}
+      {!proyecto && (
+        <div className="seg fr-secciones">
+          {SECCIONES.map((x) => <button key={x.id} type="button" className={seccion === x.id ? 'on' : ''} onClick={() => cambiar(x.id)}><Icon name={x.icono} />{x.nombre}{cuantasDe(x.id) ? ` · ${cuantasDe(x.id)}` : ''}</button>)}
+        </div>
+      )}
+      {!proyecto && seccion === 'frase' && <Plantilla p={d.plantilla} hacer={hacer} />}
       <div className="panel panel-pad fr-nueva">
         {proyecto ? (
           <div className="me-fila">
@@ -219,11 +278,20 @@ export default function Frases({ proyecto = null }) {
             <label className="me-fila fr-cuantas"><span className="t-dim">Cuántas</span><input className="campo" type="number" min={1} max={12} value={cuantas} onChange={(e) => setCuantas(Number(e.target.value))} /></label>
             <small className="t-dim">La cabecera (foto, nombre y usuario) se cambia en Laboratorio → Frases.</small>
           </div>
+        ) : seccion === 'chat' ? (
+          <div className="me-fila">
+            <button className="btn" onClick={() => setChat({})}><Icon name="plus" size={14} />Nuevo chat</button>
+            <small className="t-dim">Un testimonio estilo WhatsApp: el nombre y la foto (o la inicial) de la persona, sus mensajes y los tuyos, con su hora.</small>
+          </div>
+        ) : seccion === 'nota' ? (
+          <div className="me-fila">
+            <button className="btn" onClick={() => setNota({})}><Icon name="plus" size={14} />Nueva nota</button>
+            <small className="t-dim">Una nota de iPhone: título, texto con listas («1. » o «- »), la fecha y la hora del móvil.</small>
+          </div>
         ) : (
           <>
             <textarea className="campo" rows={3} value={nueva} onChange={(e) => setNueva(e.target.value)} placeholder="Escribe una frase. Deja una línea en blanco entre párrafos." />
             <div className="me-fila"><button className="btn" disabled={!nueva.trim()} onClick={async () => { if (await hacer(() => api('/api/frases', { method: 'POST', body: { texto: nueva } }), 'Añadida: revísala y valídala.')) setNueva(''); }}><Icon name="plus" size={14} />Añadir frase</button>
-              <button className="btn btn-sec" onClick={() => setChat({})} title="Un testimonio estilo WhatsApp: sus mensajes y los tuyos"><Icon name="plus" size={14} />Nuevo chat</button>
               <small className="t-dim">Para sacarlas de un vídeo: en su grabación del Motor, paso «Los vídeos», «Sacar frases del vídeo».</small></div>
           </>
         )}
@@ -238,12 +306,13 @@ export default function Frases({ proyecto = null }) {
           <button className="btn btn-sec" disabled={!selHechas.length} title="Cada imagen se convierte en un reel corto (los reels de prueba tienen que ser vídeo)" onClick={() => setAPrueba(true)}><Icon name="play" size={14} />Como reels de prueba{selHechas.length ? ` (${selHechas.length})` : ''}</button>
         </div>
       )}
-      {!lista.length ? <div className="panel panel-pad vacio">{proyecto ? 'Aún no hay frases de este vídeo.' : 'Aún no hay frases.'}</div> : (
+      {!lista.length ? <div className="panel panel-pad vacio">{proyecto ? 'Aún no hay frases de este vídeo.' : SECCIONES.find((x) => x.id === seccion).vacio}</div> : (
         <div className="fr-lista">
-          {lista.map((f) => <Frase key={f.id} f={f} plantilla={d.plantilla} elegida={elegidas.includes(f.id)} marcar={() => marcar(f.id)} hacer={hacer} ampliar={() => setGrande(f.id)} editarChat={() => setChat(f)} />)}
+          {lista.map((f) => <Frase key={f.id} f={f} plantilla={d.plantilla} elegida={elegidas.includes(f.id)} marcar={() => marcar(f.id)} hacer={hacer} ampliar={() => setGrande(f.id)} editarChat={() => (f.tipo === 'nota' ? setNota(f) : setChat(f))} />)}
         </div>
       )}
       {grande && lista.some((f) => f.id === grande) && <Grande f={lista.find((f) => f.id === grande)} plantilla={d.plantilla} cerrar={() => setGrande(null)} />}
+      {nota && <EditorNota f={nota.id ? nota : null} cerrar={() => setNota(null)} hacer={hacer} />}
       {chat && <EditorChat f={chat.id ? chat : null} cerrar={() => setChat(null)} hacer={hacer} />}
       {aPrueba && <APrueba ids={selHechas.map((f) => f.id)} cerrar={() => setAPrueba(false)} hacer={hacer} />}
     </div>

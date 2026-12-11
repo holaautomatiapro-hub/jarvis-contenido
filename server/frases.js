@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, createReadStream, readFileSync, existsSync, statSync } from 'node:fs';
 import { htmlFrase, parrafos, PLANTILLA_FRASE, ANCHO_FRASE, ALTO_FRASE } from '../web/src/lib/frase.js';
 import { htmlChat, LADO_CHAT, MAX_BURBUJAS } from '../web/src/lib/chat.js';
+import { htmlNota, lineasNota, ANCHO_NOTA, ALTO_NOTA } from '../web/src/lib/nota.js';
 import { lanzarNavegador, rutaFfmpeg } from './diseno/motor.js';
 import { argsFoto } from './rotacion.js';
 
@@ -130,10 +131,19 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     const suyos = burbujas.filter((b) => b.de === 'ellos').map((b) => b.texto);
     return { datos, texto: `${nombre}: ${(suyos.length ? suyos : burbujas.map((b) => b.texto)).join(' ')}`.slice(0, MAX_TEXTO) };
   }
+  // Una nota de iPhone: título, texto (con «1. » o «- » para listas), la fecha de arriba y la hora de la barra
+  function notaValida(d = {}) {
+    const titulo = String(d.titulo || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+    const cuerpo = String(d.cuerpo || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 1500);
+    if (!titulo && !cuerpo) throw new FrasesError('Escribe el título o el texto de la nota');
+    const datos = { titulo, cuerpo, fecha: String(d.fecha || '').trim().slice(0, 60), hora: String(d.hora || '').trim().slice(0, 8) };
+    return { datos, texto: [titulo, cuerpo.replace(/\s+/g, ' ')].filter(Boolean).join(' · ').slice(0, MAX_TEXTO) };
+  }
+  const validarDe = (tipo) => (tipo === 'chat' ? chatValido : notaValida);
   function crear({ texto, proyecto_id = null, tipo = 'frase', datos = null } = {}) {
-    if (tipo === 'chat') {
-      const c = chatValido(datos || {});
-      const id = db.prepare("INSERT INTO frases (texto, tipo, datos) VALUES (?, 'chat', ?)").run(c.texto, JSON.stringify(c.datos)).lastInsertRowid;
+    if (tipo === 'chat' || tipo === 'nota') {
+      const c = validarDe(tipo)(datos || {});
+      const id = db.prepare('INSERT INTO frases (texto, tipo, datos) VALUES (?, ?, ?)').run(c.texto, tipo, JSON.stringify(c.datos)).lastInsertRowid;
       alCambiar();
       return ficha(leer(id), enEngine());
     }
@@ -153,7 +163,7 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
   // Editar el texto: si ya tenía imagen, vuelve a borrador (la imagen vieja se quita si no ha salido)
   function editar(id, { texto, datos } = {}) {
     const f = leer(id);
-    const c = f.tipo === 'chat' ? chatValido(datos || {}) : { texto: textoValido(texto), datos: null };
+    const c = f.tipo === 'chat' || f.tipo === 'nota' ? validarDe(f.tipo)(datos || {}) : { texto: textoValido(texto), datos: null };
     if (f.estado === 'hecha') soltar(f);
     db.prepare("UPDATE frases SET texto = ?, datos = ?, estado = 'borrador', pieza_id = NULL, video_pieza_id = NULL, error = NULL WHERE id = ?").run(c.texto, c.datos ? JSON.stringify(c.datos) : null, f.id);
     alCambiar();
@@ -175,13 +185,18 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
   const avatarDatos = (p) => enLinea(p.avatar);
   // El caption de un chat: lo que dice la persona, entre comillas; el de una frase, la frase. Y tu cierre.
   const cuerpoCaption = (f) => {
+    if (f.tipo === 'nota') {
+      const d = datosDe(f) || {};
+      const l = lineasNota(d.cuerpo).map((x) => (x.tipo === 'blanco' ? '' : x.tipo === 'item' ? `${x.marca} ${x.texto}` : x.texto)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+      return [d.titulo, l].filter(Boolean).join('\n\n');
+    }
     if (f.tipo !== 'chat') return parrafos(f.texto).join('\n\n');
     const d = datosDe(f) || {};
     const suyos = (d.burbujas || []).filter((b) => b.de === 'ellos').map((b) => b.texto);
     return suyos.length ? `«${suyos.join(' ')}»\n\n— ${d.persona?.nombre || ''}` : '';
   };
   const caption = (f) => [cuerpoCaption(f), motor?.firma?.().cierre || ''].filter(Boolean).join('\n\n');
-  const tituloDe = (f) => { const t = f.tipo === 'chat' ? `Chat · ${f.texto}` : parrafos(f.texto)[0] || 'Frase'; return t.length > 80 ? `${t.slice(0, 77)}…` : t; };
+  const tituloDe = (f) => { const t = f.tipo === 'chat' ? `Chat · ${f.texto}` : f.tipo === 'nota' ? `Nota · ${datosDe(f)?.titulo || f.texto}` : parrafos(f.texto)[0] || 'Frase'; return t.length > 80 ? `${t.slice(0, 77)}…` : t; };
   // Validar: JARVIS hace la imagen de cada una (en el navegador, igual que la vista previa) y la deja en la biblioteca
   async function aprobar({ ids = [] } = {}) {
     const lista = [...new Set((Array.isArray(ids) ? ids : [ids]).map(Number))].map((id) => leer(id)).filter((f) => f.estado !== 'hecha');
@@ -199,6 +214,9 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
             const d = datosDe(f) || {};
             await pg.setViewportSize({ width: LADO_CHAT, height: LADO_CHAT });
             await pg.setContent(htmlChat({ datos: d, foto: enLinea(d.persona?.foto) }));
+          } else if (f.tipo === 'nota') {
+            await pg.setViewportSize({ width: ANCHO_NOTA, height: ALTO_NOTA });
+            await pg.setContent(htmlNota({ datos: datosDe(f) || {} }));
           } else {
             await pg.setViewportSize({ width: ANCHO_FRASE, height: ALTO_FRASE });
             await pg.setContent(htmlFrase({ plantilla: p, texto: f.texto, avatar }));

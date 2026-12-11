@@ -421,6 +421,8 @@ gancho. El que no cumple se descarta y esa versión empieza directamente en el v
 
 ## Frases (Laboratorio → Frases)
 
+Tres subsecciones: **Post Instagram** (frases estilo tweet), **Mensaje WhatsApp** (chats) y **Notas iPhone**. Cada una con su lista y sus botones; JARVIS recuerda en cuál estabas.
+
 Imágenes 1080×1350 con fondo negro estilo tweet: tu foto, tu nombre con el sello azul, tu usuario, el icono de Instagram y la frase.
 
 - **Tu cabecera** (arriba en Laboratorio → Frases): foto, nombre, usuario, sello y el icono. Vale para las imágenes que hagas desde ese momento; las ya hechas no cambian.
@@ -431,6 +433,14 @@ Imágenes 1080×1350 con fondo negro estilo tweet: tu foto, tu nombre con el sel
 - **Como reels de prueba**: Instagram solo admite reels de prueba en vídeo, así que cada imagen se convierte en un reel 1080×1920 de los segundos de foto del Engine, con fondo difuminado y un audio del banco, y se programa como cualquier reel de prueba.
 - La letra es Segoe UI, la de Windows: en tu PC sale igual que tu plantilla.
 - **Ver en grande**: clic en cualquier imagen o vista previa; clic o Esc para cerrar.
+
+### Notas de iPhone (Laboratorio → Frases → «Nueva nota»)
+
+Imágenes 1080×1350 que imitan la app Notas del iPhone: barra de estado, «‹ Notas» y los iconos en amarillo, la fecha, el título en negrita y el texto.
+
+- **Título** y **texto**: empieza una línea con «1. » para una lista numerada o con «- » para viñetas (con sangría, como en Notas); una línea vacía deja un espacio. Si no cabe, el texto se hace más pequeño.
+- **Fecha de la nota** (por defecto, la de ahora) y **hora del móvil** (por defecto 9:41).
+- Luego, como las frases: validar, editar, al Loop Engine o como reels de prueba. El caption es el título y el texto, más tu cierre.
 
 ### Chats estilo WhatsApp (Laboratorio → Frases → «Nuevo chat»)
 
