@@ -55,7 +55,8 @@ const checks = '<svg width="34" height="22" viewBox="0 0 32 21" fill="none" stro
 
 // La página. Las burbujas seguidas del mismo lado van juntas: el nombre en la primera, la cola y la foto en la última.
 // Si la conversación no cabe, todo se hace más pequeño hasta que cabe.
-export function htmlChat({ datos = {}, foto = null, fuentes = {} } = {}) {
+// fondo: una imagen (url o data URL) que tapa todo el fondo, como el de WhatsApp; sin ella, los garabatos
+export function htmlChat({ datos = {}, foto = null, fondo = null, fuentes = {} } = {}) {
   const persona = datos.persona || {};
   const img = foto || persona.foto?.url || null;
   const col = { ...COLORES_CHAT };
@@ -80,6 +81,7 @@ html,body{width:${LADO_CHAT}px;height:${LADO_CHAT}px;overflow:hidden;background:
 ${cssFuentes(fuentes, 'JRoboto')}
 body{font-family:'JRoboto',Roboto,'Segoe UI','Helvetica Neue',Arial,sans-serif;-webkit-font-smoothing:antialiased;position:relative}
 .fondo{position:absolute;inset:0}
+img.fondo{width:100%;height:100%;object-fit:cover;object-position:center}
 .conv{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:${px(40)};padding:0 ${px(56)}}
 .g{display:flex;align-items:flex-end;gap:${px(18)}}
 .g.yo{justify-content:flex-end}
@@ -111,7 +113,7 @@ body{font-family:'JRoboto',Roboto,'Segoe UI','Helvetica Neue',Arial,sans-serif;-
 .re{position:absolute;left:${px(24)};top:calc(100% - ${px(10)});display:flex;align-items:center;gap:${px(4)};height:${px(52)};padding:0 ${px(16)};border-radius:${px(26)};background:#fff;border:${px(3)} solid rgb(239,234,226);box-shadow:0 ${px(2)} ${px(4)} rgba(0,0,0,.14);font-size:${px(30)};white-space:nowrap}
 .re span{font-family:'Segoe UI Emoji','Noto Color Emoji','Apple Color Emoji',sans-serif;line-height:1}
 .re b{font-weight:400;color:rgb(102,119,129);margin-left:${px(8)}}
-</style></head><body>${garabatos()}<div class="conv">${html}</div>
+</style></head><body>${fondo ? `<img class="fondo" src="${esc(fondo)}" alt="">` : garabatos()}<div class="conv">${html}</div>
 <script>
 function ajustar(){
   const cuerpo=(b)=>{const t=b.querySelector('.t');const r=[...t.getClientRects()];return r.length?Math.max(...r.map((x)=>x.right))-t.getBoundingClientRect().left:0;};

@@ -54,7 +54,7 @@ function correr(bin, args, limite = 120_000) {
   });
 }
 
-export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion = null, publicadorIg = null, redactar = null, lanzar = lanzarNavegador, ff = rutaFfmpeg, ejecutarFf = correr, alCambiar = () => {}, log = () => {} }) {
+export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion = null, publicadorIg = null, evolution = null, redactar = null, lanzar = lanzarNavegador, ff = rutaFfmpeg, ejecutarFf = correr, alCambiar = () => {}, log = () => {} }) {
   db.exec(`CREATE TABLE IF NOT EXISTS frases (
     id INTEGER PRIMARY KEY,
     texto TEXT NOT NULL,
@@ -106,7 +106,7 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
   function listar({ proyecto = null } = {}) {
     const engine = enEngine();
     const l = proyecto ? rows(db.prepare('SELECT * FROM frases WHERE proyecto_id = ? ORDER BY id DESC'), Number(proyecto)) : rows(db.prepare('SELECT * FROM frases ORDER BY id DESC'));
-    return { plantilla: plantilla(), frases: l.map((f) => ficha(f, engine)), sacando: [...sacando], cierre: motor?.firma?.().cierre || '', whatsapp: aj.leer('frases_whatsapp', '') || '', instagram: Boolean(publicadorIg?.estado?.().disponible) };
+    return { plantilla: plantilla(), frases: l.map((f) => ficha(f, engine)), sacando: [...sacando], cierre: motor?.firma?.().cierre || '', whatsapp: aj.leer('frases_whatsapp', '') || '', whatsappDirecto: Boolean(evolution?.configurado?.()), fondoChat: fondoChat(), instagram: Boolean(publicadorIg?.estado?.().disponible) };
   }
   const textoValido = (t) => {
     const x = parrafos(t).join('\n\n');
@@ -185,6 +185,8 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     return `data:${a.mime || 'image/jpeg'};base64,${readFileSync(archivos.ruta(a.path)).toString('base64')}`;
   };
   const avatarDatos = (p) => enLinea(p.avatar);
+  // El fondo de los chats de WhatsApp: una imagen que subes tú (sin ella, los garabatos de siempre)
+  const fondoChat = () => { const a = aj.leer('frases_fondo_chat', null); return a?.path && archivos.existe(a.path) ? a : null; };
   // El caption de un chat: lo que dice la persona, entre comillas; el de una frase, la frase. Y tu cierre.
   const cuerpoCaption = (f) => {
     if (f.tipo === 'nota') {
@@ -215,7 +217,7 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
           if (f.tipo === 'chat') {
             const d = datosDe(f) || {};
             await pg.setViewportSize({ width: LADO_CHAT, height: LADO_CHAT });
-            await pg.setContent(htmlChat({ datos: d, foto: enLinea(d.persona?.foto), fuentes: urlsFuentes() }));
+            await pg.setContent(htmlChat({ datos: d, foto: enLinea(d.persona?.foto), fondo: enLinea(fondoChat()), fuentes: urlsFuentes() }));
           } else if (f.tipo === 'nota') {
             await pg.setViewportSize({ width: ANCHO_NOTA, height: ALTO_NOTA });
             await pg.setContent(htmlNota({ datos: datosDe(f) || {}, fuentes: urlsFuentes() }));
@@ -318,6 +320,35 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     return r;
   }
 
+  function ponerFondoChat({ fondo = null } = {}) {
+    if (fondo && (!/^image\//.test(String(fondo.mime || '')) || !fondo.path || !archivos.existe(fondo.path))) throw new FrasesError('El fondo tiene que ser una imagen subida');
+    if (fondo) aj.guardar('frases_fondo_chat', { path: fondo.path, url: fondo.url, nombre: fondo.nombre, mime: fondo.mime });
+    else aj.borrar('frases_fondo_chat');
+    alCambiar();
+    return { fondoChat: fondoChat() };
+  }
+  // Mandarte las imágenes por WhatsApp sin pasos a mano, con Evolution API (Ajustes → WhatsApp)
+  async function enviarWhatsapp({ ids = [] } = {}) {
+    if (!evolution?.configurado?.()) throw new FrasesError('Conecta tu WhatsApp en Ajustes para mandártelas directamente');
+    const numero = aj.leer('frases_whatsapp', '');
+    if (!numero) throw new FrasesError('Pon en Ajustes → WhatsApp el número al que te las mando');
+    const lista = [...new Set((Array.isArray(ids) ? ids : [ids]).map(Number))].map((id) => leer(id));
+    let enviadas = 0;
+    const fallos = [];
+    for (const f of lista) {
+      const img = piezaDe(f.pieza_id)?.archivos?.[0];
+      if (f.estado !== 'hecha' || !img?.path || !archivos.existe(img.path)) { fallos.push(`${f.id}: primero valídala`); continue; }
+      try {
+        await evolution.enviarImagen({ numero, base64: readFileSync(archivos.ruta(img.path)).toString('base64'), nombre: img.nombre || `imagen-${f.id}.png`, mime: img.mime || 'image/png' });
+        enviadas++;
+      } catch (e) {
+        fallos.push(e.message);
+        if (e.status === 401 || e.status === 502) break;
+      }
+    }
+    if (!enviadas) throw new FrasesError(fallos[0] || 'No se ha podido mandar ninguna');
+    return { enviadas, fallos: fallos.length, error: fallos[0] || null };
+  }
   // El número de WhatsApp al que te mandas las imágenes (solo cifras, con el prefijo del país)
   function ponerWhatsapp({ numero = '' } = {}) {
     const n = String(numero || '').replace(/[^\d]/g, '').replace(/^00/, '');
@@ -355,5 +386,5 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     return { n: lista.length, fecha, hora, aviso };
   }
 
-  return { ponerWhatsapp, aInstagram, plantilla, ponerPlantilla, listar, crear, editar, borrar, aprobar, sacarDeVideo, alEngine, aPrueba };
+  return { ponerFondoChat, enviarWhatsapp, ponerWhatsapp, aInstagram, plantilla, ponerPlantilla, listar, crear, editar, borrar, aprobar, sacarDeVideo, alEngine, aPrueba };
 }

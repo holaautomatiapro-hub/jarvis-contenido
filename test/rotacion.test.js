@@ -9,7 +9,7 @@ import { createVault } from '../server/vault.js';
 import { createJarvis } from '../server/jarvis.js';
 import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
-import { encajar, personaDelTitulo, porTipos, tipoDe, huecos, alternar, elegir, agrupar, mezclar, esCliente, leerClientes, promptClientes, ordenClientes, clavePersona, leerCaptions, promptCaptions, argsFoto, argsVideoAudio, createRotacion, resumenPanel, rendimiento, valorFranjas, colocar } from '../server/rotacion.js';
+import { encajar, personaDelTitulo, porTipos, tipoDe, huecos, alternar, elegir, agrupar, mezclar, esCliente, leerClientes, promptClientes, ordenClientes, clavePersona, leerCaptions, promptCaptions, captionDeCliente, unirCaption, argsFoto, argsVideoAudio, createRotacion, resumenPanel, rendimiento, valorFranjas, colocar } from '../server/rotacion.js';
 
 describe('Rotación', () => {
   test('30 publicaciones de 7:00 a 22:00, repartidas', () => {
@@ -21,6 +21,18 @@ describe('Rotación', () => {
     assert.deepEqual(h.slice(0, 3), ['07:00', '07:31', '08:02']);
     assert.deepEqual(huecos('10:00', '20:00', 3), ['10:00', '15:00', '20:00']);
     assert.throws(() => huecos('22:00', '07:00', 30), /antes de acabar/);
+  });
+
+  test('el caption de un cliente: el mismo nombre sin mirar tildes; si no, el único cuyo nombre va dentro', () => {
+    const l = [{ nombre: 'Rober', caption: 'De Rober' }, { nombre: 'Ana López', caption: 'De Ana' }, { nombre: 'Ana Ruiz', caption: 'De la otra Ana' }];
+    assert.equal(captionDeCliente('rober garcía', l), 'De Rober');
+    assert.equal(captionDeCliente('Ána López', l), 'De Ana');
+    assert.equal(captionDeCliente('Ana', l), null, 'dos Anas: no se adivina');
+    assert.equal(captionDeCliente('Roberto', l), null, 'tiene que ser la palabra entera');
+    assert.equal(captionDeCliente(null, l), null);
+    assert.equal(unirCaption('Hola', 'Comenta YA'), 'Hola\n\nComenta YA');
+    assert.equal(unirCaption('Hola\n\nComenta ya', 'Comenta YA'), 'Hola\n\nComenta ya', 'si ya lleva el cierre, no se repite');
+    assert.equal(unirCaption('', ''), null);
   });
 
   test('alterna los tipos: nunca dos del mismo seguidos si se puede', () => {
@@ -210,6 +222,32 @@ describe('Rotación', () => {
       const e = await rot.estado();
       assert.deepEqual([e.fondo.total, e.fondo.fotos, e.fondo.videos, e.fondo.revisar], [6, 4, 2, 0]);
       assert.ok(e.registro.some((r) => /2026-12-06: 4 programadas/.test(r.detalle)));
+
+      // Captions de clientes (Ajustes): el testimonio de Rober lleva su caption tal cual, no uno de JARVIS
+      const fRober = porPieza(p2);
+      rot.cambiarFondo(fRober.id, { persona: 'Rober García' });
+      assert.ok(rot.verCaptionsClientes().personas.includes('Rober García'), 'Ajustes propone los clientes que conoce el Engine');
+      assert.throws(() => rot.ponerCaptionsClientes({ lista: [{ nombre: 'Rober', caption: '' }] }), /Falta el caption de Rober/);
+      assert.throws(() => rot.ponerCaptionsClientes({ lista: [{ nombre: 'rober', caption: 'a' }, { nombre: 'Róber', caption: 'b' }] }), /dos veces/);
+      const delDia7 = rot.verPlan('2026-12-07').find((x) => x.fondo.id === fRober.id);
+      assert.ok(delDia7, 'Rober sale el día 7');
+      const g = rot.ponerCaptionsClientes({ lista: [{ nombre: 'rober', caption: 'Rober consiguió 3 clientes en un mes.' }] });
+      assert.ok(g.cambiadas >= 1, 'lo ya programado de Rober que no ha salido se cambia');
+      assert.equal(jarvis.leerPieza(delDia7.pieza.id).caption, 'Rober consiguió 3 clientes en un mes.\n\nComenta «PALABRA» y te lo envío👇🏼');
+      const delDia5 = rot.verPlan('2026-12-05').find((x) => x.fondo.id === fRober.id);
+      assert.match(jarvis.leerPieza(delDia5.pieza.id).caption, /^Gancho/, 'lo que ya salió no se toca');
+      // Y lo que se programa a partir de ahora: Rober con su caption; lo demás, escrito por JARVIS (sin pedirle el de Rober)
+      const antesPedidos = pedidos.length;
+      salir('2026-12-07'); salir('2026-12-08');
+      rot.ponerAjustes({ porDia: 6 });
+      await rot.planificar('2026-12-15');
+      const d15 = rot.verPlan('2026-12-15');
+      const rober15 = d15.find((x) => x.fondo.id === fRober.id);
+      assert.ok(rober15, 'Rober sale el 15');
+      assert.equal(rober15.pieza.caption, 'Rober consiguió 3 clientes en un mes.\n\nComenta «PALABRA» y te lo envío👇🏼');
+      for (const x of d15.filter((y) => y !== rober15)) assert.match(x.pieza.caption, /^Gancho \d/);
+      const pedidoCaptions = pedidos.slice(antesPedidos).find((q) => /para cada uno de estos/.test(q));
+      assert.equal(Number(pedidoCaptions.match(/estos (\d+) reels/)[1]), d15.length - 1, 'a JARVIS solo se le piden los que no tienen caption fijo');
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

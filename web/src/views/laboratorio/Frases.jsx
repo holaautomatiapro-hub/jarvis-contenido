@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { api, useRecurso } from '../../lib/api.js';
 import { Modal, subirArchivo } from '../contenido/comun.jsx';
@@ -26,9 +26,12 @@ export function VistaFrase({ plantilla, texto, ancho = 270, onClick }) {
   const html = useMemo(() => htmlFrase({ plantilla, texto, fuentes }), [plantilla, texto, fuentes]);
   return <VistaHtml html={html} w={ANCHO_FRASE} h={ALTO_FRASE} ancho={ancho} onClick={onClick} />;
 }
+// El fondo de los chats (la imagen que subes en Mensaje WhatsApp): lo comparten todas las vistas previas
+export const FondoChat = createContext(null);
 export function VistaChat({ datos, ancho = 270, onClick }) {
   const fuentes = useFuentes();
-  const html = useMemo(() => htmlChat({ datos, fuentes }), [datos, fuentes]);
+  const fondo = useContext(FondoChat);
+  const html = useMemo(() => htmlChat({ datos, fondo, fuentes }), [datos, fondo, fuentes]);
   return <VistaHtml html={html} w={LADO_CHAT} h={LADO_CHAT} ancho={ancho} onClick={onClick} />;
 }
 export function VistaNota({ datos, ancho = 270, onClick }) {
@@ -247,6 +250,27 @@ function Plantilla({ p, hacer }) {
   );
 }
 
+// El fondo de los chats: una imagen tuya (p. ej. el fondo de tu WhatsApp) o los garabatos de siempre
+function FondoChatAjuste({ fondo, hacer }) {
+  const [subiendo, setSubiendo] = useState(false);
+  const ref = useRef(null);
+  const subir = async (file) => {
+    setSubiendo(true);
+    try { const a = await subirArchivo(file); await hacer(() => api('/api/frases/fondo-chat', { method: 'PUT', body: { fondo: a } }), 'Fondo cambiado. Las imágenes ya hechas no cambian: edítalas y vuelve a validarlas.'); }
+    finally { setSubiendo(false); if (ref.current) ref.current.value = ''; }
+  };
+  return (
+    <div className="panel panel-pad fr-fondo">
+      <span className="label">Fondo del chat</span>
+      {fondo?.url && <img src={fondo.url} alt="" />}
+      <button type="button" className="btn btn-sec" disabled={subiendo} onClick={() => ref.current?.click()}><Icon name="plus" size={14} />{subiendo ? 'Subiendo…' : fondo ? 'Cambiar la imagen' : 'Subir una imagen'}</button>
+      <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && subir(e.target.files[0])} />
+      {fondo && <button type="button" className="link-btn" onClick={() => hacer(() => api('/api/frases/fondo-chat', { method: 'PUT', body: { fondo: null } }), 'Vuelven los garabatos.')}>Quitar (garabatos)</button>}
+      <small className="t-dim">Tapa todo el fondo, recortada al cuadrado desde el centro. Cuanto más grande la subas, más nítida sale.</small>
+    </div>
+  );
+}
+
 function Frase({ f, plantilla, elegida, marcar, hacer, ampliar, editarChat, whatsapp, aInstagram }) {
   const [texto, setTexto] = useState(null);
   const editando = texto !== null;
@@ -325,9 +349,12 @@ export default function Frases({ proyecto = null }) {
     }
     return n;
   };
+  // Con tu WhatsApp conectado (Ajustes), te las manda JARVIS directamente
+  const directo = (ids) => hacer(() => api('/api/frases/whatsapp/enviar', { method: 'POST', body: { ids } }), (r) => `${r.enviadas === 1 ? 'Enviada' : `${r.enviadas} enviadas`} a tu WhatsApp${r.fallos ? ` (${r.fallos} sin enviar: ${r.error})` : ''}.`);
   const whatsapp = async (f) => {
     const archivo = f.imagen?.archivo;
     if (!archivo) return;
+    if (d.whatsappDirecto) { await directo([f.id]); return; }
     const movil = window.matchMedia?.('(pointer: coarse)').matches;
     if (movil && navigator.canShare) {
       try {
@@ -348,6 +375,7 @@ export default function Frases({ proyecto = null }) {
   };
   const validar = (ids) => hacer(() => api('/api/frases/aprobar', { method: 'POST', body: { ids } }), (r) => `${r.hechas} ${r.hechas === 1 ? 'imagen hecha' : 'imágenes hechas'}: en la biblioteca${r.fallos ? ` (${r.fallos} con error)` : ''}.`);
   return (
+    <FondoChat.Provider value={d.fondoChat?.url || null}>
     <div className="fr">
       {!proyecto && (
         <div className="seg fr-secciones">
@@ -355,6 +383,7 @@ export default function Frases({ proyecto = null }) {
         </div>
       )}
       {!proyecto && seccion === 'frase' && <Plantilla p={d.plantilla} hacer={hacer} />}
+      {!proyecto && seccion === 'chat' && <FondoChatAjuste fondo={d.fondoChat} hacer={hacer} />}
       <div className="panel panel-pad fr-nueva">
         {proyecto ? (
           <div className="me-fila">
@@ -391,7 +420,8 @@ export default function Frases({ proyecto = null }) {
           <button className="btn btn-sec" disabled={!selHechas.length} title="Las imágenes entran en la publicación diaria" onClick={() => hacer(() => api('/api/frases/engine', { method: 'POST', body: { ids: selHechas.map((f) => f.id) } }), (r) => `${r.anadidas} al Loop Engine.`)}><Icon name="refresh" size={14} />Al Loop Engine{selHechas.length ? ` (${selHechas.length})` : ''}</button>
           <button className="btn btn-sec" disabled={!selHechas.length} title="Publicarlas ya o programarlas en el feed de Instagram" onClick={() => setAIg(selHechas.map((f) => f.id))}><Icon name="instagram" size={14} />A Instagram{selHechas.length ? ` (${selHechas.length})` : ''}</button>
           <button className="btn btn-sec" disabled={!selHechas.length} title="Cada imagen se convierte en un reel corto (los reels de prueba tienen que ser vídeo)" onClick={() => setAPrueba(true)}><Icon name="play" size={14} />Como reels de prueba{selHechas.length ? ` (${selHechas.length})` : ''}</button>
-          {!proyecto && <button type="button" className="link-btn" title="El número al que te mandas las imágenes por WhatsApp" onClick={() => numeroWhatsapp(true)}>{d.whatsapp ? `WhatsApp: +${d.whatsapp}` : 'Poner tu WhatsApp'}</button>}
+          {d.whatsappDirecto && <button className="btn btn-sec" disabled={!selHechas.length} title="JARVIS te las manda a tu WhatsApp" onClick={() => directo(selHechas.map((f) => f.id))}><Icon name="send" size={14} />A mi WhatsApp{selHechas.length ? ` (${selHechas.length})` : ''}</button>}
+          {!proyecto && !d.whatsappDirecto && <button type="button" className="link-btn" title="El número al que te mandas las imágenes por WhatsApp" onClick={() => numeroWhatsapp(true)}>{d.whatsapp ? `WhatsApp: +${d.whatsapp}` : 'Poner tu WhatsApp'}</button>}
         </div>
       )}
       {!lista.length ? <div className="panel panel-pad vacio">{proyecto ? 'Aún no hay frases de este vídeo.' : SECCIONES.find((x) => x.id === seccion).vacio}</div> : (
@@ -405,6 +435,7 @@ export default function Frases({ proyecto = null }) {
       {aIg && <AInstagram ids={aIg} ig={d.instagram} cerrar={() => setAIg(null)} hacer={hacer} />}
       {aPrueba && <APrueba ids={selHechas.map((f) => f.id)} cerrar={() => setAPrueba(false)} hacer={hacer} />}
     </div>
+    </FondoChat.Provider>
   );
 }
 

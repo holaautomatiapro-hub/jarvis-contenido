@@ -24,6 +24,9 @@ test('frases: los párrafos y lo que devuelve JARVIS', () => {
   assert.deepEqual(emojis('❤️ ⚡'), ['❤️', '⚡']);
   assert.equal(inicial(' agustin'), 'A');
   const c = htmlChat({ datos: { persona: { nombre: 'Ana <x>' }, burbujas: [{ de: 'ellos', texto: 'Uno' }, { de: 'ellos', texto: 'Dos' }, { de: 'yo', texto: 'Tres' }, { de: 'yo', texto: '  ' }] } });
+  assert.ok(c.includes('<svg class="fondo"') && !c.includes('<img class="fondo"'), 'sin fondo propio, los garabatos');
+  const conFondo = htmlChat({ fondo: 'data:image/png;base64,AAA', datos: { persona: { nombre: 'A' }, burbujas: [{ de: 'ellos', texto: 'x' }] } });
+  assert.ok(conFondo.includes('<img class="fondo" src="data:image/png;base64,AAA"') && !conFondo.includes('<svg class="fondo"'), 'con fondo propio, tu imagen');
   assert.equal((c.match(/class="nom"/g) || []).length, 1, 'el nombre, solo en el primer mensaje seguido de la persona');
   assert.equal((c.match(/class="b /g) || []).length, 3, 'los mensajes vacíos no salen');
   assert.ok(c.includes('Ana &lt;x&gt;') && c.includes('<span>A</span>'), 'sin foto, la inicial');
@@ -55,7 +58,10 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     const marcadas = [];
     const yaPublicadas = [];
     const publicadorIg = { estado: () => ({ disponible: true }), marcar: (id) => marcadas.push(id), publicarAhora: (id) => yaPublicadas.push(id) };
-    const frases = createFrases({ db, jarvis, archivos, aj: ajustes(db), motor, rotacion, redactar, publicadorIg });
+    const enviadas = [];
+    let evolutionLista = false;
+    const evolution = { configurado: () => evolutionLista, enviarImagen: async (o) => { enviadas.push(o); return { id: 'X' }; } };
+    const frases = createFrases({ db, jarvis, archivos, aj: ajustes(db), motor, rotacion, redactar, publicadorIg, evolution });
 
     assert.throws(() => frases.ponerPlantilla({ nombre: '' }), /Escribe el nombre/);
     assert.throws(() => frases.ponerPlantilla({ avatar: { path: 'x/nada.jpg', mime: 'image/jpeg' } }), /imagen subida/);
@@ -98,6 +104,15 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     assert.equal(frases.ponerWhatsapp({ numero: '+34 600 11 22 33' }).whatsapp, '34600112233');
     assert.equal(frases.listar().whatsapp, '34600112233');
     assert.throws(() => frases.ponerWhatsapp({ numero: '123' }), /prefijo/);
+    // Mandártela directamente: solo con WhatsApp conectado en Ajustes (Evolution API); va la imagen, en base64
+    assert.equal(frases.listar().whatsappDirecto, false);
+    await assert.rejects(frases.enviarWhatsapp({ ids: [f.id] }), /Conecta tu WhatsApp en Ajustes/);
+    evolutionLista = true;
+    assert.equal(frases.listar().whatsappDirecto, true);
+    const env = await frases.enviarWhatsapp({ ids: [f.id] });
+    assert.equal(env.enviadas, 1);
+    assert.equal(enviadas[0].numero, '34600112233');
+    assert.equal(Buffer.from(enviadas[0].base64, 'base64').subarray(1, 4).toString(), 'PNG', 'manda el PNG de la imagen');
 
     // Editarla después: vuelve a borrador; la imagen programada en Instagram se queda (la que no ha salido se quita: ver el chat)
     frases.editar(f.id, { texto: 'Otra cosa.' });
@@ -119,6 +134,10 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     assert.equal(ch.tipo, 'chat');
     assert.equal(ch.datos.burbujas.length, 2);
     assert.deepEqual(ch.datos.colores, { persona: '#e86a24', suyas: '#ffffff', tuyas: '#d9fdd3' }, 'sin colores, los de WhatsApp');
+    // El fondo del chat: una imagen tuya en vez de los garabatos
+    assert.throws(() => frases.ponerFondoChat({ fondo: { path: 'no/esta.png', mime: 'image/png' } }), /imagen subida/);
+    assert.equal(frases.ponerFondoChat({ fondo: avatar }).fondoChat.path, avatar.path);
+    assert.equal(frases.listar().fondoChat.path, avatar.path);
     await frases.aprobar({ ids: [ch.id] });
     const chHecho = frases.listar().frases.find((x) => x.id === ch.id);
     const png2 = readFileSync(archivos.ruta(chHecho.imagen.archivo.path));
