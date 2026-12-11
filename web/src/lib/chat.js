@@ -10,6 +10,14 @@ export const CHAT_INICIAL = {
   ],
 };
 export const MAX_BURBUJAS = 12;
+// Los colores: el de la persona (su círculo y su nombre), el de sus burbujas y el de las tuyas. Por defecto, los de
+// WhatsApp con el naranja de la plantilla.
+export const COLORES_CHAT = { persona: '#e86a24', suyas: '#ffffff', tuyas: '#d9fdd3' };
+export const PALETA_PERSONA = ['#e86a24', '#c3195d', '#1f8a4c', '#2f74c0', '#7b3fb5', '#d93b3b', '#00897b', '#6b7280'];
+export const PALETA_BURBUJA = ['#ffffff', '#d9fdd3', '#e7f0ff', '#fde7f1', '#fff4d6', '#f1e8ff', '#202c33', '#005c4b'];
+export const esColor = (c) => /^#[0-9a-f]{6}$/i.test(String(c || ''));
+// ¿Fondo oscuro? (para poner el texto en blanco)
+const oscuro = (c) => { const n = parseInt(c.slice(1), 16); const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255]; return 0.299 * r + 0.587 * g + 0.114 * b < 140; };
 
 const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // Las reacciones: los emojis que escribes (sin espacios)
@@ -48,6 +56,11 @@ const checks = '<svg width="34" height="22" viewBox="0 0 32 21" fill="none" stro
 export function htmlChat({ datos = {}, foto = null } = {}) {
   const persona = datos.persona || {};
   const img = foto || persona.foto?.url || null;
+  const col = { ...COLORES_CHAT };
+  for (const k of Object.keys(col)) if (esColor(datos.colores?.[k])) col[k] = datos.colores[k].toLowerCase();
+  const fondoAv = col.persona === COLORES_CHAT.persona ? 'linear-gradient(rgb(255,178,70),rgb(240,128,30))' : `linear-gradient(color-mix(in srgb, ${col.persona} 72%, white), ${col.persona})`;
+  const tinta = (c) => (oscuro(c) ? { t: 'rgb(233,237,239)', h: 'rgba(233,237,239,.65)' } : { t: 'rgb(17,27,33)', h: 'rgb(102,119,129)' });
+  const [ts, tt] = [tinta(col.suyas), tinta(col.tuyas)];
   const bs = (datos.burbujas || []).filter((b) => String(b.texto || '').trim());
   const grupos = [];
   for (const b of bs) { const g = grupos[grupos.length - 1]; if (g && g.de === b.de) g.l.push(b); else grupos.push({ de: b.de === 'yo' ? 'yo' : 'ellos', l: [b] }); }
@@ -67,7 +80,7 @@ body{font-family:'Segoe UI','Helvetica Neue',Helvetica,'Lucida Grande',Arial,Ubu
 .conv{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:${px(40)};padding:0 ${px(56)}}
 .g{display:flex;align-items:flex-end;gap:${px(18)}}
 .g.yo{justify-content:flex-end}
-.av{width:${px(92)};height:${px(92)};border-radius:50%;flex:none;overflow:hidden;background:linear-gradient(rgb(255,178,70),rgb(240,128,30));display:grid;place-items:center;margin-bottom:${px(-6)}}
+.av{width:${px(92)};height:${px(92)};border-radius:50%;flex:none;overflow:hidden;background:${fondoAv};display:grid;place-items:center;margin-bottom:${px(-6)}}
 .av img{width:100%;height:100%;object-fit:cover}
 .av span{color:#fff;font-weight:600;font-size:${px(42)};line-height:1}
 .g.ellos:has(.ultima.con-re) .av{margin-bottom:${px(40)}}
@@ -75,13 +88,16 @@ body{font-family:'Segoe UI','Helvetica Neue',Helvetica,'Lucida Grande',Arial,Ubu
 .g.yo .bs{align-items:flex-end}
 .fila.con-re{padding-bottom:${px(46)}}
 .b{position:relative;display:inline-block;max-width:${px(858)};padding:${px(19)} ${px(23)} ${px(26)} ${px(29)};border-radius:${px(24)};background:#fff;box-shadow:0 ${px(3)} ${px(2)} rgba(11,20,26,.13);color:rgb(17,27,33);font-size:${px(46)};line-height:${px(62)};overflow-wrap:break-word}
-.b.yo{background:rgb(217,253,211)}
+.b.ellos{background:${col.suyas};color:${ts.t}}
+.b.ellos .hora{color:${ts.h}}
+.b.yo{background:${col.tuyas};color:${tt.t}}
+.b.yo .hora{color:${tt.h}}
 .b.cola.ellos{border-bottom-left-radius:0}
 .b.cola.yo{border-bottom-right-radius:0}
 .b.cola::after{content:'';position:absolute;bottom:0;width:${px(46)};height:${px(26)};background:inherit}
 .b.cola.ellos::after{left:${px(-18)};clip-path:polygon(${px(20)} 0,0 100%,100% 100%)}
 .b.cola.yo::after{right:${px(-18)};clip-path:polygon(${px(26)} 0,100% 100%,0 100%)}
-.nom{color:rgb(232,106,36);font-family:'Segoe UI Variable Text','Segoe UI Semibold','Segoe UI','Helvetica Neue',Arial,sans-serif;font-weight:500;font-size:${px(42)};line-height:${px(66)};margin-bottom:${px(4)};white-space:nowrap}
+.nom{color:${oscuro(col.suyas) ? `color-mix(in srgb, ${col.persona} 70%, white)` : col.persona};font-family:'Segoe UI Variable Text','Segoe UI Semibold','Segoe UI','Helvetica Neue',Arial,sans-serif;font-weight:500;font-size:${px(42)};line-height:${px(66)};margin-bottom:${px(4)};white-space:nowrap}
 .t{white-space:pre-wrap}
 .hueco{display:inline-block;width:${px(112)}}
 .hueco.yo{width:${px(168)}}

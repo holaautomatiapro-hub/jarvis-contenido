@@ -3025,6 +3025,15 @@ button.rot-item-titulo:hover { text-decoration: underline; }
 .fr-burbuja.yo { background: rgba(37, 211, 102, 0.06); }
 .fr-burbuja .me-fila { flex-wrap: wrap; }
 .fr-hora { width: 80px; }
+.fr-casillas { display: flex; flex-direction: column; gap: 4px; }
+.fr-colores { display: flex; flex-direction: column; gap: 8px; }
+.fr-color { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.fr-color > .label { min-width: 170px; }
+.fr-muestras { display: flex; gap: 6px; flex-wrap: wrap; }
+.fr-muestra { width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--border); padding: 0; cursor: pointer; position: relative; overflow: hidden; }
+.fr-muestra.on { outline: 2px solid var(--marca-violeta, #8b5cf6); outline-offset: 2px; }
+.fr-otro { background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
+.fr-otro input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .fr-re { width: 150px; }
 .fr-inicial { font-size: 28px; color: #fff; width: 100%; height: 100%; display: grid; place-items: center; background: linear-gradient(rgb(255, 178, 70), rgb(240, 128, 30)); }
 .fr-marca { position: absolute; top: 18px; left: 18px; z-index: 1; }

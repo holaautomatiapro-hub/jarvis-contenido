@@ -433,12 +433,15 @@ Imágenes 1080×1350 con fondo negro estilo tweet: tu foto, tu nombre con el sel
 - **Como reels de prueba**: Instagram solo admite reels de prueba en vídeo, así que cada imagen se convierte en un reel 1080×1920 de los segundos de foto del Engine, con fondo difuminado y un audio del banco, y se programa como cualquier reel de prueba.
 - La letra es Segoe UI, la de Windows: en tu PC sale igual que tu plantilla.
 - **Ver en grande**: clic en cualquier imagen o vista previa; clic o Esc para cerrar.
+- **A Instagram** (icono de Instagram en la imagen, o «A Instagram» con varias elegidas): la publica ya o la programa en el feed como post de imagen, con su caption. Con varias programadas, la primera a la hora que elijas y cada una de las demás una hora después.
+- **Mandártela por WhatsApp** (icono de enviar): la primera vez te pide tu número (con el prefijo del país; se cambia en «WhatsApp: +…» junto a los botones). En el ordenador copia la imagen y abre tu chat en WhatsApp Web: la pegas (Ctrl+V) y la envías. En el móvil abre el menú de compartir. WhatsApp no deja que JARVIS la envíe solo sin su API de empresa.
 
 ### Notas de iPhone (Laboratorio → Frases → «Nueva nota»)
 
 Imágenes 1080×1350 que imitan la app Notas del iPhone: barra de estado, «‹ Notas» y los iconos en amarillo, la fecha, el título en negrita y el texto.
 
 - **Título** y **texto**: empieza una línea con «1. » para una lista numerada o con «- » para viñetas (con sangría, como en Notas); una línea vacía deja un espacio. Si no cabe, el texto se hace más pequeño.
+- **Casillas**: «Añadir casilla» (o una línea que empiece por «[ ] ») pone el círculo de Notas; márcalas o desmárcalas en «Marcar las casillas» (o escribe «[x] »). Las marcadas salen en amarillo con el check.
 - **Fecha de la nota** (por defecto, la de ahora) y **hora del móvil** (por defecto 9:41).
 - Luego, como las frases: validar, editar, al Loop Engine o como reels de prueba. El caption es el título y el texto, más tu cierre.
 
@@ -447,6 +450,7 @@ Imágenes 1080×1350 que imitan la app Notas del iPhone: barra de estado, «‹ 
 Testimonios 1080×1080 con el fondo de WhatsApp: los mensajes de la persona a la izquierda (en blanco, con su nombre en naranja) y los tuyos a la derecha (en verde, con el doble check azul).
 
 - **La persona**: su nombre y, si quieres, su foto. Sin foto sale un círculo naranja con la inicial del nombre.
+- **Colores**: el de la persona (su círculo con la inicial y su nombre), el de sus burbujas y el de las tuyas, con muestras rápidas o cualquier otro. Si la burbuja es oscura, el texto sale en blanco. «Colores de WhatsApp» los devuelve a los de siempre.
 - **Los mensajes**: cada uno es «Suyo» o «Tuyo», con su hora y, si quieres, reacciones (emojis). Añade los que quieras (hasta 12) con «Mensaje suyo» / «Mensaje tuyo» y ordénalos con las flechas. Los vacíos no salen. Si la conversación es larga, todo se hace más pequeño para que quepa.
 - Se ve en directo mientras lo escribes. Luego, como las frases: validar, editar, al Loop Engine o como reels de prueba. El caption es lo que dice la persona entre comillas, su nombre y tu cierre.
 
