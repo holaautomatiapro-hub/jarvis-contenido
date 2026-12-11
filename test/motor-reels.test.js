@@ -591,32 +591,29 @@ describe('Motor de reels', () => {
       for (const v of limpias) assert.ok(Math.abs(v.revision.duracion - 8.64) < 0.25, `sin «Hoy» ni el silencio de 1,2 s (${v.revision.duracion} s)`);
       const pals = subtitulados.slice(antes)[0].flatMap((x) => x.palabras);
       assert.ok(pals.includes('Comenta ya') && !pals.includes('Hoy'), 'los subtítulos: con la corrección y sin lo quitado');
-      // Variar cada versión (en pruebas): con música subida; el vídeo nuevo sale variado y más corto por el ritmo
-      const mus = path.join(dir, 'm.m4a');
-      spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=900:duration=2', '-c:a', 'aac', mus]);
-      await assert.rejects(() => archivos.guardar(createReadStream(mus), { nombre: 'm.m4a', mime: 'audio/mp4' }), /no es una foto ni un vídeo/, 'en la biblioteca no entran audios');
-      const pista = await archivos.guardar(createReadStream(mus), { nombre: 'm.m4a', mime: 'audio/mp4', audio: true });
-      assert.equal(pista.mime, 'audio/mp4');
-      assert.throws(() => motor.actualizar(p.id, { musica: [{ path: '2020-01/nada' }] }), /No encuentro esa pista/);
-      const conV = motor.actualizar(p.id, { variar: true, musica: [pista] });
-      assert.deepEqual([conV.variar, conV.musica.map((m) => m.nombre)], [true, ['m.m4a']]);
-      motor.actualizar(p.id, { anadirTitulo: 'Variado' });
+      // Versionar: una copia del vídeo con otro zoom, color y ritmo (sin música); el original no cambia
       const antesV = subtitulados.length;
-      motor.crearVersiones(p.id);
+      motor.versionar(limpias[0].id);
       await esperar(() => !motor.proyecto(p.id).trabajando);
-      const nv = motor.proyecto(p.id).versiones.at(-1);
+      const nv = motor.proyecto(p.id).versiones.find((v) => v.variar === 1);
       assert.equal(nv.estado, 'lista', nv.error);
-      const x6 = variacion(5, { pistas: [{ nombre: 'm.m4a' }] });
-      assert.equal(nv.revision.variacion, etiquetaVariacion(x6));
-      assert.ok(Math.abs(nv.revision.duracion - 8.64 / x6.ritmo) < 0.25, `más corto por el ritmo (${nv.revision.duracion} s)`);
-      assert.ok(subtitulados[antesV].at(-1).fin <= 8.64 / x6.ritmo + 0.05, 'los subtítulos, al ritmo nuevo');
-      assert.ok(limpias.every((v) => !v.revision.variacion), 'lo montado antes no cambia');
-      // Todos de golpe: se publican ya como reels de prueba, en el orden de las versiones
+      assert.match(nv.etiqueta, /variante 1$/);
+      const x1 = variacion(1);
+      assert.equal(nv.revision.variacion, etiquetaVariacion(x1));
+      assert.ok(!/música/.test(nv.revision.variacion), 'sin música');
+      assert.ok(Math.abs(nv.revision.duracion - 8.64 / x1.ritmo) < 0.25, `más corto por el ritmo (${nv.revision.duracion} s)`);
+      assert.ok(subtitulados[antesV].at(-1).fin <= 8.64 / x1.ritmo + 0.05, 'los subtítulos, al ritmo nuevo');
+      assert.ok(motor.proyecto(p.id).versiones.find((v) => v.id === limpias[0].id).pieza.id === limpias[0].pieza.id, 'el original se queda como estaba');
+      // Compartir como reels de prueba solo los que eliges…
+      const uno = motor.aprobarTodas(p.id, { destino: 'pruebas', prueba: 'manual', cuando: 'ahora', ids: [nv.id] });
+      assert.deepEqual([uno.aprobadas, ahoras.length], [1, 1]);
+      assert.throws(() => motor.aprobarTodas(p.id, { destino: 'pruebas', ids: [] }), /Elige al menos un vídeo/);
+      // …o todos de golpe: se publican ya, en el orden de las versiones
       const ya = motor.aprobarTodas(p.id, { destino: 'pruebas', prueba: 'manual', cuando: 'ahora' });
-      assert.deepEqual([ya.aprobadas, ya.ahora], [4, true]);
+      assert.deepEqual([ya.aprobadas, ya.ahora], [3, true]);
       assert.equal(ahoras.length, 4);
       assert.equal(jarvis.leerPieza(ahoras[0]).ig_prueba, 'manual');
-      assert.ok(motor.proyecto(p.id).versiones.slice(-4).every((v) => v.destino.tipo === 'ahora'));
+      assert.equal(motor.proyecto(p.id).versiones.filter((v) => v.destino?.tipo === 'ahora').length, 4);
       // Volver a los cortes vacía los títulos (son otra cosa)
       assert.equal(motor.actualizar(p.id, { entero: false }).clips.length, 0);
     } finally { rmSync(dir, { recursive: true, force: true }); }

@@ -31,7 +31,7 @@ export default function Rotacion() {
     setAviso(null);
     try { const r = await fn(); if (ok) setAviso({ tipo: 'ok', texto: typeof ok === 'function' ? ok(r) : ok }); recargar(); return r; } catch (e) { setAviso({ tipo: 'error', texto: e.message }); return null; }
   };
-  if (!d) return <div className="panel panel-pad vacio">{error ? `No se ha podido cargar el Reel AI Engine: ${error}` : 'Cargando…'}</div>;
+  if (!d) return <div className="panel panel-pad vacio">{error ? `No se ha podido cargar el Loop Engine: ${error}` : 'Cargando…'}</div>;
   const a = d.ajustes;
 
   return (
@@ -39,7 +39,7 @@ export default function Rotacion() {
       <PanelRotacion onAviso={setAviso} />
       <div className="panel panel-pad rot-cabecera">
         <div className="rot-estado">
-          <button className={`rot-interruptor${a.activa ? ' on' : ''}`} onClick={() => hacer(() => api('/api/rotacion/ajustes', { method: 'PUT', body: { activa: !a.activa } }), a.activa ? 'Reel AI Engine en pausa: no se programa nada nuevo (lo ya programado sigue saliendo).' : `Reel AI Engine en marcha: programa solo ${a.porDelante} días por delante, lo que se publica vuelve a la cola y lo nuevo se pone delante. En cada revisión (${a.revisiones || '12:00, 17:00, 23:00'}) trae las stories y llena los contenedores; a las ${a.ingesta} programa.`)}>
+          <button className={`rot-interruptor${a.activa ? ' on' : ''}`} onClick={() => hacer(() => api('/api/rotacion/ajustes', { method: 'PUT', body: { activa: !a.activa } }), a.activa ? 'Loop Engine en pausa: no se programa nada nuevo (lo ya programado sigue saliendo).' : `Loop Engine en marcha: programa solo ${a.porDelante} días por delante, lo que se publica vuelve a la cola y lo nuevo se pone delante. En cada revisión (${a.revisiones || '12:00, 17:00, 23:00'}) trae las stories y llena los contenedores; a las ${a.ingesta} programa.`)}>
             <i /><span>{a.activa ? 'En marcha' : 'En pausa'}</span>
           </button>
           <div className="rot-cifras">

@@ -75,5 +75,23 @@ export function createGraph({ token, fetchImpl = fetch, version = VERSION() } = 
     return out.slice(0, max);
   }
 
-  return { get, post, todo };
+  // DELETE (p. ej. borrar una publicación de Instagram)
+  async function del(ruta) {
+    const url = new URL(`${BASE}/${version}/${ruta.replace(/^\//, '')}`);
+    if (token) url.searchParams.set('access_token', token);
+    let r;
+    try {
+      r = await fetchImpl(url, { method: 'DELETE', signal: AbortSignal.timeout(30000) });
+    } catch {
+      throw new MetaError('No puedo conectar con Meta. Revisa tu conexión a internet.', { codigo: 'red' });
+    }
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || data.error) {
+      const e = data.error || {};
+      throw new MetaError(traducir(e, r.status), { codigo: e.code, subcodigo: e.error_subcode, estado: r.status });
+    }
+    return data;
+  }
+
+  return { get, post, todo, del };
 }
