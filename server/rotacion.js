@@ -9,7 +9,7 @@ import { transcribir as sttTranscribir } from './stt.js';
 import { ajustes, rows } from './db.js';
 import { createGraph } from './integrations/meta.js';
 
-// Reel AI Engine (antes Rotación): un sistema propio para publicar muchos reels al día reciclando tu contenido.
+// Loop Engine (antes Rotación): un sistema propio para publicar muchos reels al día reciclando tu contenido.
 //
 // 1. El fondo: lo que entra en el Engine. Cada noche entran solas las stories del día (se guardan en la biblioteca) y
 //    también se puede añadir lo que ya tienes en la biblioteca. Sin tipos ni clasificar: entra todo tal cual.

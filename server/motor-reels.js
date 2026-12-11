@@ -785,7 +785,7 @@ export function planCola({ pendientes, ocupados = new Map(), desde, porDia, hora
 // ---------- El motor ----------
 
 const COLUMNAS_PROYECTO = ['limpieza TEXT', 'fondo TEXT', 'modo TEXT', 'encuadre TEXT', 'arriba TEXT', 'palabras TEXT', 'clips TEXT', 'numero INTEGER', 'caption_variado INTEGER', 'titulo_y INTEGER', 'indicaciones TEXT', 'entero INTEGER', 'variantes INTEGER', 'apertura INTEGER', 'subtitulos INTEGER', 'titulo_estilo TEXT', 'sub_estilo TEXT', 'n_ganchos INTEGER', 'n_titulos INTEGER', 'titulos_mismos INTEGER', 'variar INTEGER', 'musica TEXT'];
-const COLUMNAS_VERSION = ['clip INTEGER', 'titulo INTEGER', 'nombre TEXT', 'caption TEXT', 'revision TEXT', 'receta TEXT', 'destino TEXT'];
+const COLUMNAS_VERSION = ['clip INTEGER', 'titulo INTEGER', 'nombre TEXT', 'caption TEXT', 'revision TEXT', 'receta TEXT', 'destino TEXT', 'variar INTEGER'];
 
 // Lo que se quita del vídeo entero: palabras (por su número) y, si quieres, los silencios de más de `pausa` segundos
 export function limpiezaValida(l, nPalabras = Infinity) {
@@ -1137,7 +1137,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
         const [g, k] = gk(cambios.quitarTitulo);
         if (enMarcha.has(`v${p.id}`)) throw new MotorError('Espera a que terminen de montarse los vídeos');
         const suyas = versionesDe('hook = ? AND titulo = ?', hookDe(g), k);
-        if (suyas.some((v) => v.estado === 'aprobada')) throw new MotorError('Ese título ya tiene un vídeo validado: quítalo desde Reel AI Engine.');
+        if (suyas.some((v) => v.estado === 'aprobada')) throw new MotorError('Ese título ya tiene un vídeo validado: quítalo desde Contenido.');
         for (const v of suyas) { quitarVersion(v); db.prepare('DELETE FROM motor_versiones WHERE id = ?').run(v.id); }
         for (const v of versionesDe('hook = ? AND titulo > ? ORDER BY titulo', hookDe(g), k)) {
           db.prepare('UPDATE motor_versiones SET titulo = ?, nombre = ? WHERE id = ?').run(v.titulo - 1, nombreCorte(p, { ...v, titulo: v.titulo - 1 }), v.id);
@@ -1174,7 +1174,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
         if (!c?.ganchosVid?.[g - 1]) throw new MotorError('Ese gancho ya no existe');
         if (enMarcha.has(`v${p.id}`)) throw new MotorError('Espera a que terminen de montarse los vídeos');
         const suyas = versionesDe('hook = ?', g);
-        if (suyas.some((v) => v.estado === 'aprobada')) throw new MotorError('Ese gancho ya tiene un vídeo validado: quítalo desde Reel AI Engine.');
+        if (suyas.some((v) => v.estado === 'aprobada')) throw new MotorError('Ese gancho ya tiene un vídeo validado: quítalo desde Contenido.');
         for (const v of suyas) { quitarVersion(v); db.prepare('DELETE FROM motor_versiones WHERE id = ?').run(v.id); }
         for (const v of versionesDe('hook > ? ORDER BY hook', g)) {
           db.prepare('UPDATE motor_versiones SET hook = ?, nombre = ? WHERE id = ?').run(v.hook - 1, nombreCorte(p, { ...v, hook: v.hook - 1 }), v.id);
@@ -1453,7 +1453,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
   const carpetaDe = (p) => `Motor/${p.nombre.replace(/\//g, '-')}`;
   const dos = (n) => String(n).padStart(2, '0');
   const nombreCorte = (p, v) => (p.entero ? `V${dos(p.numero || 1)}${v.hook > 0 ? `-G${v.hook}` : ''}-T${v.titulo}` : `V${dos(p.numero || 1)}-C${dos(v.clip)}-T${v.titulo}`);
-  const etiquetaDe = (p, v) => (v.cuerpo === 'clip' ? nombreCorte(p, v) : `${v.hook >= 0 ? `Hook ${v.hook + 1}` : 'Sin hook'} · ${nombreCuerpo(v.cuerpo)}`);
+  const etiquetaDe = (p, v) => `${v.cuerpo === 'clip' ? nombreCorte(p, v) : `${v.hook >= 0 ? `Hook ${v.hook + 1}` : 'Sin hook'} · ${nombreCuerpo(v.cuerpo)}`}${v.variar ? ` · variante ${v.variar}` : ''}`;
   function quitarVersion(v) {
     if (v.pieza_id) {
       try {
@@ -1498,6 +1498,20 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
     lanzarMontaje(p.id, nuevas);
     return proyecto(p.id);
   }
+  // Versionar: una copia del vídeo con otro zoom y encuadre, otro color, un ritmo algo más rápido y los subtítulos un poco
+  // más arriba o abajo (sin música), para que no sea el mismo vídeo. El original se queda como está.
+  function versionar(id) {
+    const v = version(id);
+    if (!['lista', 'aprobada'].includes(v.estado)) throw new MotorError('Ese vídeo aún no está montado');
+    const p = leer(v.proyecto_id);
+    if (enMarcha.has(`v${p.id}`)) throw new MotorError('Espera a que terminen de montarse los vídeos de esta grabación');
+    const k = (db.prepare('SELECT MAX(variar) AS k FROM motor_versiones WHERE proyecto_id = ?').get(p.id)?.k || 0) + 1;
+    const nombre = v.nombre ? `${v.nombre}-var${k}` : null;
+    const nueva = db.prepare('INSERT INTO motor_versiones (proyecto_id, hook, cuerpo, clip, titulo, nombre, receta, caption, variar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(p.id, v.hook, v.cuerpo, v.clip, v.titulo, nombre, v.receta, v.caption, k).lastInsertRowid;
+    lanzarMontaje(p.id, [nueva]);
+    return proyecto(p.id);
+  }
   // Monta las versiones (en orden, una detrás de otra) y revisa cada archivo
   function lanzarMontaje(pid, nuevas) {
     const p = leer(pid);
@@ -1517,15 +1531,12 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
         } catch (e) { guardar(p.id, { error: `Los captions distintos no han salido (${e.message}): se usa el mismo en todas.` }); }
       }
       const montadas = []; // cortes montados en esta tanda: { vid, clip, ruta, hasta, duracion }
-      // Variar cada versión: la posición de cada vídeo en la grabación (por orden de creación) decide su variación
-      const pistas = p.variar ? p.musica.filter((m) => archivos.existe(m.path)).map((m) => ({ ruta: archivos.ruta(m.path), nombre: m.nombre })) : [];
+      // Versionar: cada copia variada lleva su número (1, 2…), que decide su zoom, encuadre, color y ritmo (sin música)
       try {
         for (const vid of nuevas) {
           const v = db.prepare('SELECT * FROM motor_versiones WHERE id = ?').get(vid);
           if (!v) continue; // descartada mientras tanto
-          const vari = p.variar
-            ? variacion(rows(db.prepare('SELECT id FROM motor_versiones WHERE proyecto_id = ? ORDER BY id'), p.id).findIndex((x) => x.id === vid), { pistas })
-            : null;
+          const vari = v.variar ? variacion(v.variar) : null;
           const tmp = mkdtempSync(path.join(os.tmpdir(), 'jarvis-motor-'));
           try {
             db.prepare("UPDATE motor_versiones SET estado = 'montando' WHERE id = ?").run(vid);
@@ -1748,7 +1759,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
     lanzarMontaje(p.id, [v.id]);
     return proyecto(p.id);
   }
-  // Validar un vídeo y decir qué se hace con él: se queda en la biblioteca, entra en el Reel AI Engine (que lo programa
+  // Validar un vídeo y decir qué se hace con él: se queda en la biblioteca, entra en el Loop Engine (que lo programa
   // cuando haga falta) o lo publicas / programas tú, en el feed o como reel de prueba
   const DESTINOS = ['biblioteca', 'engine', 'programar', 'ahora'];
   const PRUEBAS = { feed: null, manual: 'manual', automatica: 'automatica' };
@@ -1761,7 +1772,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha || ''))) throw new MotorError('Elige el día');
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(hora || ''))) throw new MotorError('Elige la hora');
     }
-    if (destino === 'engine' && !rotacion) throw new MotorError('El Reel AI Engine no está disponible');
+    if (destino === 'engine' && !rotacion) throw new MotorError('El Loop Engine no está disponible');
     if ((destino === 'ahora' || destino === 'programar') && !v.pieza_id) throw new MotorError('Ese vídeo no tiene archivo');
     if (v.pieza_id) jarvis.actualizarPieza(v.pieza_id, { estado: 'listo' });
     const dest = { tipo: destino, cuando: new Date(ahora()).toISOString() };
@@ -1786,9 +1797,45 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
   // programan todos, en el orden de las versiones (sin gancho · título 1, gancho 1 · título 1…), tantos al día como
   // digas, a las horas de la cola del Laboratorio. Entran los que están por revisar y los validados a la biblioteca
   // que aún no tienen fecha ni han salido.
-  function compartirPrueba(proyectoId, { prueba = 'manual', porDia = null, desde = null, horas = null, cuando = 'repartir' } = {}) {
+  function compartirPrueba(proyectoId, { ids = null, ...opciones } = {}) {
+    let vs = compartiblesDe(proyectoId);
+    if (Array.isArray(ids)) {
+      const elegidos = new Set(ids.map(Number));
+      vs = vs.filter((v) => elegidos.has(v.id));
+      if (!vs.length) throw new MotorError('Elige al menos un vídeo');
+    }
+    const r = programarPruebas({ ...opciones, piezas: vs.map((v) => v.pieza_id) });
+    return { ...r, aprobadas: r.n };
+  }
+  // Programar como reels de prueba cualquier contenido (vídeos de la biblioteca o del Laboratorio), en el orden dado:
+  // repartidos por días (cuántos al día y a qué horas) o todos ahora. Si es un vídeo del Laboratorio, queda validado.
+  function programarPruebas({ piezas = [], prueba = 'manual', porDia = null, desde = null, horas = null, cuando = 'repartir' } = {}) {
     if (!['manual', 'automatica'].includes(prueba)) throw new MotorError('Elige cómo pasan al feed los reels de prueba');
-    if (cuando === 'ahora') return publicarPruebasYa(proyectoId, prueba);
+    const lista = [...new Set((Array.isArray(piezas) ? piezas : []).map(Number))].map((id) => piezaDe(id)).filter(Boolean);
+    if (!lista.length) throw new MotorError('Elige al menos un vídeo');
+    const ya = lista.find((pz) => pz.ig_estado === 'publicado' || pz.ig_estado === 'procesando');
+    if (ya) throw new MotorError(`«${ya.titulo}» ya está publicado o publicándose`);
+    const sinVideo = lista.find((pz) => !/^video\//.test(pz.archivos?.[0]?.mime || ''));
+    if (sinVideo) throw new MotorError(`«${sinVideo.titulo}» no es un vídeo: los reels de prueba tienen que serlo`);
+    const deVersion = (pid) => db.prepare('SELECT id FROM motor_versiones WHERE pieza_id = ?').get(pid);
+    const validar = (pid, destino) => { const v = deVersion(pid); if (v) db.prepare("UPDATE motor_versiones SET estado = 'aprobada', destino = ? WHERE id = ?").run(JSON.stringify(destino), v.id); };
+    if (cuando === 'ahora') {
+      if (!publicadorIg) throw new MotorError('Instagram no está conectado: no se pueden publicar ahora');
+      if (lista.length > LIMITE_IG_DIA) throw new MotorError(`Instagram deja publicar ${LIMITE_IG_DIA} al día por la API: comparte como mucho ${LIMITE_IG_DIA} de golpe o repártelos por días`);
+      const fallos = [];
+      let n = 0;
+      for (const pz of lista) {
+        try {
+          jarvis.actualizarPieza(pz.id, { estado: 'listo', ig_prueba: prueba });
+          publicadorIg.publicarAhora(pz.id);
+          validar(pz.id, { tipo: 'ahora', cuando: new Date(ahora()).toISOString(), prueba });
+          n++;
+        } catch (e) { fallos.push(`${pz.titulo}: ${e.message}`); }
+      }
+      alCambiar();
+      if (!n) throw new MotorError(`No se ha podido publicar ninguno. ${fallos[0] || ''}`.trim());
+      return { n, ahora: true, aviso: fallos.length ? `${fallos.length} no se han podido publicar (${fallos[0]})` : null };
+    }
     const c = cola();
     const n = Math.round(Number(porDia ?? c.porDia));
     if (!(n >= 1 && n <= 50)) throw new MotorError('Entre 1 y 50 reels de prueba al día');
@@ -1802,32 +1849,31 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
     const hoyD = hoy();
     const dia0 = desde || hoyD;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dia0)) || dia0 < hoyD) throw new MotorError('Elige desde qué día (hoy o más adelante)');
-    const vs = compartiblesDe(proyectoId);
+    const mias = new Set(lista.map((pz) => pz.id));
     const ocupados = new Map();
-    for (const pz of jarvis.listarPiezas()) if (pz.fecha && pz.hora) { if (!ocupados.has(pz.fecha)) ocupados.set(pz.fecha, new Set()); ocupados.get(pz.fecha).add(pz.hora); }
+    for (const pz of jarvis.listarPiezas()) if (pz.fecha && pz.hora && !mias.has(pz.id)) { if (!ocupados.has(pz.fecha)) ocupados.set(pz.fecha, new Set()); ocupados.get(pz.fecha).add(pz.hora); }
     // Hoy, solo las horas que aún no han pasado (con 10 minutos de margen)
     if (dia0 === hoyD) {
       const m = enMadrid(ahora() + 10 * 60_000);
-      const ya = `${m.hora}:${m.minuto}`;
+      const ya2 = `${m.hora}:${m.minuto}`;
       const u = ocupados.get(hoyD) || new Set();
-      for (const h of hs) if (h <= ya) u.add(h);
+      for (const h of hs) if (h <= ya2) u.add(h);
       ocupados.set(hoyD, u);
     }
-    const plan = planCola({ pendientes: vs.map((v) => v.id), ocupados, desde: dia0, porDia: n, horas: hs });
+    const plan = planCola({ pendientes: lista.map((pz) => pz.id), ocupados, desde: dia0, porDia: n, horas: hs });
     const avisos = [];
     for (const { id, fecha, hora } of plan) {
-      const v = vs.find((x) => x.id === id);
-      jarvis.actualizarPieza(v.pieza_id, { estado: 'listo', fecha, hora, ig_prueba: prueba });
+      jarvis.actualizarPieza(id, { estado: 'listo', fecha, hora, ig_prueba: prueba });
       let aviso = null;
-      if (publicadorIg) { try { publicadorIg.marcar(v.pieza_id, true); } catch (e) { aviso = `Están en el calendario, pero no se publicarán solas: ${e.message}`; } } else aviso = 'Están en el calendario; Instagram no está conectado para publicarlas solas.';
+      if (publicadorIg) { try { publicadorIg.marcar(id, true); } catch (e) { aviso = `Están en el calendario, pero no se publicarán solas: ${e.message}`; } } else aviso = 'Están en el calendario; Instagram no está conectado para publicarlas solas.';
       if (aviso) avisos.push(aviso);
-      db.prepare("UPDATE motor_versiones SET estado = 'aprobada', destino = ? WHERE id = ?").run(JSON.stringify({ tipo: 'programar', cuando: new Date(ahora()).toISOString(), fecha, hora, prueba, aviso }), v.id);
+      validar(id, { tipo: 'programar', cuando: new Date(ahora()).toISOString(), fecha, hora, prueba, aviso });
     }
     alCambiar();
-    return { aprobadas: plan.length, desde: plan[0]?.fecha || null, hasta: plan[plan.length - 1]?.fecha || null, aviso: avisos[0] || null };
+    return { n: plan.length, desde: plan[0]?.fecha || null, hasta: plan[plan.length - 1]?.fecha || null, aviso: avisos[0] || null };
   }
   // Los vídeos montados de una grabación que aún no están publicados, publicándose ni programados (también los que están
-  // en el Reel AI Engine: el Engine publica su propia copia en el feed, así que pueden salir además como reel de prueba)
+  // en el Loop Engine: el Engine publica su propia copia en el feed, así que pueden salir además como reel de prueba)
   function compartiblesDe(proyectoId) {
     const vs = rows(db.prepare("SELECT * FROM motor_versiones WHERE proyecto_id = ? AND estado IN ('lista', 'aprobada') ORDER BY titulo, hook, id"), Number(proyectoId))
       .filter((v) => {
@@ -1838,30 +1884,11 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
     if (!vs.length) throw new MotorError('No hay vídeos montados sin publicar ni programar en esta grabación');
     return vs;
   }
-  // Todos de golpe: se publican ya, uno detrás de otro (Instagram los procesa de uno en uno)
-  function publicarPruebasYa(proyectoId, prueba) {
-    if (!publicadorIg) throw new MotorError('Instagram no está conectado: no se pueden publicar ahora');
-    const vs = compartiblesDe(proyectoId);
-    if (vs.length > LIMITE_IG_DIA) throw new MotorError(`Instagram deja publicar ${LIMITE_IG_DIA} al día por la API: comparte como mucho ${LIMITE_IG_DIA} de golpe o repártelos por días`);
-    const fallos = [];
-    let enviadas = 0;
-    for (const v of vs) {
-      try {
-        jarvis.actualizarPieza(v.pieza_id, { estado: 'listo', ig_prueba: prueba });
-        publicadorIg.publicarAhora(v.pieza_id);
-        db.prepare("UPDATE motor_versiones SET estado = 'aprobada', destino = ? WHERE id = ?").run(JSON.stringify({ tipo: 'ahora', cuando: new Date(ahora()).toISOString(), prueba }), v.id);
-        enviadas++;
-      } catch (e) { fallos.push(`${v.nombre || `vídeo ${v.id}`}: ${e.message}`); }
-    }
-    alCambiar();
-    if (!enviadas) throw new MotorError(`No se ha podido publicar ninguno. ${fallos[0] || ''}`.trim());
-    return { aprobadas: enviadas, ahora: true, aviso: fallos.length ? `${fallos.length} no se han podido publicar (${fallos[0]})` : null };
-  }
-  // Meter un vídeo en el Reel AI Engine (o sacarlo) sin tocar lo demás: aunque ya haya salido o esté programado como reel
+  // Meter un vídeo en el Loop Engine (o sacarlo) sin tocar lo demás: aunque ya haya salido o esté programado como reel
   // de prueba. El Engine publica su propia copia, en el feed, cuando le toque.
   const enEngine = () => { try { return new Set(rows(db.prepare('SELECT pieza_id FROM rotacion_fondo WHERE pieza_id IS NOT NULL')).map((r) => r.pieza_id)); } catch { return new Set(); } };
   function alEngine(id, { si = true } = {}) {
-    if (!rotacion) throw new MotorError('El Reel AI Engine no está disponible');
+    if (!rotacion) throw new MotorError('El Loop Engine no está disponible');
     const v = version(id);
     if (v.estado !== 'lista' && v.estado !== 'aprobada') throw new MotorError('Ese vídeo aún no está montado');
     if (!v.pieza_id || !piezaDe(v.pieza_id)) throw new MotorError('Ese vídeo no tiene archivo');
@@ -1979,6 +2006,7 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
         id: v.id, hook: v.hook, cuerpo: v.cuerpo, clip: v.clip, titulo: v.titulo, nombre: v.nombre, etiqueta: etiquetaDe(p, v), estado: v.estado, error: v.error,
         caption: v.caption || null, revision: json(v.revision, null), receta: json(v.receta, null), destino: json(v.destino, null),
         enEngine: Boolean(v.pieza_id && engine.has(v.pieza_id)),
+        variar: v.variar || null,
         pieza: pz ? { id: pz.id, titulo: pz.titulo, fecha: pz.fecha, hora: pz.hora, estado: pz.estado, ig_estado: pz.ig_estado || null, ig_prueba: pz.ig_prueba || null, ig_permalink: pz.ig_permalink || null, archivo: pz.archivos?.[0] || null } : null,
       };
     });
@@ -2019,5 +2047,5 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
   // Para La Oficina: lo que está en marcha (t = transcribiendo, c = sacando clips, v = montando)
   const actividad = () => [...enMarcha].map((k) => ({ que: { t: 'transcribiendo', c: 'sacando clips', v: 'montando vídeos', e: 'escribiendo captions', l: 'escribiendo captions', g: 'buscando ganchos' }[k[0]], proyecto: (() => { try { return leer(k.slice(1)).nombre; } catch { return null; } })() }));
 
-  return { actividad, estado, crear, actualizar, borrar, transcribir, sacarClips, escribirCaptions, sacarGanchos, crearVersiones, aprobar, aprobarTodas, alEngine, descartar, editarVersion, palabras: palabrasDe, cola, ponerCola, programar, resumenCola, proyecto, firma, ponerFirma };
+  return { actividad, estado, crear, actualizar, borrar, transcribir, sacarClips, escribirCaptions, sacarGanchos, crearVersiones, versionar, aprobar, aprobarTodas, alEngine, programarPruebas, descartar, editarVersion, palabras: palabrasDe, cola, ponerCola, programar, resumenCola, proyecto, firma, ponerFirma };
 }

@@ -415,82 +415,130 @@ export function EditarVideo({ p, d, v, cerrar, hacer }) {
 // ---------- Validar: qué se hace con el vídeo ----------
 
 const manana = () => { const f = new Date(Date.now() + 86400_000); return f.toLocaleDateString('sv-SE'); };
+const hoyLocal = () => new Date().toLocaleDateString('sv-SE');
 export const PRUEBAS = [
-  { id: 'feed', nombre: 'En el feed', ayuda: 'Un reel normal: lo ven todos.' },
   { id: 'manual', nombre: 'Reel de prueba · lo paso yo', ayuda: 'Solo lo ven quienes no te siguen; si va bien, lo pasas al feed desde la app.' },
   { id: 'automatica', nombre: 'Reel de prueba · automático', ayuda: 'Instagram lo pasa al feed solo si funciona bien.' },
 ];
 
-export function Validar({ ids, todos = false, ig, cerrar, hacer, onHecho = () => {}, inicial = 'biblioteca', cola = null }) {
+// Cómo y cuándo salen los reels de prueba (el Laboratorio y Loop Engine → Reels de prueba): todos ahora o repartidos
+// por días (desde qué día, cuántos al día y a qué horas) y quién los pasa al feed
+export const pruebasInicial = (cola) => ({ cuando: 'repartir', fecha: hoyLocal(), porDia: cola?.porDia || 3, horasTxt: null, prueba: 'manual' });
+export function cuerpoPruebas(o, cola) {
+  if (o.cuando === 'ahora') return { cuando: 'ahora', prueba: o.prueba };
+  const horas = (o.horasTxt ?? horasPruebas(o.porDia, cola?.horas || []).join(', ')).split(/[\s,;]+/).filter(Boolean);
+  return { cuando: 'repartir', prueba: o.prueba, porDia: o.porDia, desde: o.fecha, horas };
+}
+export function FormPruebas({ o, setO, cola, ig }) {
+  const poner = (c) => setO({ ...o, ...c });
+  const horasVer = o.horasTxt ?? horasPruebas(o.porDia, cola?.horas || []).join(', ');
+  return (
+    <>
+      <div className="me-fila">
+        {[['repartir', 'Repartidos por días'], ['ahora', 'Todos ahora']].map(([id, nombre]) => <button key={id} type="button" className={`chip${o.cuando === id ? ' on' : ''}`} onClick={() => poner({ cuando: id })}>{nombre}</button>)}
+      </div>
+      {o.cuando === 'ahora' ? <small className="t-dim">Se publican ya, uno detrás de otro (Instagram los procesa de uno en uno: tardan unos minutos cada uno). Instagram deja publicar 50 al día por la API.</small> : <>
+        <div className="me-fila mp-cuando">
+          <label className="mp-campo"><span className="label">Desde el día</span><input className="campo" type="date" value={o.fecha} min={hoyLocal()} onChange={(ev) => poner({ fecha: ev.target.value })} /></label>
+          <label className="mp-campo"><span className="label">Cuántos al día</span><input className="campo" type="number" min={1} max={50} value={o.porDia} onChange={(ev) => poner({ porDia: Number(ev.target.value), horasTxt: null })} /></label>
+        </div>
+        <label className="mp-campo"><span className="label">A qué horas</span><input className="campo" value={horasVer} onChange={(ev) => poner({ horasTxt: ev.target.value })} placeholder="09:00, 13:00, 18:00" /></label>
+        <small className="t-dim">{(cola?.horas?.length || 0) >= o.porDia ? 'Las horas de la cola del Laboratorio.' : 'Repartidas entre las 8:00 y las 23:00.'} Puedes cambiarlas: una por reel al día, separadas por comas.</small>
+      </>}
+      <div className="mp-campo">
+        <span className="label">Cómo pasan al feed</span>
+        <div className="mp-pruebas">{PRUEBAS.map((x) => <label key={x.id} className={`mp-prueba${o.prueba === x.id ? ' on' : ''}`}><input type="radio" checked={o.prueba === x.id} onChange={() => poner({ prueba: x.id })} /><span><b>{x.nombre}</b><small>{x.ayuda}</small></span></label>)}</div>
+        {!ig?.disponible && <small className="motor-err">Instagram no está conectado: quedarán en el calendario, pero no se publicarán solos.</small>}
+      </div>
+    </>
+  );
+}
+
+// Validar un vídeo (o varios) y decir qué se hace con él. Con `elegibles` (al compartir como reels de prueba), eliges cuáles.
+export function Validar({ ids, todos = false, ig, cerrar, hacer, onHecho = () => {}, inicial = 'biblioteca', cola = null, elegibles = null }) {
   const [destino, setDestino] = useState(inicial);
-  const [fecha, setFecha] = useState(inicial === 'pruebas' ? new Date().toLocaleDateString('sv-SE') : manana());
+  const [fecha, setFecha] = useState(manana());
   const [hora, setHora] = useState('10:00');
-  const [prueba, setPrueba] = useState('manual');
-  const [porDia, setPorDia] = useState(cola?.porDia || 3);
-  const [cuando, setCuando] = useState('repartir'); // reels de prueba: repartidos por días o todos ahora
-  const [horasTxt, setHorasTxt] = useState(null); // null: las que tocan (las de la cola, o repartidas si no llegan)
-  const horasVer = horasTxt ?? horasPruebas(porDia, cola?.horas || []).join(', ');
+  const [pr, setPr] = useState(() => pruebasInicial(cola)); // reels de prueba (varios)
+  const [una, setUna] = useState({ cuando: 'programar', prueba: 'manual' }); // un vídeo como reel de prueba
+  const [elegidos, setElegidos] = useState(() => new Set((elegibles || []).map((v) => v.id)));
   const OPCIONES = [
-    ...(todos ? [{ id: 'pruebas', icon: 'publish', nombre: 'Compartir como reels de prueba', ayuda: 'Todos como reels de prueba (solo los ven quienes no te siguen), en el orden de las versiones: repartidos por días o todos ahora. JARVIS los publica solos.' }] : []),
-    { id: 'biblioteca', icon: 'folder', nombre: 'Guardarlo en la biblioteca', ayuda: 'Queda listo en Reel AI Engine → Biblioteca, sin fecha. Lo publicas cuando quieras.' },
-    { id: 'engine', icon: 'layers', nombre: 'Al Reel AI Engine', ayuda: 'Entra en la rotación y el Engine lo programa cuando haga falta. Después puedes compartirlo también como reel de prueba.' },
+    ...(todos ? [{ id: 'pruebas', icon: 'publish', nombre: 'Compartir como reels de prueba', ayuda: 'Los que elijas, como reels de prueba (solo los ven quienes no te siguen), en el orden de las versiones: repartidos por días o todos ahora. JARVIS los publica solos.' }] : []),
+    { id: 'biblioteca', icon: 'folder', nombre: 'Guardarlo en la biblioteca', ayuda: 'Queda listo en Contenido → Biblioteca, sin fecha. Lo publicas cuando quieras.' },
+    { id: 'engine', icon: 'refresh', nombre: 'Al Loop Engine', ayuda: 'Entra en la publicación diaria y el Loop Engine lo programa cuando haga falta. Después puedes compartirlo también como reel de prueba.' },
     ...(todos ? [] : [
-      { id: 'programar', icon: 'calendar', nombre: 'Programarlo yo', ayuda: 'Eliges el día y la hora; JARVIS lo publica solo.' },
-      { id: 'ahora', icon: 'publish', nombre: 'Publicarlo ahora', ayuda: 'Sale ya en Instagram.' },
+      { id: 'prueba', icon: 'play', nombre: 'Como reel de prueba', ayuda: 'Solo lo ven quienes no te siguen. Ahora o el día y la hora que elijas.' },
+      { id: 'programar', icon: 'calendar', nombre: 'Programarlo yo (en el feed)', ayuda: 'Eliges el día y la hora; JARVIS lo publica solo.' },
+      { id: 'ahora', icon: 'publish', nombre: 'Publicarlo ahora (en el feed)', ayuda: 'Sale ya en Instagram.' },
     ]),
   ];
-  const conIg = destino === 'programar' || destino === 'ahora';
+  const conFecha = destino === 'programar' || (destino === 'prueba' && una.cuando === 'programar');
   const enviar = async () => {
-    const body = destino === 'pruebas' ? (cuando === 'ahora' ? { destino, prueba: prueba === 'feed' ? 'manual' : prueba, cuando } : { destino, prueba: prueba === 'feed' ? 'manual' : prueba, porDia, desde: fecha, horas: horasVer.split(/[\s,;]+/).filter(Boolean) }) : { destino, fecha, hora, prueba };
+    let body;
+    if (destino === 'pruebas') body = { destino, ...cuerpoPruebas(pr, cola), ...(elegibles ? { ids: elegibles.filter((v) => elegidos.has(v.id)).map((v) => v.id) } : {}) };
+    else if (destino === 'prueba') body = una.cuando === 'ahora' ? { destino: 'ahora', prueba: una.prueba } : { destino: 'programar', fecha, hora, prueba: una.prueba };
+    else body = { destino, fecha, hora, prueba: 'feed' };
     const url = todos ? todos : `/api/motor/versiones/${ids[0]}/aprobar`;
-    const r = await hacer(() => api(url, { method: 'POST', body }), (x) => x?.aviso || (destino === 'biblioteca' ? `${todos ? `${x.aprobadas} vídeos validados` : 'Validado'}: en la biblioteca.` : destino === 'engine' ? `${todos ? `${x.aprobadas} vídeos` : 'Validado'}: ya está en el Reel AI Engine.` : destino === 'programar' ? `Programado el ${fecha.slice(8)}/${fecha.slice(5, 7)} a las ${hora}.` : destino === 'pruebas' && x.ahora ? `${x.aprobadas} reels de prueba publicándose en Instagram, uno detrás de otro.` : destino === 'pruebas' ? `${x.aprobadas} reels de prueba programados${x.desde ? ` del ${x.desde.slice(8)}/${x.desde.slice(5, 7)} al ${x.hasta.slice(8)}/${x.hasta.slice(5, 7)}` : ''}: los verás en el calendario.` : 'Publicándose en Instagram…'));
+    const real = body.destino;
+    const r = await hacer(() => api(url, { method: 'POST', body }), (x) => x?.aviso || (real === 'biblioteca' ? `${todos ? `${x.aprobadas} vídeos validados` : 'Validado'}: en la biblioteca.` : real === 'engine' ? `${todos ? `${x.aprobadas} vídeos` : 'Validado'}: ya está en el Loop Engine.` : real === 'programar' ? `Programado el ${fecha.slice(8)}/${fecha.slice(5, 7)} a las ${hora}${body.prueba !== 'feed' ? ' como reel de prueba' : ''}.` : real === 'pruebas' && x.ahora ? `${x.aprobadas} reels de prueba publicándose en Instagram, uno detrás de otro.` : real === 'pruebas' ? `${x.aprobadas} reels de prueba programados${x.desde ? ` del ${x.desde.slice(8)}/${x.desde.slice(5, 7)} al ${x.hasta.slice(8)}/${x.hasta.slice(5, 7)}` : ''}: los verás en el calendario.` : 'Publicándose en Instagram…'));
     if (r) { onHecho(); cerrar(); }
   };
+  const nElegidos = elegibles ? elegibles.filter((v) => elegidos.has(v.id)).length : null;
+  const marcar = (id) => setElegidos((s0) => { const s1 = new Set(s0); if (s1.has(id)) s1.delete(id); else s1.add(id); return s1; });
+  const sinElegir = destino === 'pruebas' && elegibles && !nElegidos;
   return (
     <Ventana
       titulo={todos ? (destino === 'pruebas' ? 'Compartir los vídeos como reels de prueba' : 'Validar todos los vídeos por revisar') : 'Validar el vídeo'}
       cerrar={cerrar}
-      pie={(<><button className="btn btn-sec" onClick={cerrar}>Cancelar</button><button className="btn" disabled={destino === 'programar' && (!fecha || !hora)} onClick={enviar}><Icon name="check" size={14} />{destino === 'ahora' ? 'Validar y publicar' : destino === 'programar' ? 'Validar y programar' : destino === 'pruebas' ? (cuando === 'ahora' ? 'Publicar todos ahora' : 'Compartir como reels de prueba') : 'Validar'}</button></>)}
+      pie={(<><button className="btn btn-sec" onClick={cerrar}>Cancelar</button><button className="btn" disabled={(conFecha && (!fecha || !hora)) || sinElegir} onClick={enviar}><Icon name="check" size={14} />{destino === 'ahora' || (destino === 'prueba' && una.cuando === 'ahora') ? 'Validar y publicar' : conFecha ? 'Validar y programar' : destino === 'pruebas' ? (pr.cuando === 'ahora' ? `Publicar ${nElegidos ?? 'todos'} ahora` : `Compartir ${nElegidos ?? ''} como reels de prueba`.replace('  ', ' ')) : 'Validar'}</button></>)}
     >
-      <div className="mp-destinos">
-        {OPCIONES.map((o) => (
-          <button key={o.id} type="button" className={`mp-destino${destino === o.id ? ' on' : ''}`} onClick={() => setDestino(o.id)}>
-            <Icon name={o.icon} size={18} /><span><b>{o.nombre}</b><small>{o.ayuda}</small></span>
-          </button>
-        ))}
-      </div>
-      {destino === 'programar' && (
-        <div className="me-fila mp-cuando">
-          <label className="mp-campo"><span className="label">Día</span><input className="campo" type="date" value={fecha} min={new Date().toLocaleDateString('sv-SE')} onChange={(ev) => setFecha(ev.target.value)} /></label>
-          <label className="mp-campo"><span className="label">Hora</span><input className="campo" type="time" value={hora} onChange={(ev) => setHora(ev.target.value)} /></label>
+      {!(todos && inicial === 'pruebas') && (
+        <div className="mp-destinos">
+          {OPCIONES.map((o) => (
+            <button key={o.id} type="button" className={`mp-destino${destino === o.id ? ' on' : ''}`} onClick={() => setDestino(o.id)}>
+              <Icon name={o.icon} size={18} /><span><b>{o.nombre}</b><small>{o.ayuda}</small></span>
+            </button>
+          ))}
         </div>
       )}
-      {destino === 'pruebas' && (
+      {destino === 'prueba' && (
         <>
           <div className="me-fila">
-            {[['repartir', 'Repartidos por días'], ['ahora', 'Todos ahora']].map(([id, nombre]) => <button key={id} type="button" className={`chip${cuando === id ? ' on' : ''}`} onClick={() => setCuando(id)}>{nombre}</button>)}
+            {[['programar', 'El día y la hora que elija'], ['ahora', 'Ahora']].map(([id, nombre]) => <button key={id} type="button" className={`chip${una.cuando === id ? ' on' : ''}`} onClick={() => setUna({ ...una, cuando: id })}>{nombre}</button>)}
           </div>
-          {cuando === 'ahora' ? <small className="t-dim">Se publican ya, todos, uno detrás de otro (Instagram los procesa de uno en uno: tardan unos minutos cada uno). Instagram deja publicar 50 al día por la API.</small> : <>
-          <div className="me-fila mp-cuando">
-            <label className="mp-campo"><span className="label">Desde el día</span><input className="campo" type="date" value={fecha} min={new Date().toLocaleDateString('sv-SE')} onChange={(ev) => setFecha(ev.target.value)} /></label>
-            <label className="mp-campo"><span className="label">Cuántos al día</span><input className="campo" type="number" min={1} max={50} value={porDia} onChange={(ev) => { setPorDia(Number(ev.target.value)); setHorasTxt(null); }} /></label>
-          </div>
-          <label className="mp-campo"><span className="label">A qué horas</span><input className="campo" value={horasVer} onChange={(ev) => setHorasTxt(ev.target.value)} placeholder="09:00, 13:00, 18:00" /></label>
-          <small className="t-dim">{(cola?.horas?.length || 0) >= porDia ? 'Las horas de la cola del Laboratorio.' : 'Repartidas entre las 8:00 y las 23:00.'} Puedes cambiarlas: una por reel al día, separadas por comas.</small>
-          </>}
           <div className="mp-campo">
-            <span className="label">Cómo pasan al feed</span>
-            <div className="mp-pruebas">{PRUEBAS.filter((x) => x.id !== 'feed').map((x) => <label key={x.id} className={`mp-prueba${(prueba === 'feed' ? 'manual' : prueba) === x.id ? ' on' : ''}`}><input type="radio" name="prueba" checked={(prueba === 'feed' ? 'manual' : prueba) === x.id} onChange={() => setPrueba(x.id)} /><span><b>{x.nombre}</b><small>{x.ayuda}</small></span></label>)}</div>
-            {!ig?.disponible && <small className="motor-err">Instagram no está conectado: quedarán en el calendario, pero no se publicarán solos.</small>}
+            <span className="label">Cómo pasa al feed</span>
+            <div className="mp-pruebas">{PRUEBAS.map((x) => <label key={x.id} className={`mp-prueba${una.prueba === x.id ? ' on' : ''}`}><input type="radio" checked={una.prueba === x.id} onChange={() => setUna({ ...una, prueba: x.id })} /><span><b>{x.nombre}</b><small>{x.ayuda}</small></span></label>)}</div>
           </div>
         </>
       )}
-      {conIg && (
-        <div className="mp-campo">
-          <span className="label">Dónde sale</span>
-          <div className="mp-pruebas">{PRUEBAS.map((x) => <label key={x.id} className={`mp-prueba${prueba === x.id ? ' on' : ''}`}><input type="radio" name="prueba" checked={prueba === x.id} onChange={() => setPrueba(x.id)} /><span><b>{x.nombre}</b><small>{x.ayuda}</small></span></label>)}</div>
-          {!ig?.disponible && <small className="motor-err">Instagram no está conectado: {destino === 'ahora' ? 'no se puede publicar ahora' : 'quedará en el calendario, pero no se publicará solo'}.</small>}
+      {conFecha && (
+        <div className="me-fila mp-cuando">
+          <label className="mp-campo"><span className="label">Día</span><input className="campo" type="date" value={fecha} min={hoyLocal()} onChange={(ev) => setFecha(ev.target.value)} /></label>
+          <label className="mp-campo"><span className="label">Hora</span><input className="campo" type="time" value={hora} onChange={(ev) => setHora(ev.target.value)} /></label>
         </div>
+      )}
+      {(destino === 'ahora' || destino === 'programar' || destino === 'prueba') && !ig?.disponible && <small className="motor-err">Instagram no está conectado: {destino === 'ahora' || una.cuando === 'ahora' ? 'no se puede publicar ahora' : 'quedará en el calendario, pero no se publicará solo'}.</small>}
+      {destino === 'pruebas' && (
+        <>
+          {elegibles && (
+            <div className="mp-campo">
+              <span className="label">Cuáles ({nElegidos} de {elegibles.length})
+                <button type="button" className="link-btn" onClick={() => setElegidos(new Set(nElegidos === elegibles.length ? [] : elegibles.map((v) => v.id)))}>{nElegidos === elegibles.length ? 'Ninguno' : 'Todos'}</button>
+              </span>
+              <div className="mp-elegir">
+                {elegibles.map((v) => (
+                  <label key={v.id} className={`mp-elegible${elegidos.has(v.id) ? ' on' : ''}`}>
+                    <input type="checkbox" checked={elegidos.has(v.id)} onChange={() => marcar(v.id)} />
+                    {urlMiniatura(v.pieza?.archivo) ? <img src={urlMiniatura(v.pieza.archivo)} alt="" loading="lazy" /> : <span className="mp-elegible-sin"><Icon name="play" size={12} /></span>}
+                    <span><b>{v.etiqueta}</b><small>{unaLinea(v.receta?.titulo || v.pieza?.titulo || '')}</small></span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+          <FormPruebas o={pr} setO={setPr} cola={cola} ig={ig} />
+        </>
       )}
     </Ventana>
   );
@@ -504,6 +552,6 @@ export function textoDestino(v) {
   if (z?.ig_estado === 'error') return { texto: 'Error al publicar en Instagram', mal: true };
   const d = v.destino;
   if (z?.fecha) return { texto: `Programado ${z.fecha.slice(8)}/${z.fecha.slice(5, 7)}${z.hora ? ` · ${z.hora}` : ''} · ${z.ig_prueba ? 'reel de prueba' : 'feed'}` };
-  if (d?.tipo === 'engine') return { texto: 'En el Reel AI Engine' };
+  if (d?.tipo === 'engine') return { texto: 'En el Loop Engine' };
   return { texto: 'En la biblioteca' };
 }

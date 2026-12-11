@@ -351,10 +351,10 @@ export function EditorContenido({ pieza, carpetas, ig, onClose, onGuardado, onVi
           {!soloStory && (padre || pieza.origen_ref || derivadas.length > 0 || (!nueva && onDerivada)) && (
             <div className="origen-pieza">
               {padre && <span>Sale de <button type="button" className="link-btn" onClick={() => onAbrir?.(padre)}>«{padre.titulo}»</button></span>}
-              {!padre && pieza.origen_ref && !marca && <span>Sale de {pieza.origen_ref.replace(/^laboratorio:/, 'Laboratorio · ').replace(/^rotacion:\d+$/, 'el Reel AI Engine')}</span>}
+              {!padre && pieza.origen_ref && !marca && <span>Sale de {pieza.origen_ref.replace(/^laboratorio:/, 'Laboratorio · ').replace(/^rotacion:\d+$/, 'el Loop Engine')}</span>}
               {marca && (
                 <span className="editor-marca">
-                  Del Reel AI Engine ·
+                  Del Loop Engine ·
                   <select className="chip" value={marca.contenido || ''} title={marca.contenidoFijo ? 'Lo has dicho tú' : marca.contenido ? 'Lo ha puesto JARVIS: cámbialo si se ha equivocado' : 'JARVIS aún no lo ha mirado'} onChange={(e) => e.target.value && onMarca?.({ tipo: e.target.value })}>
                     {!marca.contenido && <option value="">Tipo: sin mirar</option>}
                     {Object.entries(TIPOS_CONTENIDO).map(([k, t]) => <option key={k} value={k}>{t.largo}</option>)}

@@ -41,7 +41,8 @@ export default function App() {
 
   let vista;
   if (tab === 'inicio') vista = <Inicio />;
-  else if (tab === 'contenido') vista = <Contenido onCaptura={setCaptura} />;
+  else if (tab === 'contenido') vista = <Contenido key="contenido" onCaptura={setCaptura} />;
+  else if (tab === 'loop') vista = <Contenido key="loop" modo="loop" onCaptura={setCaptura} />;
   else if (tab === 'estrategia') vista = <Estrategia />;
   else if (tab === 'laboratorio') vista = <Laboratorio />;
   else if (tab === 'chat') vista = <Chat pendiente={pendiente} onConsumido={() => setPendiente(null)} />;

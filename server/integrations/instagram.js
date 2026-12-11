@@ -9,7 +9,7 @@ import { createWindsor, mediaDeWindsor, normalizarFecha, ETIQUETAS, INSTANTANEAS
 
 export const PERMISOS = [
   'instagram_basic', 'instagram_manage_insights', 'instagram_content_publish', 'pages_show_list', 'pages_read_engagement',
-  'business_management', 'ads_read', 'ads_management',
+  'business_management', 'ads_read', 'ads_management', 'instagram_manage_contents',
 ];
 
 const CAMPOS_MEDIA = 'id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count';
@@ -379,6 +379,23 @@ export function createInstagram({ db, vault, env = process.env, fetchImpl = fetc
     return m;
   }
 
+  // Borrar una publicación tuya de Instagram (p. ej. un reel de prueba que no ha funcionado). Meta solo lo deja con
+  // Instagram conectado por Facebook y el permiso instagram_manage_contents: si falta, hay que volver a conectar.
+  async function borrarMedia(id) {
+    const c = conexion();
+    if (!c?.token || !c?.igUserId) throw Object.assign(new Error('Instagram no está conectado con Facebook (Instagram → Conectar).'), { publico: true });
+    const g = createGraph({ token: c.token, fetchImpl });
+    try { await g.del(String(id)); }
+    catch (e) {
+      if (e instanceof MetaError && e.caducado) { marcarCaducada(e.message); throw Object.assign(new Error(e.message), { publico: true }); }
+      const permiso = e instanceof MetaError && ([10, 200].includes(Number(e.codigo)) || /permission|permiso/i.test(e.message));
+      throw Object.assign(new Error(permiso ? 'Meta no deja borrarlo todavía: vuelve a conectar Instagram (Instagram → Conectar) y acepta el permiso para gestionar tu contenido.' : `Instagram no lo ha borrado: ${e.message}`), { publico: true, permiso });
+    }
+    db.prepare('DELETE FROM ig_media WHERE id = ?').run(String(id));
+    alCambiar();
+    return { ok: true };
+  }
+
   // Las stories que siguen publicadas (las de las últimas 24 h), para descargarlas antes de que desaparezcan.
   // media_url es un enlace temporal de Instagram: se descarga tal cual, sin token.
   async function stories() {
@@ -409,7 +426,7 @@ export function createInstagram({ db, vault, env = process.env, fetchImpl = fetc
     return m.media_url || null;
   }
 
-  return { stories, publicacion, videoDe, estado, urlConexion, canjearCodigo, conectarConToken, cambiarCuenta, desconectar, marcarCaducada, sincronizar, transcribirPendientes, sinTema, etiquetar, temas, resumen, conexion };
+  return { stories, borrarMedia, publicacion, videoDe, estado, urlConexion, canjearCodigo, conectarConToken, cambiarCuenta, desconectar, marcarCaducada, sincronizar, transcribirPendientes, sinTema, etiquetar, temas, resumen, conexion };
 }
 
 // Todas las métricas de cuenta e historias que trae Windsor, para el periodo (función pura)

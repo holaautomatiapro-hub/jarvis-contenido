@@ -10,18 +10,27 @@ import { FichaReferencia, esReferencia } from './contenido/FichaReferencia.jsx';
 import { LeadMagnetsBiblioteca } from './contenido/LeadMagnetsBiblioteca.jsx';
 import ProgramarStories from './contenido/ProgramarStories.jsx';
 import Rotacion from './contenido/Rotacion.jsx';
+import ReelsPrueba from './contenido/ReelsPrueba.jsx';
 
-const VISTAS = [
-  { id: 'calendario', label: 'Calendario', icon: 'calendar' },
-  { id: 'biblioteca', label: 'Biblioteca', icon: 'book' },
-  { id: 'rotacion', label: 'Engine', icon: 'bolt' },
-];
-const vistaGuardada = () => { try { const v = localStorage.getItem('contenido_vista'); return VISTAS.some((x) => x.id === v) ? v : 'calendario'; } catch { return 'calendario'; } };
+// Contenido: el calendario y la biblioteca. Loop Engine: el mismo calendario, la publicación diaria (el contenido
+// reciclado en bucle) y los reels de prueba.
+const VISTAS_DE = {
+  contenido: [
+    { id: 'calendario', label: 'Calendario', icon: 'calendar' },
+    { id: 'biblioteca', label: 'Biblioteca', icon: 'book' },
+  ],
+  loop: [
+    { id: 'calendario', label: 'Calendario', icon: 'calendar' },
+    { id: 'rotacion', label: 'Publicación diaria', icon: 'bolt' },
+    { id: 'pruebas', label: 'Reels de prueba', icon: 'play' },
+  ],
+};
+const vistaGuardada = (modo, VISTAS) => { try { const v = localStorage.getItem(`${modo}_vista`); return VISTAS.some((x) => x.id === v) ? v : VISTAS[modo === 'loop' ? 1 : 0].id; } catch { return 'calendario'; } };
 
-// Todo el contenido en un sitio: el calendario, la biblioteca y el Reel AI Engine.
-export default function Contenido() {
+export default function Contenido({ modo = 'contenido' }) {
+  const VISTAS = VISTAS_DE[modo] || VISTAS_DE.contenido;
   const [data, recargar, errorCarga, setData] = useRecurso('/api/contenido', null);
-  const [vista, setVistaEstado] = useState(vistaGuardada);
+  const [vista, setVistaEstado] = useState(() => vistaGuardada(modo, VISTAS));
   const [dia, setDia] = useState(hoyIso);
   const [editando, setEditando] = useState(null);
   const [programando, setProgramando] = useState(null);
@@ -30,18 +39,18 @@ export default function Contenido() {
   const [aviso, setAviso] = useState('');
   const [girando, setGirando] = useState(false);
 
-  const setVista = (v) => { setVistaEstado(v); try { localStorage.setItem('contenido_vista', v); } catch { /* sin localStorage */ } };
+  const setVista = (v) => { setVistaEstado(v); try { localStorage.setItem(`${modo}_vista`, v); } catch { /* sin localStorage */ } };
   const piezas = useMemo(() => data?.piezas || [], [data]);
   // Desde «Trabajando en…»: abrir la pieza (p. ej. la de la portada que se acaba de hacer)
   useIr((d) => {
-    if (d.tab !== 'contenido' || !d.pieza) return d.tab === 'contenido';
+    if (d.tab !== modo || !d.pieza) return d.tab === modo;
     const p = piezas.find((x) => x.id === d.pieza);
     if (!p) return false;
     setEditando(p);
     return true;
   });
   const carpetas = data?.carpetas || [];
-  // Del Reel AI Engine: qué publicaciones son de clientes hablando y de quién
+  // Del Loop Engine: qué publicaciones son de clientes hablando y de quién
   const [marcas, recargarMarcas] = useRecurso('/api/rotacion/marcas', null);
   const marcaDe = useCallback((p) => {
     const m = String(p?.origen_ref || '').match(/^rotacion:(\d+)$/);
@@ -117,6 +126,7 @@ export default function Contenido() {
       {vista === 'biblioteca' && <Biblioteca piezas={biblioteca} publicados={publicados} carpetas={carpetas} onAbrir={setEditando} onProgramar={(p) => setProgramando({ p })} onRepublicar={republicar} recargar={recargar} />}
       {vista === 'biblioteca' && <LeadMagnetsBiblioteca />}
       {vista === 'rotacion' && <Rotacion />}
+      {vista === 'pruebas' && <ReelsPrueba />}
 
       {editando && esReferencia(editando) && !editando.comoPieza && <FichaReferencia key={`ref-${editando.id}`} pieza={editando} onClose={() => { setEditando(null); recargar(); }} onGuardado={recargar} onEditar={() => setEditando({ ...editando, comoPieza: true })} />}
       {editando && (!esReferencia(editando) || editando.comoPieza) && <EditorContenido key={editando.id || `nuevo-${editando.padre_id || ''}`} pieza={editando} carpetas={carpetas} ig={data?.instagram} piezas={piezas} pilares={data?.pilares || []} onAbrir={setEditando} onDerivada={setEditando} onClose={() => setEditando(null)} onGuardado={recargar} onVisor={abrirVisor} onRepublicar={republicar} nav={navDe(editando)} marca={marcaDe(editando)} onMarca={(c) => cambiarMarca(editando, c)} />}

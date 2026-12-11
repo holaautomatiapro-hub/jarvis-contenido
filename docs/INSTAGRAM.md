@@ -47,7 +47,7 @@ Lo que Windsor **no** sustituye: la pestaña **Competencia** y la Ad Library de 
    http://localhost:3333/api/instagram/callback
    ```
 3. Si el producto es **para empresas**, crea una **Configuración** con estos permisos y copia su **ID de configuración**:
-   `instagram_basic`, `instagram_manage_insights`, `instagram_content_publish`, `pages_show_list`, `pages_read_engagement`, `business_management`, `ads_read`, `ads_management`.
+   `instagram_basic`, `instagram_manage_insights`, `instagram_content_publish`, `pages_show_list`, `pages_read_engagement`, `business_management`, `ads_read`, `ads_management`, `instagram_manage_contents` (este último, para borrar reels de prueba desde JARVIS).
    (`instagram_content_publish` es para publicar desde JARVIS más adelante: pedirlo ahora evita tener que reconectar.)
 
 ### 3. Copia las claves en `.env`
@@ -350,27 +350,26 @@ y se acuerda del paso en el que te quedaste en cada grabación:
      vuelve a montar solo ese vídeo (si solo cambias el caption, no hace falta montarlo).
    - **Eliminarlo** (papelera).
    - **Validarlo** («lo veo bien») y elegir qué se hace con él: **guardarlo en la biblioteca** (listo, sin fecha),
-     **mandarlo al Reel AI Engine** (entra en la rotación y el Engine lo programa cuando haga falta), **programarlo tú**
-     (día y hora) o **publicarlo ahora**. Si lo publicas o programas, eliges **dónde sale:** en el feed, como reel de
-     prueba que pasas tú al feed o como reel de prueba automático. Luego se ve su estado (en la biblioteca, en el
-     Engine, programado, publicado con enlace) y lo puedes cambiar con «Cambiar destino».
+     **mandarlo al Loop Engine** (entra en la rotación y el Engine lo programa cuando haga falta), **programarlo tú**
+     (día y hora, en el feed), **publicarlo ahora** (en el feed) o **como reel de prueba** (ahora o el día y la hora
+     que elijas; lo pasas tú al feed o Instagram solo si funciona). Luego se ve su estado (en la biblioteca, en el
+     Loop Engine, programado, publicado con enlace) y lo puedes cambiar con «Cambiar destino».
+   - **Versionarlo** (icono de chispas): hace una **copia** del vídeo con otro zoom y encuadre (104–112 %), otro
+     color, un ritmo un poco más rápido (2–6 %, sin cambiar el tono de la voz) y los subtítulos algo más arriba o
+     abajo, sin música. El original se queda como está; la copia sale al lado («… · variante 1») por revisar. Sirve
+     para que dos reels de prueba no sean el mismo vídeo. Cada copia lleva una variación distinta.
    «Validar los N» valida todos los que están por revisar a la vez (a la biblioteca o al Engine).
-   «Compartir los N como reels de prueba» programa de golpe todos los vídeos montados de la grabación que aún no
-   están publicados ni programados como **reels de prueba**: **todos ahora** (se publican ya, uno detrás de otro; como
+   «Compartir como reels de prueba» abre la lista de los vídeos montados de la grabación que aún no están publicados
+   ni programados (todos marcados): **eliges cuáles** y se programan como **reels de prueba**: **todos ahora** (se publican ya, uno detrás de otro; como
    mucho 50, lo que Instagram deja al día por la API) o **repartidos por días** (desde qué día, cuántos al día y a qué
    horas: las de la cola del Laboratorio o, si pides más al día, repartidas entre las 8:00 y las 23:00; puedes
    cambiarlas). Eliges también si pasan al feed tú o Instagram solo si van bien. Salen en orden (gancho y título).
-   **Reel de prueba y Engine a la vez:** un vídeo validado puede estar en los dos sitios. «Al Engine» en su tarjeta lo
-   mete en la rotación aunque ya haya salido o esté programado como reel de prueba (dice «También en el Reel AI
-   Engine»; el icono de capas lo saca). Y lo que está en el Engine entra en «Compartir como reels de prueba». El Engine
-   publica su propia copia, en el feed, cuando le toca. Un reel de prueba cuenta para el Engine como **nuevo** (no ha
-   salido en tu feed) y no entra solo: solo si lo pides. Ojo: si Instagram ya lo pasó al feed (prueba automática o
-   porque lo pasaste tú), el Engine no lo sabe y puede volver a publicarlo.
-   **Variar cada versión (en pruebas):** casilla encima de «Montar». El primer vídeo sale tal cual; los demás, cada uno
-   con otro zoom y encuadre (104–112 %), otro color, un ritmo un poco más rápido (2–6 %, sin cambiar el tono de la voz),
-   los subtítulos algo más arriba o abajo y, si subes pistas de música (mp3, m4a, wav o un vídeo), una de fondo por
-   turnos, muy baja por debajo de la voz. Los textos (título y subtítulos) no se mueven ni se recortan. Cada vídeo dice
-   qué lleva («Zoom 108 % · ritmo 1,04× · color 3 · música: …»). Solo afecta a lo que montes después de marcarla.
+   **Reel de prueba y Loop Engine a la vez:** un vídeo validado puede estar en los dos sitios. «Al Loop Engine» en su
+   tarjeta lo mete en la publicación diaria aunque ya haya salido o esté programado como reel de prueba (dice «También
+   en el Loop Engine»; el icono del bucle lo saca). Y lo que está en el Loop Engine entra en «Compartir como reels de
+   prueba». El Loop Engine publica su propia copia, en el feed, cuando le toca. Un reel de prueba cuenta para él como
+   **nuevo** (no ha salido en tu feed) y no entra solo: solo si lo pides. Ojo: si Instagram ya lo pasó al feed (prueba
+   automática o porque lo pasaste tú), el Loop Engine no lo sabe y puede volver a publicarlo.
 
 Las vistas previas son las mismas páginas con las que el servidor dibuja los textos del vídeo (con el navegador; ffmpeg
 los pone encima), así que el vídeo sale como lo ves. El estilo se guarda en cada grabación y las nuevas empiezan con el
@@ -414,12 +413,29 @@ gancho. El que no cumple se descarta y esa versión empieza directamente en el v
   y abajo tú) u horizontal (entero, sin recortar, sobre un fondo negro
   de serie; puedes poner el color que quieras o difuminado).
 - **Las versiones** van a Contenido (carpeta `Motor/<nombre>`); las validas o las eliminas desde el paso 5.
-- Ya no hay panel lateral de cola: lo que validas va a la biblioteca, al Reel AI Engine (que lo programa) o lo programas
+- Ya no hay panel lateral de cola: lo que validas va a la biblioteca, al Loop Engine (que lo programa) o lo programas
   tú. (La cola antigua sigue disponible por la API, `/api/motor/cola`.)
 
-## Reel AI Engine (Contenido → Reel AI Engine)
+## Loop Engine (pestaña Loop Engine)
 
-Antes se llamaba «Rotación» (por dentro, las rutas siguen siendo `/api/rotacion/*`).
+Antes se llamaba «Rotación» y luego «Reel AI Engine» (por dentro, las rutas siguen siendo `/api/rotacion/*`). La
+pestaña **Contenido** tiene el calendario y la biblioteca; **Loop Engine** tiene tres apartados: el mismo
+**Calendario**, la **Publicación diaria** (lo que se describe en esta sección) y los **Reels de prueba**.
+
+### Reels de prueba (Loop Engine → Reels de prueba)
+
+- **Los que tienes en prueba**, publicados y programados, con sus métricas (visualizaciones, alcance, me gusta,
+  comentarios, compartidos, guardados y tiempo medio de visionado; llegan con cada sincronización de Instagram).
+  Se filtran (publicados / programados) y se ordenan (recientes, más vistos, más alcance).
+- **Pasar al feed:** Meta no deja hacerlo por la API, así que el botón abre el reel en Instagram y lo compartes con tus
+  seguidores desde la app. Los de prueba automática los pasa Instagram solo si funcionan.
+- **Eliminar:** lo borra de Instagram (no se puede deshacer) y el vídeo vuelve a la biblioteca, sin fecha. Meta solo
+  lo deja con el permiso `instagram_manage_contents`: si conectaste Instagram antes de esta versión, **vuelve a
+  conectarlo** (Instagram → Conectar) y acepta el permiso para gestionar tu contenido. Con «Facebook Login para
+  empresas» (`META_CONFIG_ID`), añade ese permiso a la configuración en Meta. Uno programado que aún no ha salido se
+  **quita** de la programación (vuelve a la biblioteca).
+- **Mandar a prueba:** eliges vídeos sin publicar ni programar (de la biblioteca o del Laboratorio, en el orden en
+  que los marcas) y cómo salen: todos ahora o repartidos por días, a qué horas y quién los pasa al feed.
 
 Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin nadie detrás.
 
@@ -553,7 +569,7 @@ Un sistema para publicar muchos reels al día reciclando tu contenido, solo, sin
   bien, cuántas son flojas (y cuántas descansan), las que aún no se han medido y la mejor hora; al pulsar se ven cuáles
   son. Apagado, se republica todo cada día como antes.
 
-### El panel de control (arriba del todo en Reel AI Engine)
+### El panel de control (arriba del todo en Loop Engine)
 
 Cuenta todo lo que sale en tu Instagram, lo programe el Engine, Grok o tú (lo que JARVIS ve al sincronizar Instagram,
 más lo que ha publicado él y aún no ha llegado en la sincronización):
@@ -579,7 +595,7 @@ cada minuto:
   mañana incompleto (a partir del mediodía), el cupo de Meta casi lleno, una sincronización fallida o Meta Ads sin responder.
 - **Cuatro tarjetas grandes**: publicadas hoy (frente al objetivo diario), este mes (frente al objetivo mensual, con la
   marca de dónde deberías ir), la media de reproducciones (y el cambio frente al mes pasado) y los seguidores (con los nuevos del mes).
-- **Lo próximo que sale** en Instagram y **cómo está todo**: Instagram, el Reel AI Engine, el último acceso de Grok, si
+- **Lo próximo que sale** en Instagram y **cómo está todo**: Instagram, el Loop Engine, el último acceso de Grok, si
   JARVIS está trabajando y los recordatorios de hoy.
 - **Publicaciones de los últimos 14 días**, **Meta Ads de los últimos 7 días** (gasto, clics, CTR, CPC y la campaña que más
   gasta) y **lo más visto del mes**.

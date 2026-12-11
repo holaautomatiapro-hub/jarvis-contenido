@@ -141,34 +141,6 @@ function Subir({ etiqueta, multiple = false, onSubidos, deshabilitado, audio = f
   );
 }
 
-// Variar cada versión (en pruebas): cada vídeo sale con su zoom, su color, su ritmo y su música, para los reels de
-// prueba. Solo afecta a lo que montes a partir de ahora en esta grabación.
-function Variar({ p, cambiar }) {
-  const pistas = p.musica || [];
-  return (
-    <div className="motor-variar">
-      <label className="lab-check"><input type="checkbox" checked={p.variar} onChange={(e) => cambiar({ variar: e.target.checked })} />
-        <span><b>Variar cada versión <span className="chip">en pruebas</span></b>
-          <small className="t-dim">El primer vídeo sale tal cual. Los demás, cada uno con otro zoom y encuadre, otro color, un ritmo algo más rápido (2–6 %), los subtítulos un poco más arriba o abajo y, si subes música, una pista de fondo por debajo de tu voz. Para que los reels de prueba no sean el mismo vídeo con otro texto. Solo cambia lo que montes a partir de ahora: para ver el efecto en uno ya montado, elimínalo y vuelve a montarlo.</small>
-        </span>
-      </label>
-      {p.variar && (
-        <div className="motor-variar-musica">
-          {pistas.map((m, i) => (
-            <div key={m.path} className="motor-pista">
-              <Icon name="voice" size={14} /><span>{m.nombre}</span>
-              <audio src={m.url} controls preload="none" />
-              <button className="chip" onClick={() => cambiar({ musica: pistas.filter((_, k) => k !== i) })}><Icon name="x" />Quitar</button>
-            </div>
-          ))}
-          {pistas.length < 10 && <Subir audio multiple etiqueta={pistas.length ? 'Añadir otra pista de música' : 'Música de fondo (opcional): suelta aquí una o varias pistas'} onSubidos={(l) => cambiar({ musica: [...pistas, ...l].slice(0, 10) })} />}
-          {pistas.length > 0 && <small className="t-dim">Cada vídeo coge una pista distinta, por turnos, muy bajita por debajo de la voz.</small>}
-        </div>
-      )}
-    </div>
-  );
-}
-
 // Los 5 pasos de una grabación van en pestañas: solo se ve el paso abierto, con Anterior / Siguiente al pie
 const PasoAbierto = createContext(null);
 function Paso({ n, titulo, ayuda, children, extra = null }) {
@@ -258,7 +230,8 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
   const usables = p.cuerposMontados.filter((c) => p.cuerpos.includes(c.id) && !c.igualQue && c.bloques.length).length;
   const porRevisar = p.versiones.filter((v) => v.estado === 'lista').length;
   // Los que se pueden compartir como reels de prueba: montados y sin publicar ni programar (por revisar o en la biblioteca)
-  const compartibles = p.versiones.filter((v) => v.pieza && !v.pieza.fecha && !['publicado', 'procesando'].includes(v.pieza.ig_estado) && (v.estado === 'lista' || (v.estado === 'aprobada' && ['biblioteca', 'engine'].includes(v.destino?.tipo || 'biblioteca')))).length;
+  const listaCompartibles = p.versiones.filter((v) => v.pieza && !v.pieza.fecha && !['publicado', 'procesando'].includes(v.pieza.ig_estado) && (v.estado === 'lista' || (v.estado === 'aprobada' && ['biblioteca', 'engine'].includes(v.destino?.tipo || 'biblioteca'))));
+  const compartibles = listaCompartibles.length;
   const transcrito = cortes ? p.palabras > 0 : p.frases.length > 0;
   const borrar = async () => {
     if (!window.confirm(`¿Borrar «${p.nombre}»? Los vídeos sin validar se borran; los validados se quedan en Contenido.`)) return;
@@ -421,13 +394,12 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
           ayuda="Cada uno está revisado: que se abre, que dura lo que debe y que el título no tapa la cara. Puedes verlo, descargarlo, editarlo, eliminarlo o darlo por válido y decidir a dónde va."
           extra={(porRevisar > 1 || compartibles > 0) && (
             <span className="motor-fila">
-              {compartibles > 0 && <button className="btn btn-sec" onClick={() => setValidarTodos('pruebas')} title="Programar todos como reels de prueba: solo los ven quienes no te siguen"><Icon name="publish" size={14} />Compartir {compartibles === 1 ? 'como reel' : `los ${compartibles} como reels`} de prueba</button>}
+              {compartibles > 0 && <button className="btn btn-sec" onClick={() => setValidarTodos('pruebas')} title="Elige cuáles y prográmalos como reels de prueba: solo los ven quienes no te siguen"><Icon name="publish" size={14} />Compartir como reels de prueba</button>}
               {porRevisar > 1 && <button className="btn" onClick={() => setValidarTodos('biblioteca')}><Icon name="check" size={14} />Validar los {porRevisar}</button>}
             </span>
           )}
         >
-          {validarTodos && <Validar todos={`/api/motor/proyectos/${p.id}/aprobar`} inicial={validarTodos === true ? 'biblioteca' : validarTodos} cola={d.cola} ig={d.instagram} cerrar={() => setValidarTodos(false)} hacer={hacer} />}
-          <Variar p={p} cambiar={cambiar} />
+          {validarTodos && <Validar todos={`/api/motor/proyectos/${p.id}/aprobar`} inicial={validarTodos === true ? 'biblioteca' : validarTodos} elegibles={validarTodos === 'pruebas' ? listaCompartibles : null} cola={d.cola} ig={d.instagram} cerrar={() => setValidarTodos(false)} hacer={hacer} />}
           <div className="motor-total">
             <div className="motor-cuenta">
               {cortes ? (
@@ -467,7 +439,8 @@ function Version({ p, d, v, hacer }) {
   const cerrar = () => setVer(null);
   const fuera = v.pieza?.ig_estado === 'publicado' || v.pieza?.ig_estado === 'procesando';
   const dest = v.estado === 'aprobada' ? textoDestino(v) : null;
-  const engine = (si) => hacer(() => api(`/api/motor/versiones/${v.id}/engine`, { method: 'POST', body: { si } }), si ? 'En el Reel AI Engine: lo publicará en el feed cuando le toque.' : 'Fuera del Reel AI Engine.');
+  const versionar = () => hacer(() => api(`/api/motor/versiones/${v.id}/versionar`, { method: 'POST' }), 'Montando una variante: otro zoom y encuadre, otro color y un ritmo algo más rápido. Saldrá al lado, por revisar.');
+  const engine = (si) => hacer(() => api(`/api/motor/versiones/${v.id}/engine`, { method: 'POST', body: { si } }), si ? 'En el Loop Engine: lo publicará en el feed cuando le toque.' : 'Fuera del Loop Engine.');
   const eliminar = () => window.confirm(`¿Eliminar el vídeo ${v.etiqueta}? ${v.estado === 'aprobada' ? 'Se quita también de Contenido.' : ''}`) && hacer(() => api(`/api/motor/versiones/${v.id}`, { method: 'DELETE' }), 'Eliminado.');
   return (
     <div className={`motor-version ${v.estado}`}>
@@ -487,18 +460,19 @@ function Version({ p, d, v, hacer }) {
       {dest ? (
         <small className={`motor-estado aprobada${dest.mal ? ' mal' : ''}`}><Icon name="check" size={11} />{dest.enlace ? <a href={dest.enlace} target="_blank" rel="noreferrer">{dest.texto}</a> : dest.texto}</small>
       ) : <small className={`motor-estado ${v.estado}`}>{ESTADO[v.estado] || v.estado}</small>}
-      {v.enEngine && v.destino?.tipo !== 'engine' && <small className="motor-estado aprobada"><Icon name="layers" size={11} />También en el Reel AI Engine</small>}
+      {v.enEngine && v.destino?.tipo !== 'engine' && <small className="motor-estado aprobada"><Icon name="refresh" size={11} />También en el Loop Engine</small>}
       {r?.abre && <small className="motor-revision ok" title={`Esperado ${r.esperado} s`}><Icon name="check" size={11} />{r.tamano} · {mmss(r.duracion)}</small>}
-      {r?.variacion && <small className="motor-revision" title="Variar cada versión (en pruebas)">{r.variacion}</small>}
+      {r?.variacion && <small className="motor-revision" title="Variante: lo que cambia respecto al original">{r.variacion}</small>}
       {cara && <small className={`motor-revision ${cara[1]}`} title={r.caraMotivo || ''}>{cara[1] === 'ok' ? <Icon name="check" size={11} /> : cara[1] === 'mal' ? <Icon name="x" size={11} /> : null}{cara[0]}</small>}
       {v.error && <small className="motor-err">{v.error}</small>}
       <div className="motor-fila motor-acciones">
         {v.estado === 'lista' && <button className="btn" onClick={() => setVer('validar')}><Icon name="check" size={14} />Validar</button>}
         {v.estado === 'aprobada' && !fuera && <button className="btn btn-sec" onClick={() => setVer('validar')} title="Llevarlo a otro sitio">Cambiar destino</button>}
         {['lista', 'aprobada', 'error'].includes(v.estado) && !fuera && <button className="icon-btn" title="Editarlo (título, gancho, subtítulos, encuadre, caption)" onClick={() => setVer('editar')}><Icon name="pen" size={14} /></button>}
+        {['lista', 'aprobada'].includes(v.estado) && v.pieza && <button className="icon-btn" title="Versionar: hace una copia con otro zoom y encuadre, otro color y un ritmo algo más rápido, para que no sea el mismo vídeo (sin música). El original se queda igual." onClick={versionar}><Icon name="sparkle" size={14} /></button>}
         {v.estado === 'aprobada' && v.pieza && (v.enEngine
-          ? <button className="icon-btn" title="Sacarlo del Reel AI Engine (sigue en la biblioteca)" onClick={() => engine(false)}><Icon name="layers" size={14} style={{ opacity: 0.45 }} /></button>
-          : <button className="btn btn-sec" title="El Engine publicará su propia copia en el feed cuando le toque, aunque ya haya salido como reel de prueba" onClick={() => engine(true)}><Icon name="layers" size={14} />Al Engine</button>)}
+          ? <button className="icon-btn" title="Sacarlo del Loop Engine (sigue en la biblioteca)" onClick={() => engine(false)}><Icon name="refresh" size={14} style={{ opacity: 0.45 }} /></button>
+          : <button className="btn btn-sec" title="El Engine publicará su propia copia en el feed cuando le toque, aunque ya haya salido como reel de prueba" onClick={() => engine(true)}><Icon name="refresh" size={14} />Al Loop Engine</button>)}
         {v.pieza?.archivo && <a className="icon-btn" href={v.pieza.archivo.url} download={v.pieza.archivo.nombre} title={`Descargar ${v.pieza.archivo.nombre}`}><Icon name="publish" size={14} style={{ transform: 'rotate(180deg)' }} /></a>}
         {v.estado !== 'montando' && !fuera && <button className="icon-btn" title="Eliminarlo" onClick={eliminar}><Icon name="trash" size={14} /></button>}
       </div>
