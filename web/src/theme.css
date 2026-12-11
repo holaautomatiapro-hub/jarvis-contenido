@@ -3068,3 +3068,4 @@ button.rot-item-titulo:hover { text-decoration: underline; }
 .fr-fondo-uno img, .fr-fondo-uno .fr-vista { width: 96px !important; height: 96px !important; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
 .fr-fondo > small { flex: 1; min-width: 220px; align-self: center; }
 .fr-modo { align-self: flex-start; }
+.fr-intensidad { display: flex; flex-direction: column; gap: 2px; font-size: 12px; } .fr-intensidad input { width: 120px; }

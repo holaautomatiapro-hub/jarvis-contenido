@@ -52,6 +52,8 @@ test('frases: los párrafos y lo que devuelve JARVIS', () => {
   assert.ok(c.includes('<svg class="fondo"') && !c.includes('<img class="fondo"'), 'sin fondo propio, los garabatos');
   const conFondo = htmlChat({ fondo: 'data:image/png;base64,AAA', datos: { persona: { nombre: 'A' }, burbujas: [{ de: 'ellos', texto: 'x' }] } });
   assert.ok(conFondo.includes('<img class="fondo" src="data:image/png;base64,AAA"') && !conFondo.includes('<svg class="fondo"'), 'con fondo propio, tu imagen');
+  assert.ok(htmlChat({ fondo: 'data:x', contraste: 2, datos: { persona: { nombre: 'A' }, burbujas: [] } }).includes('contrast(2)'), 'dibujos más marcados');
+  assert.ok(!htmlChat({ fondo: 'data:x', datos: { persona: { nombre: 'A' }, burbujas: [] } }).includes('contrast('), 'sin tocar, tal cual');
   const osc = htmlChat({ datos: { tema: 'oscuro', persona: { nombre: 'A' }, burbujas: [{ de: 'ellos', texto: 'x' }] } });
   assert.ok(osc.includes('background:rgb(11,20,26)') && osc.includes('.b.ellos{background:#202c33;color:rgb(233,237,239)}'), 'modo oscuro: fondo y burbujas oscuras, texto claro');
   assert.equal((c.match(/class="nom"/g) || []).length, 1, 'el nombre, solo en el primer mensaje seguido de la persona');
@@ -210,6 +212,10 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     assert.equal(frases.ponerFondoChat({ fondo: avatar, tema: 'oscuro' }).fondoChatOscuro.path, avatar.path);
     frases.ponerFondoChat({ fondo: null });
     assert.deepEqual([frases.listar().fondoChat, frases.listar().fondoChatOscuro?.path], [null, avatar.path], 'cada modo, su fondo');
+    // Marcar más los dibujos del fondo (sin cambiar la imagen); sin imagen no se puede
+    assert.equal(frases.ponerFondoChat({ tema: 'oscuro', contraste: 2.5 }).fondoChatOscuro.contraste, 2.5);
+    assert.equal(frases.ponerFondoChat({ tema: 'oscuro', contraste: 9 }).fondoChatOscuro.contraste, 4, 'como mucho ×4');
+    assert.throws(() => frases.ponerFondoChat({ tema: 'claro', contraste: 2 }), /Primero sube/);
     await frases.aprobar({ ids: [osc.id] });
     assert.equal(frases.listar().frases.find((x) => x.id === osc.id).estado, 'hecha');
 

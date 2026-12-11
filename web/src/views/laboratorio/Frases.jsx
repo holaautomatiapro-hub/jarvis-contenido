@@ -34,8 +34,8 @@ export const FondoChat = createContext(null);
 export function VistaChat({ datos, ancho = 270, onClick }) {
   const fuentes = useFuentes();
   const fondos = useContext(FondoChat);
-  const fondo = fondos?.[temaChat(datos)] || null;
-  const html = useMemo(() => htmlChat({ datos, fondo, fuentes }), [datos, fondo, fuentes]);
+  const f = fondos?.[temaChat(datos)] || null;
+  const html = useMemo(() => htmlChat({ datos, fondo: f?.url || null, contraste: f?.contraste, fuentes }), [datos, f, fuentes]);
   return <VistaHtml html={html} w={LADO_CHAT} h={LADO_CHAT} ancho={ancho} onClick={onClick} />;
 }
 export function VistaNota({ datos, ancho = 270, onClick }) {
@@ -483,8 +483,20 @@ function UnFondo({ tema, nombre, fondo, hacer }) {
       {fondo?.url ? <img src={fondo.url} alt="" /> : <VistaChat datos={ejemplo} ancho={96} />}
       <button type="button" className="btn btn-sec" disabled={subiendo} onClick={() => ref.current?.click()}><Icon name="plus" size={14} />{subiendo ? 'Subiendo…' : fondo ? 'Cambiar' : 'Subir imagen'}</button>
       <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && subir(e.target.files[0])} />
+      {fondo && <Intensidad tema={tema} valor={fondo.contraste || 1} hacer={hacer} />}
       {fondo && <button type="button" className="link-btn" onClick={() => hacer(() => api('/api/frases/fondo-chat', { method: 'PUT', body: { fondo: null, tema } }), 'Vuelven los garabatos.')}>Quitar (garabatos)</button>}
     </div>
+  );
+}
+// Cuánto se marcan los dibujos de tu fondo (las capturas de WhatsApp salen muy suaves)
+function Intensidad({ tema, valor, hacer }) {
+  const [v, setV] = useState(valor);
+  useEffect(() => setV(valor), [valor]);
+  return (
+    <label className="fr-intensidad" title="Cuánto se marcan los dibujos del fondo">
+      <span className="t-dim">Dibujos: {v === 1 ? 'tal cual' : `×${v}`}</span>
+      <input type="range" min={1} max={4} step={0.1} value={v} onChange={(e) => setV(Number(e.target.value))} onPointerUp={() => v !== valor && hacer(() => api('/api/frases/fondo-chat', { method: 'PUT', body: { tema, contraste: v } }))} onKeyUp={() => v !== valor && hacer(() => api('/api/frases/fondo-chat', { method: 'PUT', body: { tema, contraste: v } }))} />
+    </label>
   );
 }
 function FondoChatAjuste({ claro, oscuro, hacer }) {
@@ -608,7 +620,7 @@ export default function Frases({ proyecto = null }) {
   };
   const validar = (ids) => hacer(() => api('/api/frases/aprobar', { method: 'POST', body: { ids } }), (r) => `${r.hechas} ${r.hechas === 1 ? 'imagen hecha' : 'imágenes hechas'}: en la biblioteca${r.fallos ? ` (${r.fallos} con error)` : ''}.`);
   return (
-    <FondoChat.Provider value={{ claro: d.fondoChat?.url || null, oscuro: d.fondoChatOscuro?.url || null }}>
+    <FondoChat.Provider value={{ claro: d.fondoChat || null, oscuro: d.fondoChatOscuro || null }}>
     <div className="fr">
       {!proyecto && (
         <div className="seg fr-secciones">

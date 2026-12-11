@@ -85,7 +85,12 @@ const checks = '<svg width="34" height="22" viewBox="0 0 32 21" fill="none" stro
 // La página. Las burbujas seguidas del mismo lado van juntas: el nombre en la primera, la cola y la foto en la última.
 // Si la conversación no cabe, todo se hace más pequeño hasta que cabe.
 // fondo: una imagen (url o data URL) que tapa todo el fondo, como el de WhatsApp; sin ella, los garabatos
-export function htmlChat({ datos = {}, foto = null, fondo = null, fuentes = {} } = {}) {
+// contraste: cuánto se marcan los dibujos de tu fondo (1 = tal cual; más, más marcados)
+export const contrasteFondo = (c) => Math.min(4, Math.max(1, Math.round((Number(c) || 1) * 10) / 10));
+// Marcar los dibujos sin cambiar el color de fondo: el contraste de CSS estira desde el gris medio (y el beige se iría a
+// blanco), así que se lleva el color de fondo al gris medio, se estira y se devuelve a su sitio
+const marcar = (c, oscuroFondo) => { const l = oscuroFondo ? 0.08 : 0.94; const k = (0.5 / l).toFixed(3); return `brightness(${k}) contrast(${c}) brightness(${(l / 0.5).toFixed(3)}) saturate(${(1 / c).toFixed(2)})`; };
+export function htmlChat({ datos = {}, foto = null, fondo = null, contraste = 1, fuentes = {} } = {}) {
   const persona = datos.persona || {};
   const img = foto || persona.foto?.url || null;
   const os = temaChat(datos) === 'oscuro';
@@ -124,7 +129,7 @@ html,body{width:${LADO_CHAT}px;height:${LADO_CHAT}px;overflow:hidden;background:
 ${cssFuentes(fuentes, 'JRoboto')}
 body{font-family:'JRoboto',Roboto,'Segoe UI','Helvetica Neue',Arial,sans-serif;-webkit-font-smoothing:antialiased;position:relative}
 .fondo{position:absolute;inset:0}
-img.fondo{width:100%;height:100%;object-fit:cover;object-position:center}
+img.fondo{width:100%;height:100%;object-fit:cover;object-position:center${contrasteFondo(contraste) > 1 ? `;filter:${marcar(contrasteFondo(contraste), os)}` : ''}}
 .conv{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:${px(40)};padding:0 ${px(56)}}
 .g{display:flex;align-items:flex-end;gap:${px(18)}}
 .g.yo{justify-content:flex-end}

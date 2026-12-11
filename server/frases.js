@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, createReadStream, readFileSync, existsSync, statSync } from 'node:fs';
 import { htmlFrase, parrafos, PLANTILLA_FRASE, ANCHO_FRASE, ALTO_FRASE } from '../web/src/lib/frase.js';
-import { htmlChat, LADO_CHAT, MAX_BURBUJAS, TEMAS_CHAT, temaChat, esColor, tipoBurbuja, conContenido, duracionAudio } from '../web/src/lib/chat.js';
+import { htmlChat, contrasteFondo, LADO_CHAT, MAX_BURBUJAS, TEMAS_CHAT, temaChat, esColor, tipoBurbuja, conContenido, duracionAudio } from '../web/src/lib/chat.js';
 import { htmlNota, lineasNota, ANCHO_NOTA, ALTO_NOTA } from '../web/src/lib/nota.js';
 import { htmlComentarios, ANCHO_COMENTARIOS, ALTO_COMENTARIOS, MAX_COMENTARIOS, conTexto } from '../web/src/lib/comentarios.js';
 import { htmlRecordatorios, tareasRecordatorios, COLORES_RECORDATORIOS, ANCHO_RECORDATORIOS, ALTO_RECORDATORIOS } from '../web/src/lib/recordatorios.js';
@@ -246,7 +246,7 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
   // El fondo de los chats de WhatsApp: una imagen que subes tú (sin ella, los garabatos de siempre)
   // Uno para el modo claro y otro para el oscuro (el claro no pega con burbujas oscuras)
   const claveFondo = (tema) => (tema === 'oscuro' ? 'frases_fondo_chat_oscuro' : 'frases_fondo_chat');
-  const fondoChat = (tema = 'claro') => { const a = aj.leer(claveFondo(tema), null); return a?.path && archivos.existe(a.path) ? a : null; };
+  const fondoChat = (tema = 'claro') => { const a = aj.leer(claveFondo(tema), null); return a?.path && archivos.existe(a.path) ? { ...a, contraste: contrasteFondo(a.contraste) } : null; };
   // El caption de un chat: lo que dice la persona, entre comillas; el de una frase, la frase. Y tu cierre.
   const cuerpoCaption = (f) => {
     const d0 = datosDe(f) || {};
@@ -280,7 +280,7 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     if (f.tipo === 'chat') {
       // Las fotos de los mensajes, dentro de la página (el navegador del servidor no entra en la biblioteca)
       const conFotos = { ...d, burbujas: (d.burbujas || []).map((b) => (b.foto ? { ...b, foto: { datos: enLinea(b.foto) } } : b)) };
-      return [{ w: LADO_CHAT, h: LADO_CHAT, html: htmlChat({ datos: conFotos, foto: enLinea(d.persona?.foto), fondo: enLinea(fondoChat(temaChat(d))), fuentes }) }];
+      return [{ w: LADO_CHAT, h: LADO_CHAT, html: htmlChat({ datos: conFotos, foto: enLinea(d.persona?.foto), fondo: enLinea(fondoChat(temaChat(d))), contraste: fondoChat(temaChat(d))?.contraste, fuentes }) }];
     }
     if (f.tipo === 'nota') return [{ w: ANCHO_NOTA, h: ALTO_NOTA, html: htmlNota({ datos: d, fuentes }) }];
     if (f.tipo === 'carrusel') return (d.laminas || []).map((t) => ({ w: ANCHO_FRASE, h: ALTO_FRASE, html: htmlFrase({ plantilla: p, texto: t, avatar, fuentes }) }));
@@ -413,10 +413,18 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     return r;
   }
 
-  function ponerFondoChat({ fondo = null, tema = 'claro' } = {}) {
+  function ponerFondoChat({ fondo = undefined, tema = 'claro', contraste = undefined } = {}) {
     const clave = claveFondo(tema);
+    // Solo la intensidad de los dibujos, sin cambiar la imagen
+    if (fondo === undefined) {
+      const a = fondoChat(tema);
+      if (!a) throw new FrasesError('Primero sube la imagen del fondo');
+      aj.guardar(clave, { ...a, contraste: contrasteFondo(contraste) });
+      alCambiar();
+      return { fondoChat: fondoChat(), fondoChatOscuro: fondoChat('oscuro') };
+    }
     if (fondo && (!/^image\//.test(String(fondo.mime || '')) || !fondo.path || !archivos.existe(fondo.path))) throw new FrasesError('El fondo tiene que ser una imagen subida');
-    if (fondo) aj.guardar(clave, { path: fondo.path, url: fondo.url, nombre: fondo.nombre, mime: fondo.mime });
+    if (fondo) aj.guardar(clave, { path: fondo.path, url: fondo.url, nombre: fondo.nombre, mime: fondo.mime, contraste: contrasteFondo(contraste ?? fondoChat(tema)?.contraste) });
     else aj.borrar(clave);
     alCambiar();
     return { fondoChat: fondoChat(), fondoChatOscuro: fondoChat('oscuro') };
