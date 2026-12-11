@@ -431,6 +431,17 @@ function correr(bin, args, ejecutar, { conSalida = false, limite = 10 * 60_000 }
   });
 }
 const FONDO = '[0:v]split[f][p];[f]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:2[b];[p]scale=1080:1920:force_original_aspect_ratio=decrease[c];[b][c]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=30,format=yuv420p[v]';
+// Varias fotos (un carrusel) → un vídeo vertical: cada una unos segundos, seguidas, con un audio por encima
+export function argsFotos({ fotos, audio, segundos, salida }) {
+  const n = fotos.length;
+  const total = n * segundos;
+  const ent = fotos.flatMap((f) => ['-loop', '1', '-t', String(segundos), '-i', f]);
+  const aud = audio ? ['-stream_loop', '-1', '-i', audio] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo'];
+  const fade = audio ? `,afade=t=in:d=0.3,afade=t=out:st=${Math.max(0, total - 0.6)}:d=0.6` : '';
+  const vs = fotos.map((_, i) => FONDO.replace('[0:v]', `[${i}:v]`).replace(/\[(f|p|b|c|v)\]/g, `[$1${i}]`)).join(';');
+  const filtro = `${vs};${fotos.map((_, i) => `[v${i}]`).join('')}concat=n=${n}:v=1:a=0[v];[${n}:a]aresample=48000,aformat=channel_layouts=stereo${fade}[a]`;
+  return ['-v', 'error', '-y', ...ent, ...aud, '-filter_complex', filtro, '-map', '[v]', '-map', '[a]', '-t', String(total), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', salida];
+}
 // Una foto → vídeo vertical de unos segundos (con su audio o en silencio)
 export function argsFoto({ foto, audio, segundos, salida }) {
   const s = String(segundos);

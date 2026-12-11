@@ -11,8 +11,24 @@ import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
 import { createFrases, leerFrases, promptFrases } from '../server/frases.js';
 import { htmlFrase, parrafos } from '../web/src/lib/frase.js';
-import { htmlChat, emojis, inicial } from '../web/src/lib/chat.js';
+import { htmlChat, emojis, inicial, duracionAudio } from '../web/src/lib/chat.js';
 import { htmlNota, lineasNota } from '../web/src/lib/nota.js';
+import { htmlComentarios } from '../web/src/lib/comentarios.js';
+import { htmlRecordatorios, tareasRecordatorios } from '../web/src/lib/recordatorios.js';
+import { htmlNotion, lineasNotion } from '../web/src/lib/notion.js';
+
+test('frases: comentarios, recordatorios y Notion (las plantillas)', () => {
+  const co = htmlComentarios({ datos: { comentarios: [{ usuario: '@ana', texto: 'Hola <b>' }, { tuyo: true, texto: 'Respuesta' }, { usuario: 'x', texto: ' ' }] }, plantilla: { usuario: '@yo', verificado: true } });
+  assert.ok(co.includes('<b>ana</b>') && co.includes('Hola &lt;b&gt;'), 'el comentario, escapado y sin @');
+  assert.ok(co.includes('<div class="c r">') && co.includes('<b>yo</b><svg class="ver"'), 'tu respuesta, con sangría y verificado');
+  assert.equal((co.match(/<div class="c[ "]/g) || []).length, 2, 'el vacío no sale');
+  assert.deepEqual(tareasRecordatorios('[x] Uno\n— nota\n[ ] Dos\nTres\n[ ] '), [{ hecha: true, texto: 'Uno', nota: 'nota' }, { hecha: false, texto: 'Dos', nota: '' }, { hecha: false, texto: 'Tres', nota: '' }]);
+  const re = htmlRecordatorios({ datos: { titulo: 'Hoy', cuerpo: '[x] Uno\n[ ] Dos', color: '#0a84ff' } });
+  assert.ok(re.includes('1 de 2 completados') && re.includes('fill="#0a84ff"'));
+  assert.deepEqual(lineasNotion('## T\n[x] A\n> C\n1. N\n- V\n\nP').map((l) => l.tipo), ['h', 'casilla', 'cita', 'item', 'item', 'blanco', 'texto']);
+  const nt = htmlNotion({ datos: { titulo: 'P <i>', propiedad: 'Estado', valor: 'Hecho', cuerpo: '[x] A' } });
+  assert.ok(nt.includes('<h1>P &lt;i&gt;</h1>') && nt.includes('<b>Hecho</b>') && nt.includes('class="cb on"'));
+});
 
 test('frases: los párrafos y lo que devuelve JARVIS', () => {
   assert.deepEqual(parrafos('Uno\ncon salto.\n\nDos.'), ['Uno con salto.', 'Dos.']);
@@ -24,6 +40,15 @@ test('frases: los párrafos y lo que devuelve JARVIS', () => {
   assert.deepEqual(emojis('❤️ ⚡'), ['❤️', '⚡']);
   assert.equal(inicial(' agustin'), 'A');
   const c = htmlChat({ datos: { persona: { nombre: 'Ana <x>' }, burbujas: [{ de: 'ellos', texto: 'Uno' }, { de: 'ellos', texto: 'Dos' }, { de: 'yo', texto: 'Tres' }, { de: 'yo', texto: '  ' }] } });
+  // Notas de voz (con o sin transcripción) y fotos (difuminadas si quieres)
+  assert.deepEqual(['42', '1:5', '0:38', 'nada', '125'].map(duracionAudio), ['0:42', '1:05', '0:38', '0:15', '2:05']);
+  const av = htmlChat({ datos: { persona: { nombre: 'Laura' }, burbujas: [{ de: 'ellos', tipo: 'audio', duracion: '38', texto: 'Tres llamadas <ya>', hora: '21:14' }, { de: 'ellos', tipo: 'audio', hora: '21:15' }, { de: 'yo', tipo: 'foto', foto: { url: '/f.jpg' }, difuminar: true, hora: '21:16' }, { de: 'yo', tipo: 'foto', foto: null, hora: '21:17' }] } });
+  assert.equal((av.match(/class="b ellos audio/g) || []).length, 2, 'una nota de voz sale aunque no tenga transcripción');
+  assert.ok(av.includes('0:38') && av.includes('Tres llamadas &lt;ya&gt;'), 'la duración y la transcripción, escapada');
+  assert.equal((av.match(/class="au-tr"/g) || []).length, 1);
+  assert.ok(av.includes('class="ft borrosa"><img src="/f.jpg"'), 'la foto, difuminada');
+  assert.equal((av.match(/class="b yo foto/g) || []).length, 1, 'la foto sin subir no sale');
+  assert.equal(av, htmlChat({ datos: { persona: { nombre: 'Laura' }, burbujas: [{ de: 'ellos', tipo: 'audio', duracion: '38', texto: 'Tres llamadas <ya>', hora: '21:14' }, { de: 'ellos', tipo: 'audio', hora: '21:15' }, { de: 'yo', tipo: 'foto', foto: { url: '/f.jpg' }, difuminar: true, hora: '21:16' }, { de: 'yo', tipo: 'foto', foto: null, hora: '21:17' }] } }), 'la misma onda en la vista previa y en la imagen');
   assert.ok(c.includes('<svg class="fondo"') && !c.includes('<img class="fondo"'), 'sin fondo propio, los garabatos');
   const conFondo = htmlChat({ fondo: 'data:image/png;base64,AAA', datos: { persona: { nombre: 'A' }, burbujas: [{ de: 'ellos', texto: 'x' }] } });
   assert.ok(conFondo.includes('<img class="fondo" src="data:image/png;base64,AAA"') && !conFondo.includes('<svg class="fondo"'), 'con fondo propio, tu imagen');
@@ -38,6 +63,17 @@ test('frases: los párrafos y lo que devuelve JARVIS', () => {
   assert.ok(htmlNota({ datos: { cuerpo: '[x] Hecho' } }).includes('<div class="ca si">'), 'la casilla marcada');
   assert.ok(htmlNota({ datos: { titulo: 'T <i>', cuerpo: '1. A' } }).includes('<h1>T &lt;i&gt;</h1><div class="it"><span class="m">1.</span>A</div>'));
 });
+
+// El ancho y el alto de un JPG (las imágenes salen en JPG: la API de Instagram no acepta PNG)
+function medidas(b) {
+  assert.equal(b.readUInt16BE(0), 0xffd8, 'es un JPG');
+  for (let i = 2; i < b.length;) {
+    const m = b.readUInt16BE(i);
+    if (m >= 0xffc0 && m <= 0xffc2) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  return null;
+}
 
 test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop Engine y como reel de prueba', { timeout: 120_000 }, async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-frases-'));
@@ -76,13 +112,13 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     assert.equal(r.hechas, 1);
     const hecha = frases.listar().frases.find((x) => x.id === f.id);
     assert.equal(hecha.estado, 'hecha');
-    const png = readFileSync(archivos.ruta(hecha.imagen.archivo.path));
-    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1080, 1350], 'una imagen 1080×1350');
+    assert.deepEqual(medidas(readFileSync(archivos.ruta(hecha.imagen.archivo.path))), [1080, 1350], 'una imagen 1080×1350, en JPG');
+    assert.equal(hecha.imagen.archivo.mime, 'image/jpeg');
     const pz = jarvis.leerPieza(hecha.imagen.id);
     assert.equal(pz.caption, 'Lo que te diferencia es tu forma de ser.\n\nLas personas compran personas.\n\nComenta YA');
 
     // Al Loop Engine, y como reel de prueba: la imagen se convierte en un reel corto (vídeo) y ese es el que se programa
-    frases.alEngine({ ids: [f.id] });
+    await frases.alEngine({ ids: [f.id] });
     assert.deepEqual(enEngine, [{ piezas: [hecha.imagen.id] }]);
     await frases.aPrueba({ ids: [f.id], prueba: 'manual', cuando: 'ahora' });
     const conReel = frases.listar().frases.find((x) => x.id === f.id);
@@ -92,12 +128,12 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     assert.match(info, /1080x1920/, 'el reel, vertical');
 
     // A Instagram: programada en el feed (la imagen, no el reel) o publicada ya
-    assert.throws(() => frases.aInstagram({ ids: [f.id], fecha: '2026-12-20', hora: '25:00' }), /hora/);
-    const ig = frases.aInstagram({ ids: [f.id], fecha: '2026-12-20', hora: '10:30' });
+    await assert.rejects(frases.aInstagram({ ids: [f.id], fecha: '2026-12-20', hora: '25:00' }), /hora/);
+    const ig = await frases.aInstagram({ ids: [f.id], fecha: '2026-12-20', hora: '10:30' });
     assert.equal(ig.n, 1);
     const pzIg = jarvis.leerPieza(hecha.imagen.id);
     assert.deepEqual([pzIg.fecha, pzIg.hora, marcadas], ['2026-12-20', '10:30', [hecha.imagen.id]]);
-    frases.aInstagram({ ids: [f.id], cuando: 'ahora' });
+    await frases.aInstagram({ ids: [f.id], cuando: 'ahora' });
     assert.deepEqual(yaPublicadas, [hecha.imagen.id]);
     assert.equal(frases.listar().instagram, true);
     // El número de WhatsApp: solo cifras
@@ -112,7 +148,7 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     const env = await frases.enviarWhatsapp({ ids: [f.id] });
     assert.equal(env.enviadas, 1);
     assert.equal(enviadas[0].numero, '34600112233');
-    assert.equal(Buffer.from(enviadas[0].base64, 'base64').subarray(1, 4).toString(), 'PNG', 'manda el PNG de la imagen');
+    assert.equal(Buffer.from(enviadas[0].base64, 'base64').readUInt16BE(0), 0xffd8, 'manda el JPG de la imagen');
 
     // Editarla después: vuelve a borrador; la imagen programada en Instagram se queda (la que no ha salido se quita: ver el chat)
     frases.editar(f.id, { texto: 'Otra cosa.' });
@@ -134,14 +170,22 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     assert.equal(ch.tipo, 'chat');
     assert.equal(ch.datos.burbujas.length, 2);
     assert.deepEqual(ch.datos.colores, { persona: '#e86a24', suyas: '#ffffff', tuyas: '#d9fdd3' }, 'sin colores, los de WhatsApp');
+    // Un chat con nota de voz y foto difuminada: se valida y sale la imagen
+    assert.throws(() => frases.crear({ tipo: 'chat', datos: { persona: { nombre: 'Ana' }, burbujas: [{ tipo: 'foto', foto: { path: 'no.jpg', mime: 'image/jpeg' } }] } }), /imagen subida/);
+    const voz = frases.crear({ tipo: 'chat', datos: { persona: { nombre: 'Laura' }, burbujas: [{ de: 'ellos', tipo: 'audio', duracion: '38', texto: 'Me ha cerrado tres llamadas', hora: '21:14' }, { de: 'ellos', tipo: 'foto', foto: avatar, difuminar: true, hora: '21:15' }, { de: 'yo', tipo: 'foto', hora: '21:16' }, { de: 'yo', texto: 'Brutal', hora: '21:17' }] } });
+    const dv = frases.listar().frases.find((x) => x.id === voz.id).datos;
+    assert.deepEqual(dv.burbujas.map((b) => [b.tipo || 'texto', b.duracion || null, Boolean(b.difuminar)]), [['audio', '0:38', false], ['foto', null, true], ['texto', null, false]], 'la foto sin subir no se guarda');
+    assert.equal(await frases.aprobar({ ids: [voz.id] }).then((r) => r.hechas), 1);
+    const imgVoz = frases.listar().frases.find((x) => x.id === voz.id).imagen;
+    assert.match(jarvis.leerPieza(imgVoz.id).caption, /«Me ha cerrado tres llamadas»\n\n— Laura/, 'la transcripción va al caption');
+
     // El fondo del chat: una imagen tuya en vez de los garabatos
     assert.throws(() => frases.ponerFondoChat({ fondo: { path: 'no/esta.png', mime: 'image/png' } }), /imagen subida/);
     assert.equal(frases.ponerFondoChat({ fondo: avatar }).fondoChat.path, avatar.path);
     assert.equal(frases.listar().fondoChat.path, avatar.path);
     await frases.aprobar({ ids: [ch.id] });
     const chHecho = frases.listar().frases.find((x) => x.id === ch.id);
-    const png2 = readFileSync(archivos.ruta(chHecho.imagen.archivo.path));
-    assert.deepEqual([png2.readUInt32BE(16), png2.readUInt32BE(20)], [1080, 1080], 'un chat, cuadrado');
+    assert.deepEqual(medidas(readFileSync(archivos.ruta(chHecho.imagen.archivo.path))), [1080, 1080], 'un chat, cuadrado');
     assert.equal(jarvis.leerPieza(chHecho.imagen.id).caption, '«Me agendó 2 llamadas!!»\n\n— Agustin coach\n\nComenta YA');
     frases.editar(ch.id, { datos: { persona: { nombre: 'Agustin' }, burbujas: [{ de: 'ellos', texto: 'Otra' }] } });
     const chEd = frases.listar().frases.find((x) => x.id === ch.id);
@@ -153,9 +197,66 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     const no = frases.crear({ tipo: 'nota', datos: { titulo: 'Si empezara hoy:', cuerpo: '1. Daría 100 bienvenidas\n2) Respondería rápido\n[x] Hecho\n[ ] Pendiente\n\n\n\nNo te falta tiempo.', fecha: '11 de diciembre de 2026, 14:00', hora: '9:41' } });
     await frases.aprobar({ ids: [no.id] });
     const noHecha = frases.listar().frases.find((x) => x.id === no.id);
-    const png3 = readFileSync(archivos.ruta(noHecha.imagen.archivo.path));
-    assert.deepEqual([png3.readUInt32BE(16), png3.readUInt32BE(20)], [1080, 1350], 'una nota, 4:5');
+    assert.deepEqual(medidas(readFileSync(archivos.ruta(noHecha.imagen.archivo.path))), [1080, 1350], 'una nota, 4:5');
     assert.equal(jarvis.leerPieza(noHecha.imagen.id).caption, 'Si empezara hoy:\n\n1. Daría 100 bienvenidas\n2. Respondería rápido\n✅ Hecho\n◻️ Pendiente\n\nNo te falta tiempo.\n\nComenta YA');
     assert.match(jarvis.leerPieza(noHecha.imagen.id).titulo, /^Nota · Si empezara hoy:/);
+
+    // La foto de perfil del chat, difuminada (solo si hay foto)
+    const dif = frases.crear({ tipo: 'chat', datos: { persona: { nombre: 'Rober', foto: avatar, difuminar: true }, burbujas: [{ texto: 'Hola' }] } });
+    assert.equal(dif.datos.persona.difuminar, true);
+    assert.equal(frases.crear({ tipo: 'chat', datos: { persona: { nombre: 'Rober', difuminar: true }, burbujas: [{ texto: 'Hola' }] } }).datos.persona.difuminar, false);
+
+    // Un carrusel: una lámina por texto, con tu cabecera → varias imágenes en una pieza «carrusel»
+    assert.throws(() => frases.crear({ tipo: 'carrusel', datos: { laminas: ['Solo una', ' '] } }), /al menos 2 láminas/);
+    const ca = frases.crear({ tipo: 'carrusel', datos: { laminas: ['Gancho.', '', 'Desarrollo.\n\nCon dos párrafos.', 'Comenta SETTER'] } });
+    assert.deepEqual(ca.datos.laminas, ['Gancho.', 'Desarrollo.\n\nCon dos párrafos.', 'Comenta SETTER']);
+    await frases.aprobar({ ids: [ca.id] });
+    const caHecho = frases.listar().frases.find((x) => x.id === ca.id);
+    const pzCa = jarvis.leerPieza(caHecho.imagen.id);
+    assert.equal(pzCa.formato, 'carrusel');
+    assert.equal(pzCa.archivos.length, 3);
+    for (const a of pzCa.archivos) assert.deepEqual(medidas(readFileSync(archivos.ruta(a.path))), [1080, 1350]);
+    assert.equal(pzCa.caption, 'Gancho.\n\nDesarrollo.\n\nCon dos párrafos.\n\nComenta SETTER\n\nComenta YA');
+    assert.equal(caHecho.imagen.archivos.length, 3);
+    // Al Loop Engine entra su reel (las láminas seguidas), y a WhatsApp van todas
+    await frases.alEngine({ ids: [ca.id] });
+    const caReel = frases.listar().frases.find((x) => x.id === ca.id).video;
+    assert.deepEqual(enEngine.at(-1), { piezas: [caReel.id] });
+    const dur = spawnSync(ff, ['-i', archivos.ruta(caReel.archivo.path)], { encoding: 'utf8' }).stderr;
+    assert.match(dur, /1080x1920/);
+    assert.match(dur, /Duration: 00:00:0(8|9)/, 'tres láminas de 3 s');
+    enviadas.length = 0;
+    await frases.enviarWhatsapp({ ids: [ca.id] });
+    assert.equal(enviadas.length, 3);
+
+    // Comentarios de Instagram, Recordatorios y Notion → su imagen, con su caption
+    assert.throws(() => frases.crear({ tipo: 'comentarios', datos: { comentarios: [{ usuario: 'a', texto: ' ' }] } }), /al menos un comentario/);
+    const co = frases.crear({ tipo: 'comentarios', datos: { comentarios: [{ usuario: '@laura.fit', texto: '¿Cómo lo hago?', hace: '2 h', rojo: true }, { tuyo: true, texto: 'Te lo explico por DM' }] } });
+    assert.equal(co.datos.comentarios[0].usuario, 'laura.fit');
+    assert.throws(() => frases.crear({ tipo: 'recordatorios', datos: { titulo: 'Hoy', cuerpo: '[ ] ' } }), /al menos un recordatorio/);
+    const re = frases.crear({ tipo: 'recordatorios', datos: { titulo: 'Hoy', cuerpo: '[x] 100 bienvenidas\n— antes de las 12\n[ ] Seguimientos', color: 'rojo' } });
+    assert.equal(re.datos.color, '#ff9f0a', 'un color que no vale: el de siempre');
+    assert.throws(() => frases.crear({ tipo: 'notion', datos: { titulo: '', cuerpo: ' ' } }), /título o el texto/);
+    const nt = frases.crear({ tipo: 'notion', datos: { icono: '✅', titulo: 'Playbook', propiedad: 'Estado', valor: 'En marcha', cuerpo: '## Cada día\n[x] Bienvenidas\n> No te falta tiempo' } });
+    const r3 = await frases.aprobar({ ids: [co.id, re.id, nt.id] });
+    assert.equal(r3.hechas, 3);
+    const l3 = frases.listar().frases;
+    const cap = (id) => jarvis.leerPieza(l3.find((x) => x.id === id).imagen.id).caption;
+    for (const id of [co.id, re.id, nt.id]) assert.deepEqual(medidas(readFileSync(archivos.ruta(l3.find((x) => x.id === id).imagen.archivo.path))), [1080, 1350]);
+    assert.equal(cap(co.id), '«¿Cómo lo hago?»\n\n— @laura.fit\n\nComenta YA');
+    assert.equal(cap(re.id), 'Hoy\n\n✅ 100 bienvenidas\n◻️ Seguimientos\n\nComenta YA');
+    assert.equal(cap(nt.id), 'Playbook\n\nCada día\n✅ Bienvenidas\n“No te falta tiempo”\n\nComenta YA');
+
+    // Una imagen hecha antes, en PNG: al mandarla a Instagram se pasa a JPG (la API no acepta PNG)
+    const viejo = path.join(dir, 'viejo.png');
+    spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=1080x1350', '-frames:v', '1', viejo]);
+    const aPng = await archivos.guardar(createReadStream(viejo), { nombre: 'frase-viejo.png', mime: 'image/png' });
+    const idRe = l3.find((x) => x.id === re.id).imagen.id;
+    jarvis.actualizarPieza(idRe, { archivos: [aPng] });
+    await frases.aInstagram({ ids: [re.id], fecha: '2026-12-21', hora: '09:00' });
+    const conv = jarvis.leerPieza(idRe).archivos;
+    assert.deepEqual([conv.length, conv[0].mime, conv[0].nombre], [1, 'image/jpeg', 'frase-viejo.jpg']);
+    assert.deepEqual(medidas(readFileSync(archivos.ruta(conv[0].path))), [1080, 1350]);
+    assert.equal(archivos.existe(aPng.path), false, 'el PNG se quita');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

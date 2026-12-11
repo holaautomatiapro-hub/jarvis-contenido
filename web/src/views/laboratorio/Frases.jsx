@@ -4,8 +4,11 @@ import { api, useRecurso } from '../../lib/api.js';
 import { Modal, subirArchivo } from '../contenido/comun.jsx';
 import { htmlFrase, ANCHO_FRASE, ALTO_FRASE } from '../../lib/frase.js';
 import { useFuentes } from '../../lib/fuentes-web.js';
-import { htmlChat, LADO_CHAT, CHAT_INICIAL, MAX_BURBUJAS, COLORES_CHAT, PALETA_PERSONA, PALETA_BURBUJA } from '../../lib/chat.js';
+import { htmlChat, LADO_CHAT, CHAT_INICIAL, MAX_BURBUJAS, COLORES_CHAT, PALETA_PERSONA, PALETA_BURBUJA, tipoBurbuja, conContenido } from '../../lib/chat.js';
 import { htmlNota, ANCHO_NOTA, ALTO_NOTA, notaInicial, CASILLA } from '../../lib/nota.js';
+import { htmlComentarios, comentariosInicial, MAX_COMENTARIOS, conTexto } from '../../lib/comentarios.js';
+import { htmlRecordatorios, recordatoriosInicial, COLORES_RECORDATORIOS, tareasRecordatorios } from '../../lib/recordatorios.js';
+import { htmlNotion, notionInicial } from '../../lib/notion.js';
 import { FormPruebas, cuerpoPruebas, pruebasInicial } from './MotorPiezas.jsx';
 
 // Laboratorio → Frases: imágenes estilo tweet con tu foto, tu nombre y tu usuario. Las escribes tú o las saca JARVIS de
@@ -39,21 +42,200 @@ export function VistaNota({ datos, ancho = 270, onClick }) {
   const html = useMemo(() => htmlNota({ datos, fuentes }), [datos, fuentes]);
   return <VistaHtml html={html} w={ANCHO_NOTA} h={ALTO_NOTA} ancho={ancho} onClick={onClick} />;
 }
-// Lo que se ve de una frase o un chat: la imagen hecha o, si aún no está, la vista previa
-function Vista({ f, plantilla, ancho, onClick }) {
-  if (f.estado === 'hecha' && f.imagen?.archivo) return <img className="fr-img" src={f.imagen.archivo.url} alt="" loading="lazy" style={{ width: ancho }} onClick={onClick} title={onClick ? 'Ver más grande' : undefined} />;
-  if (f.tipo === 'nota') return <VistaNota datos={f.datos} ancho={ancho} onClick={onClick} />;
-  return f.tipo === 'chat' ? <VistaChat datos={f.datos} ancho={ancho} onClick={onClick} /> : <VistaFrase plantilla={plantilla} texto={f.texto} ancho={ancho} onClick={onClick} />;
+// Comentarios de Instagram, Recordatorios y Notion: 1080×1350, como los posts
+function VistaPagina({ html, ancho, onClick }) { return <VistaHtml html={html} w={ANCHO_FRASE} h={ALTO_FRASE} ancho={ancho} onClick={onClick} />; }
+export function VistaComentarios({ datos, plantilla, ancho = 270, onClick }) {
+  const fuentes = useFuentes();
+  const html = useMemo(() => htmlComentarios({ datos, plantilla, fuentes }), [datos, plantilla, fuentes]);
+  return <VistaPagina html={html} ancho={ancho} onClick={onClick} />;
 }
-// Ver una imagen grande (clic en cualquier sitio o Esc para cerrar)
+export function VistaRecordatorios({ datos, ancho = 270, onClick }) {
+  const fuentes = useFuentes();
+  const html = useMemo(() => htmlRecordatorios({ datos, fuentes }), [datos, fuentes]);
+  return <VistaPagina html={html} ancho={ancho} onClick={onClick} />;
+}
+export function VistaNotion({ datos, ancho = 270, onClick }) {
+  const fuentes = useFuentes();
+  const html = useMemo(() => htmlNotion({ datos, fuentes }), [datos, fuentes]);
+  return <VistaPagina html={html} ancho={ancho} onClick={onClick} />;
+}
+// Lo que se ve: la imagen hecha o, si aún no está, la vista previa. En un carrusel, la lámina `n` (por defecto, la
+// primera) y cuántas lleva.
+function Vista({ f, plantilla, ancho, onClick, n = 0 }) {
+  const hechas = f.estado === 'hecha' ? f.imagen?.archivos || (f.imagen?.archivo ? [f.imagen.archivo] : []) : [];
+  const laminas = f.tipo === 'carrusel' ? f.datos?.laminas || [] : [];
+  const total = hechas.length > 1 ? hechas.length : laminas.length;
+  const k = Math.min(n, Math.max(0, total - 1));
+  const vista = hechas.length ? <img className="fr-img" src={hechas[Math.min(k, hechas.length - 1)].url} alt="" loading="lazy" style={{ width: ancho }} onClick={onClick} title={onClick ? 'Ver más grande' : undefined} />
+    : f.tipo === 'nota' ? <VistaNota datos={f.datos} ancho={ancho} onClick={onClick} />
+      : f.tipo === 'chat' ? <VistaChat datos={f.datos} ancho={ancho} onClick={onClick} />
+        : f.tipo === 'comentarios' ? <VistaComentarios datos={f.datos} plantilla={plantilla} ancho={ancho} onClick={onClick} />
+          : f.tipo === 'recordatorios' ? <VistaRecordatorios datos={f.datos} ancho={ancho} onClick={onClick} />
+            : f.tipo === 'notion' ? <VistaNotion datos={f.datos} ancho={ancho} onClick={onClick} />
+              : <VistaFrase plantilla={plantilla} texto={f.tipo === 'carrusel' ? laminas[k] || '' : f.texto} ancho={ancho} onClick={onClick} />;
+  if (total < 2) return vista;
+  return <div className="fr-carrusel">{vista}<span className="fr-laminas">{k + 1}/{total}</span></div>;
+}
+// Ver una imagen grande (clic fuera o Esc para cerrar; en un carrusel, las flechas pasan de lámina)
 function Grande({ f, plantilla, cerrar }) {
-  useEffect(() => { const k = (e) => e.key === 'Escape' && cerrar(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [cerrar]);
-  const [w, h] = f.tipo === 'chat' ? [LADO_CHAT, LADO_CHAT] : f.tipo === 'nota' ? [ANCHO_NOTA, ALTO_NOTA] : [ANCHO_FRASE, ALTO_FRASE];
+  const [n, setN] = useState(0);
+  const total = f.tipo === 'carrusel' ? Math.max(f.imagen?.archivos?.length || 0, f.datos?.laminas?.length || 0) : 1;
+  useEffect(() => {
+    const k = (e) => { if (e.key === 'Escape') cerrar(); if (e.key === 'ArrowRight') setN((x) => Math.min(total - 1, x + 1)); if (e.key === 'ArrowLeft') setN((x) => Math.max(0, x - 1)); };
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
+  }, [cerrar, total]);
+  const [w, h] = f.tipo === 'chat' ? [LADO_CHAT, LADO_CHAT] : [ANCHO_FRASE, ALTO_FRASE];
   const ancho = Math.floor(Math.min(window.innerWidth * 0.92, (window.innerHeight * 0.88 * w) / h, w));
+  const paso = (a) => (e) => { e.stopPropagation(); setN((x) => Math.min(total - 1, Math.max(0, x + a))); };
   return (
     <div className="modal-fondo fr-grande" onMouseDown={cerrar} role="dialog" aria-modal="true" aria-label="Imagen">
-      <Vista f={f} plantilla={plantilla} ancho={ancho} />
+      {total > 1 && <button type="button" className="icon-btn fr-flecha" disabled={!n} onMouseDown={paso(-1)} title="Lámina anterior">‹</button>}
+      <Vista f={f} plantilla={plantilla} ancho={ancho} n={n} />
+      {total > 1 && <button type="button" className="icon-btn fr-flecha" disabled={n >= total - 1} onMouseDown={paso(1)} title="Lámina siguiente">›</button>}
     </div>
+  );
+}
+
+// La ventana de crear o editar de los formatos nuevos: los campos a la izquierda y la vista previa a la derecha
+function EditorBase({ f, tipo, titulo, d, listo, vista, cerrar, hacer, children }) {
+  const [guardando, setGuardando] = useState(false);
+  const guardar = async () => {
+    setGuardando(true);
+    const r = await hacer(() => (f ? api(`/api/frases/${f.id}`, { method: 'PATCH', body: { datos: d } }) : api('/api/frases', { method: 'POST', body: { tipo, datos: d } })), f?.estado === 'hecha' ? 'Editado: valídalo para rehacer la imagen.' : 'Guardado: revísalo y valídalo.');
+    setGuardando(false);
+    if (r) cerrar();
+  };
+  return (
+    <Modal titulo={titulo} onClose={cerrar} ancho={1040} cerrarFuera={false}>
+      <div className="fr-chat">
+        <div className="fr-chat-campos">{children}</div>
+        <div className="fr-chat-vista">
+          {vista}
+          <div className="motor-fila">
+            <button className="btn btn-sec" onClick={cerrar}>Cancelar</button>
+            <button className="btn" disabled={!listo || guardando} onClick={guardar}><Icon name="check" size={14} />Guardar</button>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+const copia = (x) => JSON.parse(JSON.stringify(x));
+const mover = (l, i, a) => { const j = i + a; if (j < 0 || j >= l.length) return l; const c = [...l]; [c[i], c[j]] = [c[j], c[i]]; return c; };
+function Flechas({ i, n, mov, quitar }) {
+  return (
+    <>
+      <button type="button" className="icon-btn" title="Subir" disabled={!i} onClick={() => mov(i, -1)}>↑</button>
+      <button type="button" className="icon-btn" title="Bajar" disabled={i === n - 1} onClick={() => mov(i, 1)}>↓</button>
+      <button type="button" className="icon-btn" title="Quitar" disabled={n < 2} onClick={() => quitar(i)}><Icon name="trash" size={14} /></button>
+    </>
+  );
+}
+
+// Un carrusel: varias láminas estilo tweet, con tu cabecera
+const MAX_LAMINAS = 10;
+function EditorCarrusel({ f = null, plantilla, cerrar, hacer }) {
+  const [d, setD] = useState(() => (f?.datos ? copia(f.datos) : { laminas: ['', '', ''] }));
+  const [ver, setVer] = useState(0);
+  const lamina = (i, t) => setD((x) => ({ laminas: x.laminas.map((y, j) => (j === i ? t : y)) }));
+  const llenas = d.laminas.filter((t) => t.trim()).length;
+  return (
+    <EditorBase f={f} tipo="carrusel" titulo={f ? 'Editar el carrusel' : 'Nuevo carrusel'} d={d} listo={llenas >= 2} cerrar={cerrar} hacer={hacer}
+      vista={<><VistaFrase plantilla={plantilla} texto={d.laminas[Math.min(ver, d.laminas.length - 1)] || ' '} ancho={380} /><small className="t-dim">Lámina {Math.min(ver, d.laminas.length - 1) + 1} de {d.laminas.length}</small></>}>
+      <span className="label">Las láminas</span>
+      {d.laminas.map((t, i) => (
+        <div key={i} className={`fr-burbuja${ver === i ? ' yo' : ''}`} onFocus={() => setVer(i)}>
+          <div className="me-fila"><b>{i === 0 ? '1 · Gancho' : i === d.laminas.length - 1 ? `${i + 1} · Cierre` : `${i + 1}`}</b>
+            <Flechas i={i} n={d.laminas.length} mov={(a, b) => { setD((x) => ({ laminas: mover(x.laminas, a, b) })); setVer(a + b); }} quitar={(a) => setD((x) => ({ laminas: x.laminas.filter((_, j) => j !== a) }))} /></div>
+          <textarea className="campo" rows={3} value={t} placeholder={i === 0 ? 'La frase que hace parar el scroll' : 'Deja una línea en blanco entre párrafos'} onChange={(e) => lamina(i, e.target.value)} />
+        </div>
+      ))}
+      {d.laminas.length < MAX_LAMINAS && <div className="me-fila"><button type="button" className="btn btn-sec" onClick={() => { setD((x) => ({ laminas: [...x.laminas, ''] })); setVer(d.laminas.length); }}><Icon name="plus" size={14} />Añadir lámina</button></div>}
+      <small className="t-dim">De 2 a 10 láminas, con tu cabecera de Post Instagram. Las vacías no salen. En Instagram sale como carrusel; al Loop Engine y como reel de prueba va como un reel con las láminas seguidas.</small>
+    </EditorBase>
+  );
+}
+
+// Comentarios de Instagram: los de tus seguidores y tus respuestas
+function EditorComentarios({ f = null, plantilla, cerrar, hacer }) {
+  const [d, setD] = useState(() => (f?.datos ? copia(f.datos) : comentariosInicial()));
+  const com = (i, c) => setD((x) => ({ ...x, comentarios: x.comentarios.map((y, j) => (j === i ? { ...y, ...c } : y)) }));
+  const anadir = (tuyo) => setD((x) => ({ ...x, comentarios: [...x.comentarios, { usuario: '', texto: '', hace: '1 h', likes: '', rojo: false, tuyo, respuestas: '' }] }));
+  return (
+    <EditorBase f={f} tipo="comentarios" titulo={f ? 'Editar los comentarios' : 'Nuevos comentarios de Instagram'} d={d} listo={d.comentarios.some(conTexto)} cerrar={cerrar} hacer={hacer}
+      vista={<VistaComentarios datos={d} plantilla={plantilla} ancho={380} />}>
+      <span className="label">Los comentarios</span>
+      {d.comentarios.map((c, i) => (
+        <div key={i} className={`fr-burbuja${c.tuyo ? ' yo' : ''}`}>
+          <div className="me-fila">
+            <div className="seg">
+              <button type="button" className={!c.tuyo ? 'on' : ''} onClick={() => com(i, { tuyo: false })}>Suyo</button>
+              <button type="button" className={c.tuyo ? 'on' : ''} onClick={() => com(i, { tuyo: true })}>Tuyo</button>
+            </div>
+            {!c.tuyo && <input className="campo" value={c.usuario} maxLength={30} placeholder="usuario" title="Su usuario de Instagram" onChange={(e) => com(i, { usuario: e.target.value })} />}
+            <input className="campo fr-hora" value={c.hace} maxLength={12} placeholder="2 h" title="Hace cuánto" onChange={(e) => com(i, { hace: e.target.value })} />
+            <Flechas i={i} n={d.comentarios.length} mov={(a, b) => setD((x) => ({ ...x, comentarios: mover(x.comentarios, a, b) }))} quitar={(a) => setD((x) => ({ ...x, comentarios: x.comentarios.filter((_, j) => j !== a) }))} />
+          </div>
+          <textarea className="campo" rows={2} value={c.texto} placeholder={c.tuyo ? 'Tu respuesta' : 'Su comentario'} onChange={(e) => com(i, { texto: e.target.value })} />
+          <div className="me-fila">
+            <input className="campo fr-hora" value={c.likes} maxLength={10} placeholder="Me gusta" title="Cuántos me gusta (opcional)" onChange={(e) => com(i, { likes: e.target.value })} />
+            <input className="campo fr-hora" value={c.respuestas} maxLength={6} placeholder="Respuestas" title="«Ver N respuestas más» (opcional)" onChange={(e) => com(i, { respuestas: e.target.value })} />
+            <label className="lab-check"><input type="checkbox" checked={c.rojo} onChange={(e) => com(i, { rojo: e.target.checked })} /><span>Le has dado me gusta</span></label>
+          </div>
+        </div>
+      ))}
+      {d.comentarios.length < MAX_COMENTARIOS && (
+        <div className="me-fila">
+          <button type="button" className="btn btn-sec" onClick={() => anadir(false)}><Icon name="plus" size={14} />Comentario suyo</button>
+          <button type="button" className="btn btn-sec" onClick={() => anadir(true)}><Icon name="plus" size={14} />Respuesta tuya</button>
+        </div>
+      )}
+      <label className="lab-check"><input type="checkbox" checked={d.caja !== false} onChange={(e) => setD((x) => ({ ...x, caja: e.target.checked }))} /><span>La caja de «Añade un comentario» abajo</span></label>
+      <small className="t-dim">Tus comentarios salen con tu usuario, tu foto y tu verificado de Post Instagram; detrás de otro, como respuesta. Usa comentarios reales de tus publicaciones.</small>
+    </EditorBase>
+  );
+}
+
+// Recordatorios de iPhone: una lista con su color, las tareas marcadas o no y, si quieres, una nota debajo
+function EditorRecordatorios({ f = null, cerrar, hacer }) {
+  const [d, setD] = useState(() => (f?.datos ? copia(f.datos) : recordatoriosInicial()));
+  const campo = (c) => setD((x) => ({ ...x, ...c }));
+  const lineas = d.cuerpo.split('\n');
+  const casillas = lineas.map((l, i) => ({ i, m: l.trim().match(CASILLA) })).filter((x) => x.m && x.m[2].trim());
+  const marcar = (i) => setD((x) => { const ls = x.cuerpo.split('\n'); const m = ls[i].trim().match(CASILLA); if (m) ls[i] = `${/x/i.test(m[1] || '') ? '[ ]' : '[x]'} ${m[2].trim()}`; return { ...x, cuerpo: ls.join('\n') }; });
+  return (
+    <EditorBase f={f} tipo="recordatorios" titulo={f ? 'Editar los recordatorios' : 'Nuevos recordatorios'} d={d} listo={tareasRecordatorios(d.cuerpo).length > 0} cerrar={cerrar} hacer={hacer}
+      vista={<VistaRecordatorios datos={d} ancho={380} />}>
+      <label className="mp-campo"><span className="label">Título de la lista</span><input className="campo" value={d.titulo} maxLength={60} placeholder="Mi setter hoy" onChange={(e) => campo({ titulo: e.target.value })} /></label>
+      <label className="mp-campo"><span className="label">Los recordatorios</span><textarea className="campo" rows={10} value={d.cuerpo} placeholder={'[x] 100 bienvenidas\n— antes de las 12:00\n[ ] Seguimiento a los «me lo pienso»'} onChange={(e) => campo({ cuerpo: e.target.value })} /></label>
+      <div className="me-fila"><button type="button" className="btn btn-sec" onClick={() => campo({ cuerpo: `${d.cuerpo}${d.cuerpo && !d.cuerpo.endsWith('\n') ? '\n' : ''}[ ] ` })}><Icon name="plus" size={14} />Añadir recordatorio</button></div>
+      {casillas.length > 0 && <div className="fr-casillas"><span className="label">Marcar como hechos</span>{casillas.map(({ i, m }) => <label key={i} className="lab-check"><input type="checkbox" checked={/x/i.test(m[1] || '')} onChange={() => marcar(i)} /><span>{m[2].trim()}</span></label>)}</div>}
+      <small className="t-dim">Una línea por recordatorio: «[ ] » por hacer, «[x] » hecho. Una línea que empieza por «— » es la nota del de arriba.</small>
+      <Color nombre="Color de la lista" valor={d.color} paleta={COLORES_RECORDATORIOS} poner={(c) => campo({ color: c })} />
+      <label className="mp-campo"><span className="label">Hora del móvil</span><input className="campo fr-hora" value={d.hora} maxLength={8} onChange={(e) => campo({ hora: e.target.value })} /></label>
+    </EditorBase>
+  );
+}
+
+// Una página de Notion: ruta, icono, título, una propiedad y el texto
+function EditorNotion({ f = null, cerrar, hacer }) {
+  const [d, setD] = useState(() => (f?.datos ? copia(f.datos) : notionInicial()));
+  const campo = (c) => setD((x) => ({ ...x, ...c }));
+  return (
+    <EditorBase f={f} tipo="notion" titulo={f ? 'Editar la página de Notion' : 'Nueva página de Notion'} d={d} listo={Boolean(d.titulo.trim() || d.cuerpo.trim())} cerrar={cerrar} hacer={hacer}
+      vista={<VistaNotion datos={d} ancho={380} />}>
+      <div className="me-fila">
+        <label className="mp-campo"><span className="label">Icono</span><input className="campo fr-hora" value={d.icono} maxLength={8} onChange={(e) => campo({ icono: e.target.value })} /></label>
+        <label className="mp-campo"><span className="label">Ruta (arriba, opcional)</span><input className="campo" value={d.ruta} maxLength={80} placeholder="Setter IA / Playbooks" onChange={(e) => campo({ ruta: e.target.value })} /></label>
+      </div>
+      <label className="mp-campo"><span className="label">Título</span><input className="campo" value={d.titulo} maxLength={140} placeholder="Playbook del setter" onChange={(e) => campo({ titulo: e.target.value })} /></label>
+      <div className="me-fila">
+        <label className="mp-campo"><span className="label">Propiedad</span><input className="campo" value={d.propiedad} maxLength={30} onChange={(e) => campo({ propiedad: e.target.value })} /></label>
+        <label className="mp-campo"><span className="label">Valor</span><input className="campo" value={d.valor} maxLength={30} onChange={(e) => campo({ valor: e.target.value })} /></label>
+      </div>
+      <label className="mp-campo"><span className="label">Texto</span><textarea className="campo" rows={12} value={d.cuerpo} onChange={(e) => campo({ cuerpo: e.target.value })} /></label>
+      <small className="t-dim">«## » encabezado, «[ ] » / «[x] » casilla, «- » viñeta, «1. » lista numerada, «> » cita. Una línea vacía deja un espacio. Deja la propiedad vacía para quitarla.</small>
+    </EditorBase>
   );
 }
 
@@ -156,7 +338,12 @@ function EditorChat({ f = null, cerrar, hacer }) {
     setGuardando(false);
     if (r) cerrar();
   };
-  const listo = d.persona.nombre.trim() && d.burbujas.some((b) => b.texto.trim());
+  const listo = d.persona.nombre.trim() && d.burbujas.some(conContenido);
+  const [subiendoFoto, setSubiendoFoto] = useState(null);
+  const fotoDe = async (i, file) => {
+    setSubiendoFoto(i);
+    try { const a = await subirArchivo(file); burbuja(i, { foto: a }); } catch (e) { window.alert(e.message); } finally { setSubiendoFoto(null); }
+  };
   return (
     <Modal titulo={f ? 'Editar el chat' : 'Nuevo chat'} onClose={cerrar} ancho={1040} cerrarFuera={false}>
       <div className="fr-chat">
@@ -164,12 +351,13 @@ function EditorChat({ f = null, cerrar, hacer }) {
           <span className="label">La persona</span>
           <div className="me-fila">
             <button type="button" className="fr-avatar" onClick={() => ref.current?.click()} title="Poner su foto (si no, sale la inicial)">
-              {d.persona.foto?.url ? <img src={d.persona.foto.url} alt="" /> : <b className="fr-inicial" style={colores.persona !== COLORES_CHAT.persona ? { background: `linear-gradient(color-mix(in srgb, ${colores.persona} 72%, white), ${colores.persona})` } : undefined}>{(d.persona.nombre.trim()[0] || '?').toUpperCase()}</b>}
+              {d.persona.foto?.url ? <img src={d.persona.foto.url} alt="" style={d.persona.difuminar ? { filter: 'blur(4px)' } : undefined} /> : <b className="fr-inicial" style={colores.persona !== COLORES_CHAT.persona ? { background: `linear-gradient(color-mix(in srgb, ${colores.persona} 72%, white), ${colores.persona})` } : undefined}>{(d.persona.nombre.trim()[0] || '?').toUpperCase()}</b>}
               <small>{subiendo ? 'Subiendo…' : 'Foto'}</small>
             </button>
             <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && subir(e.target.files[0])} />
             <label className="mp-campo"><span className="label">Nombre</span><input className="campo" value={d.persona.nombre} maxLength={40} placeholder="Agustin coach" onChange={(e) => persona({ nombre: e.target.value })} /></label>
-            {d.persona.foto && <button type="button" className="link-btn" onClick={() => persona({ foto: null })}>Quitar la foto</button>}
+            {d.persona.foto && <label className="lab-check"><input type="checkbox" checked={Boolean(d.persona.difuminar)} onChange={(e) => persona({ difuminar: e.target.checked })} /><span>Difuminar su foto</span></label>}
+            {d.persona.foto && <button type="button" className="link-btn" onClick={() => persona({ foto: null, difuminar: false })}>Quitar la foto</button>}
           </div>
           <div className="fr-colores">
             <Color nombre="Su color (círculo y nombre)" valor={colores.persona} paleta={PALETA_PERSONA} poner={(c) => color({ persona: c })} />
@@ -185,13 +373,31 @@ function EditorChat({ f = null, cerrar, hacer }) {
                   <button type="button" className={b.de === 'ellos' ? 'on' : ''} onClick={() => burbuja(i, { de: 'ellos' })}>Suyo</button>
                   <button type="button" className={b.de === 'yo' ? 'on' : ''} onClick={() => burbuja(i, { de: 'yo' })}>Tuyo</button>
                 </div>
+                <div className="seg" title="Qué es este mensaje">
+                  {[['texto', 'Texto'], ['audio', 'Audio'], ['foto', 'Foto']].map(([t, n]) => <button key={t} type="button" className={tipoBurbuja(b) === t ? 'on' : ''} onClick={() => burbuja(i, { tipo: t, ...(t === 'audio' && !b.duracion ? { duracion: '0:24' } : {}) })}>{n}</button>)}
+                </div>
                 <input className="campo fr-hora" value={b.hora} maxLength={8} placeholder="18:42" title="Hora" onChange={(e) => burbuja(i, { hora: e.target.value })} />
                 <input className="campo fr-re" value={b.reacciones} maxLength={20} placeholder="Reacciones ❤️⚡" title="Reacciones (emojis), opcional" onChange={(e) => burbuja(i, { reacciones: e.target.value })} />
                 <button type="button" className="icon-btn" title="Subir" disabled={!i} onClick={() => mover(i, -1)}>↑</button>
                 <button type="button" className="icon-btn" title="Bajar" disabled={i === d.burbujas.length - 1} onClick={() => mover(i, 1)}>↓</button>
                 <button type="button" className="icon-btn" title="Quitar este mensaje" onClick={() => quitar(i)}><Icon name="trash" size={14} /></button>
               </div>
-              <textarea className="campo" rows={2} value={b.texto} placeholder={b.de === 'yo' ? 'Tu mensaje' : 'Su mensaje'} onChange={(e) => burbuja(i, { texto: e.target.value })} />
+              {tipoBurbuja(b) === 'audio' && (
+                <div className="me-fila">
+                  <label className="mp-campo"><span className="label">Duración</span><input className="campo fr-hora" value={b.duracion || ''} maxLength={5} placeholder="0:24" onChange={(e) => burbuja(i, { duracion: e.target.value })} /></label>
+                </div>
+              )}
+              {tipoBurbuja(b) === 'foto' && (
+                <div className="me-fila">
+                  {b.foto?.url && <img className="fr-ft-mini" src={b.foto.url} alt="" style={b.difuminar ? { filter: 'blur(4px)' } : undefined} />}
+                  <label className="btn btn-sec fr-subir">
+                    <Icon name="plus" size={14} />{subiendoFoto === i ? 'Subiendo…' : b.foto ? 'Cambiar la foto' : 'Subir la foto'}
+                    <input type="file" accept="image/*" hidden onChange={(e) => { if (e.target.files?.[0]) fotoDe(i, e.target.files[0]); e.target.value = ''; }} />
+                  </label>
+                  <label className="lab-check"><input type="checkbox" checked={Boolean(b.difuminar)} onChange={(e) => burbuja(i, { difuminar: e.target.checked })} /><span>Difuminarla</span></label>
+                </div>
+              )}
+              <textarea className="campo" rows={2} value={b.texto} placeholder={tipoBurbuja(b) === 'audio' ? 'Transcripción (opcional): sale debajo de la nota de voz' : tipoBurbuja(b) === 'foto' ? 'Pie de foto (opcional)' : b.de === 'yo' ? 'Tu mensaje' : 'Su mensaje'} onChange={(e) => burbuja(i, { texto: e.target.value })} />
             </div>
           ))}
           {d.burbujas.length < MAX_BURBUJAS && (
@@ -200,7 +406,7 @@ function EditorChat({ f = null, cerrar, hacer }) {
               <button type="button" className="btn btn-sec" onClick={() => anadir('yo')}><Icon name="plus" size={14} />Mensaje tuyo</button>
             </div>
           )}
-          <small className="t-dim">Los mensajes vacíos no salen. Si la conversación es larga, todo se hace más pequeño para que quepa.</small>
+          <small className="t-dim">Los mensajes de texto vacíos y las fotos sin subir no salen. Si la conversación es larga, todo se hace más pequeño para que quepa.</small>
         </div>
         <div className="fr-chat-vista">
           <VistaChat datos={d} ancho={420} />
@@ -292,7 +498,7 @@ function Frase({ f, plantilla, elegida, marcar, hacer, ampliar, editarChat, what
       {!editando && (
         <div className="motor-fila">
           {f.estado !== 'hecha' && f.texto !== '(sin frase)' && <button className="btn" onClick={() => hacer(() => api('/api/frases/aprobar', { method: 'POST', body: { ids: [f.id] } }), 'Imagen hecha: está en la biblioteca.')}><Icon name="check" size={14} />Validar</button>}
-          {f.texto !== '(sin frase)' && <button className="icon-btn" title={f.tipo === 'chat' ? 'Editar el chat' : f.tipo === 'nota' ? 'Editar la nota' : 'Editar el texto'} onClick={() => (f.tipo === 'chat' || f.tipo === 'nota' ? editarChat() : setTexto(f.texto))}><Icon name="pen" size={14} /></button>}
+          {f.texto !== '(sin frase)' && <button className="icon-btn" title={(f.tipo || 'frase') === 'frase' ? 'Editar el texto' : 'Editar'} onClick={() => ((f.tipo || 'frase') !== 'frase' ? editarChat() : setTexto(f.texto))}><Icon name="pen" size={14} /></button>}
           {f.estado === 'hecha' && img?.archivo && <button className="icon-btn" title="Mandármela por WhatsApp" onClick={whatsapp}><Icon name="send" size={14} /></button>}
           {f.estado === 'hecha' && img?.archivo && img.ig_estado !== 'publicado' && <button className="icon-btn" title="Publicarla o programarla en Instagram (en el feed)" onClick={aInstagram}><Icon name="instagram" size={14} /></button>}
           {img?.archivo && <a className="icon-btn" href={img.archivo.url} download={img.archivo.nombre} title="Descargar la imagen"><Icon name="publish" size={14} style={{ transform: 'rotate(180deg)' }} /></a>}
@@ -308,7 +514,12 @@ const SECCIONES = [
   { id: 'frase', nombre: 'Post Instagram', icono: 'instagram', vacio: 'Aún no hay posts.' },
   { id: 'chat', nombre: 'Mensaje WhatsApp', icono: 'send', vacio: 'Aún no hay chats.' },
   { id: 'nota', nombre: 'Notas iPhone', icono: 'notes', vacio: 'Aún no hay notas.' },
+  { id: 'carrusel', nombre: 'Carrusel', icono: 'layers', vacio: 'Aún no hay carruseles.', nuevo: 'Nuevo carrusel', ayuda: 'Varias láminas estilo tweet con tu cabecera: gancho, desarrollo y cierre. En Instagram sale como carrusel.' },
+  { id: 'comentarios', nombre: 'Comentarios IG', icono: 'heart', vacio: 'Aún no hay comentarios.', nuevo: 'Nuevos comentarios', ayuda: 'Un hilo de comentarios de Instagram con tus respuestas (con tu usuario, tu foto y tu verificado).' },
+  { id: 'recordatorios', nombre: 'Recordatorios', icono: 'checkCircle', vacio: 'Aún no hay recordatorios.', nuevo: 'Nuevos recordatorios', ayuda: 'Una lista de Recordatorios de iPhone: las tareas, marcadas o no, con su color.' },
+  { id: 'notion', nombre: 'Notion', icono: 'doc', vacio: 'Aún no hay páginas.', nuevo: 'Nueva página', ayuda: 'Una página de Notion: título, una propiedad y el texto con casillas, listas, encabezados y citas.' },
 ];
+const EDITORES = { carrusel: EditorCarrusel, comentarios: EditorComentarios, recordatorios: EditorRecordatorios, notion: EditorNotion };
 const leerSeccion = () => { try { const v = localStorage.getItem('frases_seccion'); return SECCIONES.some((x) => x.id === v) ? v : 'frase'; } catch { return 'frase'; } };
 
 export default function Frases({ proyecto = null }) {
@@ -323,6 +534,7 @@ export default function Frases({ proyecto = null }) {
   const [grande, setGrande] = useState(null);
   const [chat, setChat] = useState(null); // {} para uno nuevo, o la ficha del que se edita
   const [nota, setNota] = useState(null);
+  const [editor, setEditor] = useState(null); // { tipo, f } de los formatos nuevos
   const [aIg, setAIg] = useState(null); // ids a publicar o programar en Instagram
   const hacer = async (fn, ok) => {
     setAviso(null);
@@ -382,7 +594,7 @@ export default function Frases({ proyecto = null }) {
           {SECCIONES.map((x) => <button key={x.id} type="button" className={seccion === x.id ? 'on' : ''} onClick={() => cambiar(x.id)}><Icon name={x.icono} />{x.nombre}{cuantasDe(x.id) ? ` · ${cuantasDe(x.id)}` : ''}</button>)}
         </div>
       )}
-      {!proyecto && seccion === 'frase' && <Plantilla p={d.plantilla} hacer={hacer} />}
+      {!proyecto && ['frase', 'carrusel', 'comentarios'].includes(seccion) && <Plantilla p={d.plantilla} hacer={hacer} />}
       {!proyecto && seccion === 'chat' && <FondoChatAjuste fondo={d.fondoChat} hacer={hacer} />}
       <div className="panel panel-pad fr-nueva">
         {proyecto ? (
@@ -397,6 +609,11 @@ export default function Frases({ proyecto = null }) {
           <div className="me-fila">
             <button className="btn" onClick={() => setChat({})}><Icon name="plus" size={14} />Nuevo chat</button>
             <small className="t-dim">Un testimonio estilo WhatsApp: el nombre y la foto (o la inicial) de la persona, sus mensajes y los tuyos, con su hora.</small>
+          </div>
+        ) : EDITORES[seccion] ? (
+          <div className="me-fila">
+            <button className="btn" onClick={() => setEditor({ tipo: seccion, f: null })}><Icon name="plus" size={14} />{SECCIONES.find((x) => x.id === seccion).nuevo}</button>
+            <small className="t-dim">{SECCIONES.find((x) => x.id === seccion).ayuda}</small>
           </div>
         ) : seccion === 'nota' ? (
           <div className="me-fila">
@@ -426,10 +643,11 @@ export default function Frases({ proyecto = null }) {
       )}
       {!lista.length ? <div className="panel panel-pad vacio">{proyecto ? 'Aún no hay frases de este vídeo.' : SECCIONES.find((x) => x.id === seccion).vacio}</div> : (
         <div className="fr-lista">
-          {lista.map((f) => <Frase key={f.id} f={f} plantilla={d.plantilla} elegida={elegidas.includes(f.id)} marcar={() => marcar(f.id)} hacer={hacer} whatsapp={() => whatsapp(f)} aInstagram={() => setAIg([f.id])} ampliar={() => setGrande(f.id)} editarChat={() => (f.tipo === 'nota' ? setNota(f) : setChat(f))} />)}
+          {lista.map((f) => <Frase key={f.id} f={f} plantilla={d.plantilla} elegida={elegidas.includes(f.id)} marcar={() => marcar(f.id)} hacer={hacer} whatsapp={() => whatsapp(f)} aInstagram={() => setAIg([f.id])} ampliar={() => setGrande(f.id)} editarChat={() => (EDITORES[f.tipo] ? setEditor({ tipo: f.tipo, f }) : f.tipo === 'nota' ? setNota(f) : setChat(f))} />)}
         </div>
       )}
       {grande && lista.some((f) => f.id === grande) && <Grande f={lista.find((f) => f.id === grande)} plantilla={d.plantilla} cerrar={() => setGrande(null)} />}
+      {editor && (() => { const E = EDITORES[editor.tipo]; return <E f={editor.f} plantilla={d.plantilla} cerrar={() => setEditor(null)} hacer={hacer} />; })()}
       {nota && <EditorNota f={nota.id ? nota : null} cerrar={() => setNota(null)} hacer={hacer} />}
       {chat && <EditorChat f={chat.id ? chat : null} cerrar={() => setChat(null)} hacer={hacer} />}
       {aIg && <AInstagram ids={aIg} ig={d.instagram} cerrar={() => setAIg(null)} hacer={hacer} />}

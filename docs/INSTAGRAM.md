@@ -421,13 +421,23 @@ gancho. El que no cumple se descarta y esa versión empieza directamente en el v
 
 ## Frases (Laboratorio → Frases)
 
+**Tipos de mensaje en el chat.** Cada mensaje puede ser *Texto*, *Audio* (nota de voz con su duración y, si quieres, la transcripción debajo, como en WhatsApp) o *Foto* (con pie opcional y la opción *Difuminarla*, que la deja ilegible en la imagen final). La transcripción y el pie de foto van al caption como el resto de lo que dice la persona.
+
 **Fondo del chat.** En Mensaje WhatsApp puedes subir una imagen (por ejemplo, una captura del fondo de tu WhatsApp) que tapa todo el fondo del chat, recortada al cuadrado desde el centro. Sin ella, salen los garabatos de siempre.
 
 **Mandártelas por WhatsApp:** ver `docs/WHATSAPP.md`.
 
 **Letras incluidas.** Las imágenes no usan las fuentes del ordenador: JARVIS lleva dentro Roboto (chats de WhatsApp) e Inter (posts estilo tweet y notas de iPhone), ambas con licencia SIL OFL 1.1 (`web/src/assets/fuentes/`). Así salen iguales en cualquier PC. Las imágenes ya validadas no cambian: edítalas y vuelve a validarlas para rehacerlas con la letra nueva.
 
-Tres subsecciones: **Post Instagram** (frases estilo tweet), **Mensaje WhatsApp** (chats) y **Notas iPhone**. Cada una con su lista y sus botones; JARVIS recuerda en cuál estabas.
+Siete subsecciones: **Post Instagram** (frases estilo tweet), **Mensaje WhatsApp** (chats), **Notas iPhone**, **Carrusel**, **Comentarios IG**, **Recordatorios** y **Notion**. Cada una con su lista y sus botones; JARVIS recuerda en cuál estabas.
+
+Todas las imágenes salen en **JPG** (la API de Instagram no acepta PNG). Las que se hicieron antes en PNG se pasan a JPG solas al publicarlas o programarlas en Instagram.
+
+- **Carrusel**: de 2 a 10 láminas estilo tweet con tu cabecera. Al validar salen todas las imágenes en una pieza «carrusel», que en Instagram se publica como carrusel. Al Loop Engine y como reel de prueba va como un reel con las láminas seguidas (de 3 a 5 s cada una), porque el Loop Engine publica un archivo por pieza. Por WhatsApp te llegan todas.
+- **Comentarios IG**: un hilo de comentarios en modo oscuro. Los tuyos salen con tu usuario, tu foto y tu verificado (los de Post Instagram); detrás de otro comentario, como respuesta con sangría. Caption: el primer comentario de otra persona, entre comillas, con su usuario.
+- **Recordatorios**: una lista de Recordatorios de iPhone con su color. «[ ] » por hacer, «[x] » hecho y una línea que empieza por «— » es la nota del de arriba.
+- **Notion**: icono, ruta, título, una propiedad (p. ej. «Estado: En marcha») y el texto con «## » encabezado, casillas, «- » viñetas, «1. » listas y «> » citas.
+- **Mensaje WhatsApp**: la foto de perfil de la persona se puede difuminar («Difuminar su foto»), para tapar a quién es en una conversación real.
 
 Imágenes 1080×1350 con fondo negro estilo tweet: tu foto, tu nombre con el sello azul, tu usuario, el icono de Instagram y la frase.
 
