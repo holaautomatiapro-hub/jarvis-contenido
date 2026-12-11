@@ -12,6 +12,30 @@ export const CHAT_INICIAL = {
   ],
 };
 export const MAX_BURBUJAS = 12;
+// Tipos de mensaje: texto; audio (nota de voz con su duración y, si quieres, la transcripción debajo); foto (con pie
+// opcional y, si quieres, difuminada)
+export const TIPOS_BURBUJA = ['texto', 'audio', 'foto'];
+export const tipoBurbuja = (b) => (TIPOS_BURBUJA.includes(b?.tipo) ? b.tipo : 'texto');
+// ¿Sale en la imagen? Un texto, si tiene texto; un audio, siempre; una foto, si tiene la foto
+export const conContenido = (b) => { const t = tipoBurbuja(b); return t === 'audio' ? true : t === 'foto' ? Boolean(b.foto?.url || b.foto?.datos) : Boolean(String(b?.texto || '').trim()); };
+// «42» → «0:42»; «1:5» → «1:05»; lo que no se entiende, «0:15»
+export function duracionAudio(d) {
+  const t = String(d || '').trim();
+  let m = t.match(/^(\d{1,2}):(\d{1,2})$/);
+  if (m) return `${Number(m[1])}:${String(Math.min(59, Number(m[2]))).padStart(2, '0')}`;
+  m = t.match(/^(\d{1,4})$/);
+  if (m) { const n = Number(m[1]); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; }
+  return '0:15';
+}
+// La onda de la nota de voz: siempre la misma para el mismo texto (para que la vista previa y la imagen casen)
+function onda(semilla, n = 36) {
+  let a = 7;
+  for (const ch of String(semilla || 'audio')) a = (Math.imul(a, 31) + ch.charCodeAt(0)) | 0;
+  const rnd = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  return Array.from({ length: n }, (_, i) => { const env = 0.45 + 0.55 * Math.sin((Math.PI * (i + 1)) / (n + 1)); return Math.max(0.14, Math.min(1, env * (0.35 + rnd() * 0.75))); });
+}
+const mic = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 14.5a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5.5a3 3 0 0 0 3 3Zm5.3-3a.8.8 0 0 1 1.6 0 6.9 6.9 0 0 1-6.1 6.8V21h-1.6v-2.7a6.9 6.9 0 0 1-6.1-6.8.8.8 0 0 1 1.6 0 5.3 5.3 0 0 0 10.6 0Z"/></svg>';
+const play = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.2v13.6c0 .8.9 1.3 1.6.8l10.3-6.8a1 1 0 0 0 0-1.6L9.6 4.4C8.9 3.9 8 4.4 8 5.2Z"/></svg>';
 // Los colores: el de la persona (su círculo y su nombre), el de sus burbujas y el de las tuyas. Por defecto, los de
 // WhatsApp con el naranja de la plantilla.
 export const COLORES_CHAT = { persona: '#e86a24', suyas: '#ffffff', tuyas: '#d9fdd3' };
@@ -64,15 +88,27 @@ export function htmlChat({ datos = {}, foto = null, fondo = null, fuentes = {} }
   const fondoAv = col.persona === COLORES_CHAT.persona ? 'linear-gradient(rgb(255,178,70),rgb(240,128,30))' : `linear-gradient(color-mix(in srgb, ${col.persona} 72%, white), ${col.persona})`;
   const tinta = (c) => (oscuro(c) ? { t: 'rgb(233,237,239)', h: 'rgba(233,237,239,.65)' } : { t: 'rgb(17,27,33)', h: 'rgb(102,119,129)' });
   const [ts, tt] = [tinta(col.suyas), tinta(col.tuyas)];
-  const bs = (datos.burbujas || []).filter((b) => String(b.texto || '').trim());
+  const bs = (datos.burbujas || []).filter(conContenido);
   const grupos = [];
   for (const b of bs) { const g = grupos[grupos.length - 1]; if (g && g.de === b.de) g.l.push(b); else grupos.push({ de: b.de === 'yo' ? 'yo' : 'ellos', l: [b] }); }
+  const avatar = (clase = 'av') => `<div class="${clase}">${img ? `<img src="${esc(img)}" alt="">` : `<span>${esc(inicial(persona.nombre))}</span>`}</div>`;
   const burbuja = (b, de, primera, ultima) => {
     const re = emojis(b.reacciones);
+    const tipo = tipoBurbuja(b);
+    const texto = String(b.texto || '').trim();
     const hora = `<span class="hora">${esc(b.hora || '')}${de === 'yo' ? checks : ''}</span>`;
-    return `<div class="fila${ultima ? ' ultima' : ''}${re.length ? ' con-re' : ''}"><div class="b ${de}${ultima ? ' cola' : ''}">${de === 'ellos' && primera ? `<div class="nom">${esc(persona.nombre || '')}</div>` : ''}<span class="t">${esc(String(b.texto).trim())}<i class="hueco${de === 'yo' ? ' yo' : ''}"></i></span>${hora}${re.length ? `<div class="re">${re.map((e) => `<span>${esc(e)}</span>`).join('')}${re.length > 1 ? `<b>${re.length}</b>` : ''}</div>` : ''}</div></div>`;
+    const nom = de === 'ellos' && primera ? `<div class="nom">${esc(persona.nombre || '')}</div>` : '';
+    let cuerpo;
+    if (tipo === 'audio') {
+      const barras = onda(`${texto}|${b.duracion}|${b.hora}`).map((h) => `<i style="height:calc(${Math.round(h * 46)}px * var(--k))"></i>`).join('');
+      cuerpo = `${nom}<div class="au">${de === 'ellos' ? `<div class="au-yo">${avatar('au-av')}<b class="au-mic">${mic}</b></div>` : ''}<span class="au-play">${play}</span><div class="au-onda"><b class="au-punto"></b>${barras}<span class="au-dur">${esc(duracionAudio(b.duracion))}</span></div>${de === 'yo' ? `<div class="au-yo"><div class="au-av au-tu">${mic}</div></div>` : ''}</div>${texto ? `<div class="au-tr">${esc(texto)}</div>` : ''}${hora}`;
+    } else if (tipo === 'foto') {
+      const src = b.foto?.datos || b.foto?.url || '';
+      cuerpo = `${nom}<div class="ft${b.difuminar ? ' borrosa' : ''}"><img src="${esc(src)}" alt="">${texto ? '' : `<span class="hora ft-hora">${esc(b.hora || '')}${de === 'yo' ? checks : ''}</span>`}</div>${texto ? `<div class="ft-pie"><span class="t">${esc(texto)}<i class="hueco${de === 'yo' ? ' yo' : ''}"></i></span></div>${hora}` : ''}`;
+    } else cuerpo = `${nom}<span class="t">${esc(texto)}<i class="hueco${de === 'yo' ? ' yo' : ''}"></i></span>${hora}`;
+    return `<div class="fila${ultima ? ' ultima' : ''}${re.length ? ' con-re' : ''}"><div class="b ${de}${tipo !== 'texto' ? ` ${tipo}` : ''}${tipo === 'foto' && texto ? ' con-pie' : ''}${ultima ? ' cola' : ''}">${cuerpo}${re.length ? `<div class="re">${re.map((e) => `<span>${esc(e)}</span>`).join('')}${re.length > 1 ? `<b>${re.length}</b>` : ''}</div>` : ''}</div></div>`;
   };
-  const html = grupos.map((g) => `<div class="g ${g.de}">${g.de === 'ellos' ? `<div class="av">${img ? `<img src="${esc(img)}" alt="">` : `<span>${esc(inicial(persona.nombre))}</span>`}</div>` : ''}<div class="bs">${g.l.map((b, i) => burbuja(b, g.de, i === 0, i === g.l.length - 1)).join('')}</div></div>`).join('');
+  const html = grupos.map((g) => `<div class="g ${g.de}">${g.de === 'ellos' ? avatar() : ''}<div class="bs">${g.l.map((b, i) => burbuja(b, g.de, i === 0, i === g.l.length - 1)).join('')}</div></div>`).join('');
   const px = (n) => `calc(${n}px * var(--k))`;
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -110,6 +146,44 @@ img.fondo{width:100%;height:100%;object-fit:cover;object-position:center}
 .b.abajo{padding-bottom:${px(70)}}
 .hora{position:absolute;right:${px(23)};bottom:${px(8)};display:flex;align-items:center;gap:${px(10)};color:rgb(102,119,129);font-size:${px(36)};line-height:${px(49)}}
 .hora svg{width:${px(50)};height:${px(33)}}
+/* Nota de voz */
+.b.audio{width:${px(700)};padding:${px(16)} ${px(22)} ${px(20)} ${px(18)}}
+.b.audio .nom{margin-left:${px(6)}}
+.au{display:flex;align-items:center;gap:${px(16)};height:${px(104)}}
+.au-yo{position:relative;flex:none}
+.au-av{width:${px(96)};height:${px(96)};border-radius:50%;overflow:hidden;background:${fondoAv};display:grid;place-items:center}
+.au-av img{width:100%;height:100%;object-fit:cover}
+.au-av span{color:#fff;font-weight:600;font-size:${px(42)};line-height:1}
+.au-tu{background:rgb(223,229,231);color:rgb(134,150,160)}
+.au-tu svg{width:${px(56)};height:${px(56)}}
+.au-mic{position:absolute;left:${px(-6)};bottom:${px(-4)};width:${px(40)};height:${px(40)};color:rgb(0,168,132);display:grid;place-items:center}
+.au-mic svg{width:100%;height:100%;filter:drop-shadow(0 0 ${px(2)} #fff) drop-shadow(0 0 ${px(2)} #fff)}
+.au-play{flex:none;width:${px(56)};height:${px(56)}}
+.au-play svg{width:100%;height:100%}
+.au-onda{position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:${px(5)};height:${px(56)}}
+.au-onda i{flex:1;min-width:${px(3)};max-width:${px(7)};border-radius:${px(4)}}
+.b.ellos .au-onda i{background:${oscuro(col.suyas) ? 'rgba(233,237,239,.45)' : 'rgb(171,183,190)'}}
+.b.yo .au-onda i{background:${oscuro(col.tuyas) ? 'rgba(233,237,239,.45)' : 'rgb(150,170,160)'}}
+.b.ellos .au-play{color:${ts.h}}
+.b.yo .au-play{color:${tt.h}}
+.au-punto{position:absolute;left:${px(-6)};top:50%;width:${px(26)};height:${px(26)};margin-top:${px(-13)};border-radius:50%;background:rgb(0,168,132);z-index:1}
+.b.yo .au-punto{background:rgb(83,189,235)}
+.au-dur{position:absolute;left:0;top:calc(100% + ${px(4)});font-size:${px(34)};line-height:1.2}
+.b.ellos .au-dur{color:${ts.h}}
+.b.yo .au-dur{color:${tt.h}}
+.au-tr{margin-top:${px(40)};font-size:${px(42)};line-height:${px(58)};white-space:pre-wrap;max-width:${px(640)}}
+.b.audio .hora{position:static;justify-content:flex-end;margin-top:${px(6)}}
+.b.audio:not(:has(.au-tr)) .hora{margin-top:${px(-26)}}
+/* Foto */
+.b.foto{padding:${px(7)};width:${px(660)}}
+.b.foto .nom{padding:0 ${px(16)}}
+.ft{position:relative;border-radius:${px(18)};overflow:hidden;line-height:0}
+.ft img{width:100%;max-height:${px(760)};object-fit:cover;display:block}
+.ft.borrosa img{filter:blur(${px(44)}) saturate(1.1);transform:scale(1.25)}
+.ft-hora{position:absolute;right:${px(18)};bottom:${px(12)};color:#fff!important;text-shadow:0 0 ${px(6)} rgba(0,0,0,.55);line-height:${px(49)}}
+.ft-hora svg{filter:drop-shadow(0 0 ${px(3)} rgba(0,0,0,.4))}
+.ft-pie{padding:${px(12)} ${px(18)} ${px(4)}}
+.b.foto.con-pie{padding-bottom:${px(20)}}
 .re{position:absolute;left:${px(24)};top:calc(100% - ${px(10)});display:flex;align-items:center;gap:${px(4)};height:${px(52)};padding:0 ${px(16)};border-radius:${px(26)};background:#fff;border:${px(3)} solid rgb(239,234,226);box-shadow:0 ${px(2)} ${px(4)} rgba(0,0,0,.14);font-size:${px(30)};white-space:nowrap}
 .re span{font-family:'Segoe UI Emoji','Noto Color Emoji','Apple Color Emoji',sans-serif;line-height:1}
 .re b{font-weight:400;color:rgb(102,119,129);margin-left:${px(8)}}
@@ -118,12 +192,17 @@ img.fondo{width:100%;height:100%;object-fit:cover;object-position:center}
 function ajustar(){
   const cuerpo=(b)=>{const t=b.querySelector('.t');const r=[...t.getClientRects()];return r.length?Math.max(...r.map((x)=>x.right))-t.getBoundingClientRect().left:0;};
   const k=Number(getComputedStyle(document.documentElement).getPropertyValue('--k'))||1;
-  for(const b of document.querySelectorAll('.b')){
+  for(const b of document.querySelectorAll('.b:not(.audio):not(.foto)')){
     b.style.width='';b.classList.remove('abajo');
     const h=b.querySelector('.hueco');const t=b.querySelector('.t');
     // La hora no cabe al final de la última línea: va debajo, en un hueco más bajo que una línea
     if(h.getBoundingClientRect().left-t.getBoundingClientRect().left<2)b.classList.add('abajo');
     const n=b.querySelector('.nom');const w=Math.max(cuerpo(b),n?n.scrollWidth:0);b.style.width=Math.ceil(w+52*k+1)+'px';
+  }
+  // El pie de una foto: si la hora no cabe al final de la última línea, va debajo
+  for(const b of document.querySelectorAll('.b.foto.con-pie')){
+    b.classList.remove('abajo');const h=b.querySelector('.hueco');const t=b.querySelector('.t');
+    if(h.getBoundingClientRect().left-t.getBoundingClientRect().left<2)b.classList.add('abajo');
   }
 }
 function encajar(){let k=1;document.documentElement.style.setProperty('--k',k);ajustar();const conv=document.querySelector('.conv');

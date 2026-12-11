@@ -4,7 +4,7 @@ import { api, useRecurso } from '../../lib/api.js';
 import { Modal, subirArchivo } from '../contenido/comun.jsx';
 import { htmlFrase, ANCHO_FRASE, ALTO_FRASE } from '../../lib/frase.js';
 import { useFuentes } from '../../lib/fuentes-web.js';
-import { htmlChat, LADO_CHAT, CHAT_INICIAL, MAX_BURBUJAS, COLORES_CHAT, PALETA_PERSONA, PALETA_BURBUJA } from '../../lib/chat.js';
+import { htmlChat, LADO_CHAT, CHAT_INICIAL, MAX_BURBUJAS, COLORES_CHAT, PALETA_PERSONA, PALETA_BURBUJA, tipoBurbuja, conContenido } from '../../lib/chat.js';
 import { htmlNota, ANCHO_NOTA, ALTO_NOTA, notaInicial, CASILLA } from '../../lib/nota.js';
 import { FormPruebas, cuerpoPruebas, pruebasInicial } from './MotorPiezas.jsx';
 
@@ -156,7 +156,12 @@ function EditorChat({ f = null, cerrar, hacer }) {
     setGuardando(false);
     if (r) cerrar();
   };
-  const listo = d.persona.nombre.trim() && d.burbujas.some((b) => b.texto.trim());
+  const listo = d.persona.nombre.trim() && d.burbujas.some(conContenido);
+  const [subiendoFoto, setSubiendoFoto] = useState(null);
+  const fotoDe = async (i, file) => {
+    setSubiendoFoto(i);
+    try { const a = await subirArchivo(file); burbuja(i, { foto: a }); } catch (e) { window.alert(e.message); } finally { setSubiendoFoto(null); }
+  };
   return (
     <Modal titulo={f ? 'Editar el chat' : 'Nuevo chat'} onClose={cerrar} ancho={1040} cerrarFuera={false}>
       <div className="fr-chat">
@@ -185,13 +190,31 @@ function EditorChat({ f = null, cerrar, hacer }) {
                   <button type="button" className={b.de === 'ellos' ? 'on' : ''} onClick={() => burbuja(i, { de: 'ellos' })}>Suyo</button>
                   <button type="button" className={b.de === 'yo' ? 'on' : ''} onClick={() => burbuja(i, { de: 'yo' })}>Tuyo</button>
                 </div>
+                <div className="seg" title="Qué es este mensaje">
+                  {[['texto', 'Texto'], ['audio', 'Audio'], ['foto', 'Foto']].map(([t, n]) => <button key={t} type="button" className={tipoBurbuja(b) === t ? 'on' : ''} onClick={() => burbuja(i, { tipo: t, ...(t === 'audio' && !b.duracion ? { duracion: '0:24' } : {}) })}>{n}</button>)}
+                </div>
                 <input className="campo fr-hora" value={b.hora} maxLength={8} placeholder="18:42" title="Hora" onChange={(e) => burbuja(i, { hora: e.target.value })} />
                 <input className="campo fr-re" value={b.reacciones} maxLength={20} placeholder="Reacciones ❤️⚡" title="Reacciones (emojis), opcional" onChange={(e) => burbuja(i, { reacciones: e.target.value })} />
                 <button type="button" className="icon-btn" title="Subir" disabled={!i} onClick={() => mover(i, -1)}>↑</button>
                 <button type="button" className="icon-btn" title="Bajar" disabled={i === d.burbujas.length - 1} onClick={() => mover(i, 1)}>↓</button>
                 <button type="button" className="icon-btn" title="Quitar este mensaje" onClick={() => quitar(i)}><Icon name="trash" size={14} /></button>
               </div>
-              <textarea className="campo" rows={2} value={b.texto} placeholder={b.de === 'yo' ? 'Tu mensaje' : 'Su mensaje'} onChange={(e) => burbuja(i, { texto: e.target.value })} />
+              {tipoBurbuja(b) === 'audio' && (
+                <div className="me-fila">
+                  <label className="mp-campo"><span className="label">Duración</span><input className="campo fr-hora" value={b.duracion || ''} maxLength={5} placeholder="0:24" onChange={(e) => burbuja(i, { duracion: e.target.value })} /></label>
+                </div>
+              )}
+              {tipoBurbuja(b) === 'foto' && (
+                <div className="me-fila">
+                  {b.foto?.url && <img className="fr-ft-mini" src={b.foto.url} alt="" style={b.difuminar ? { filter: 'blur(4px)' } : undefined} />}
+                  <label className="btn btn-sec fr-subir">
+                    <Icon name="plus" size={14} />{subiendoFoto === i ? 'Subiendo…' : b.foto ? 'Cambiar la foto' : 'Subir la foto'}
+                    <input type="file" accept="image/*" hidden onChange={(e) => { if (e.target.files?.[0]) fotoDe(i, e.target.files[0]); e.target.value = ''; }} />
+                  </label>
+                  <label className="lab-check"><input type="checkbox" checked={Boolean(b.difuminar)} onChange={(e) => burbuja(i, { difuminar: e.target.checked })} /><span>Difuminarla</span></label>
+                </div>
+              )}
+              <textarea className="campo" rows={2} value={b.texto} placeholder={tipoBurbuja(b) === 'audio' ? 'Transcripción (opcional): sale debajo de la nota de voz' : tipoBurbuja(b) === 'foto' ? 'Pie de foto (opcional)' : b.de === 'yo' ? 'Tu mensaje' : 'Su mensaje'} onChange={(e) => burbuja(i, { texto: e.target.value })} />
             </div>
           ))}
           {d.burbujas.length < MAX_BURBUJAS && (
@@ -200,7 +223,7 @@ function EditorChat({ f = null, cerrar, hacer }) {
               <button type="button" className="btn btn-sec" onClick={() => anadir('yo')}><Icon name="plus" size={14} />Mensaje tuyo</button>
             </div>
           )}
-          <small className="t-dim">Los mensajes vacíos no salen. Si la conversación es larga, todo se hace más pequeño para que quepa.</small>
+          <small className="t-dim">Los mensajes de texto vacíos y las fotos sin subir no salen. Si la conversación es larga, todo se hace más pequeño para que quepa.</small>
         </div>
         <div className="fr-chat-vista">
           <VistaChat datos={d} ancho={420} />

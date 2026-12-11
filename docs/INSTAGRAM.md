@@ -421,6 +421,8 @@ gancho. El que no cumple se descarta y esa versión empieza directamente en el v
 
 ## Frases (Laboratorio → Frases)
 
+**Tipos de mensaje en el chat.** Cada mensaje puede ser *Texto*, *Audio* (nota de voz con su duración y, si quieres, la transcripción debajo, como en WhatsApp) o *Foto* (con pie opcional y la opción *Difuminarla*, que la deja ilegible en la imagen final). La transcripción y el pie de foto van al caption como el resto de lo que dice la persona.
+
 **Fondo del chat.** En Mensaje WhatsApp puedes subir una imagen (por ejemplo, una captura del fondo de tu WhatsApp) que tapa todo el fondo del chat, recortada al cuadrado desde el centro. Sin ella, salen los garabatos de siempre.
 
 **Mandártelas por WhatsApp:** ver `docs/WHATSAPP.md`.

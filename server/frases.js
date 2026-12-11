@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, createReadStream, readFileSync, existsSync, statSync } from 'node:fs';
 import { htmlFrase, parrafos, PLANTILLA_FRASE, ANCHO_FRASE, ALTO_FRASE } from '../web/src/lib/frase.js';
-import { htmlChat, LADO_CHAT, MAX_BURBUJAS, COLORES_CHAT, esColor } from '../web/src/lib/chat.js';
+import { htmlChat, LADO_CHAT, MAX_BURBUJAS, COLORES_CHAT, esColor, tipoBurbuja, conContenido, duracionAudio } from '../web/src/lib/chat.js';
 import { htmlNota, lineasNota, ANCHO_NOTA, ALTO_NOTA } from '../web/src/lib/nota.js';
 import { urlsFuentes } from './fuentes.js';
 import { lanzarNavegador, rutaFfmpeg } from './diseno/motor.js';
@@ -120,18 +120,29 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     if (!nombre) throw new FrasesError('Escribe el nombre de la persona');
     const f = d.persona?.foto;
     if (f && (!/^image\//.test(String(f.mime || '')) || !f.path || !archivos.existe(f.path))) throw new FrasesError('La foto tiene que ser una imagen subida');
-    const burbujas = (Array.isArray(d.burbujas) ? d.burbujas : []).map((b) => ({
-      de: b?.de === 'yo' ? 'yo' : 'ellos',
-      texto: String(b?.texto || '').replace(/\r/g, '').trim().slice(0, 500),
-      hora: String(b?.hora || '').trim().slice(0, 8),
-      reacciones: String(b?.reacciones || '').replace(/\s+/g, '').slice(0, 40),
-    })).filter((b) => b.texto);
+    const burbujas = (Array.isArray(d.burbujas) ? d.burbujas : []).map((b) => {
+      const tipo = tipoBurbuja(b);
+      const x = {
+        de: b?.de === 'yo' ? 'yo' : 'ellos',
+        texto: String(b?.texto || '').replace(/\r/g, '').trim().slice(0, 500),
+        hora: String(b?.hora || '').trim().slice(0, 8),
+        reacciones: String(b?.reacciones || '').replace(/\s+/g, '').slice(0, 40),
+      };
+      if (tipo === 'audio') return { ...x, tipo, duracion: duracionAudio(b.duracion) };
+      if (tipo === 'foto') {
+        const ft = b.foto;
+        if (!ft) return { ...x, tipo, foto: null };
+        if (!/^image\//.test(String(ft.mime || '')) || !ft.path || !archivos.existe(ft.path)) throw new FrasesError('La foto de un mensaje tiene que ser una imagen subida');
+        return { ...x, tipo, foto: { path: ft.path, url: ft.url, nombre: ft.nombre, mime: ft.mime }, difuminar: Boolean(b.difuminar) };
+      }
+      return x;
+    }).filter(conContenido);
     if (!burbujas.length) throw new FrasesError('Escribe al menos un mensaje');
     if (burbujas.length > MAX_BURBUJAS) throw new FrasesError(`Como mucho ${MAX_BURBUJAS} mensajes`);
     const colores = Object.fromEntries(Object.keys(COLORES_CHAT).map((k) => [k, esColor(d.colores?.[k]) ? d.colores[k].toLowerCase() : COLORES_CHAT[k]]));
     const datos = { persona: { nombre, foto: f ? { path: f.path, url: f.url, nombre: f.nombre, mime: f.mime } : null }, burbujas, colores };
-    const suyos = burbujas.filter((b) => b.de === 'ellos').map((b) => b.texto);
-    return { datos, texto: `${nombre}: ${(suyos.length ? suyos : burbujas.map((b) => b.texto)).join(' ')}`.slice(0, MAX_TEXTO) };
+    const suyos = burbujas.filter((b) => b.de === 'ellos' && b.texto).map((b) => b.texto);
+    return { datos, texto: `${nombre}: ${(suyos.length ? suyos : burbujas.map((b) => b.texto || (b.tipo === 'audio' ? 'nota de voz' : b.tipo === 'foto' ? 'foto' : '')).filter(Boolean)).join(' ')}`.slice(0, MAX_TEXTO) };
   }
   // Una nota de iPhone: título, texto (con «1. » o «- » para listas), la fecha de arriba y la hora de la barra
   function notaValida(d = {}) {
@@ -196,7 +207,7 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     }
     if (f.tipo !== 'chat') return parrafos(f.texto).join('\n\n');
     const d = datosDe(f) || {};
-    const suyos = (d.burbujas || []).filter((b) => b.de === 'ellos').map((b) => b.texto);
+    const suyos = (d.burbujas || []).filter((b) => b.de === 'ellos' && b.texto).map((b) => b.texto);
     return suyos.length ? `«${suyos.join(' ')}»\n\n— ${d.persona?.nombre || ''}` : '';
   };
   const caption = (f) => [cuerpoCaption(f), motor?.firma?.().cierre || ''].filter(Boolean).join('\n\n');
@@ -217,7 +228,9 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
           if (f.tipo === 'chat') {
             const d = datosDe(f) || {};
             await pg.setViewportSize({ width: LADO_CHAT, height: LADO_CHAT });
-            await pg.setContent(htmlChat({ datos: d, foto: enLinea(d.persona?.foto), fondo: enLinea(fondoChat()), fuentes: urlsFuentes() }));
+            // Las fotos de los mensajes, dentro de la página (el navegador del servidor no entra en la biblioteca)
+            const conFotos = { ...d, burbujas: (d.burbujas || []).map((b) => (b.foto ? { ...b, foto: { datos: enLinea(b.foto) } } : b)) };
+            await pg.setContent(htmlChat({ datos: conFotos, foto: enLinea(d.persona?.foto), fondo: enLinea(fondoChat()), fuentes: urlsFuentes() }));
           } else if (f.tipo === 'nota') {
             await pg.setViewportSize({ width: ANCHO_NOTA, height: ALTO_NOTA });
             await pg.setContent(htmlNota({ datos: datosDe(f) || {}, fuentes: urlsFuentes() }));

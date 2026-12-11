@@ -11,7 +11,7 @@ import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
 import { createFrases, leerFrases, promptFrases } from '../server/frases.js';
 import { htmlFrase, parrafos } from '../web/src/lib/frase.js';
-import { htmlChat, emojis, inicial } from '../web/src/lib/chat.js';
+import { htmlChat, emojis, inicial, duracionAudio } from '../web/src/lib/chat.js';
 import { htmlNota, lineasNota } from '../web/src/lib/nota.js';
 
 test('frases: los párrafos y lo que devuelve JARVIS', () => {
@@ -24,6 +24,15 @@ test('frases: los párrafos y lo que devuelve JARVIS', () => {
   assert.deepEqual(emojis('❤️ ⚡'), ['❤️', '⚡']);
   assert.equal(inicial(' agustin'), 'A');
   const c = htmlChat({ datos: { persona: { nombre: 'Ana <x>' }, burbujas: [{ de: 'ellos', texto: 'Uno' }, { de: 'ellos', texto: 'Dos' }, { de: 'yo', texto: 'Tres' }, { de: 'yo', texto: '  ' }] } });
+  // Notas de voz (con o sin transcripción) y fotos (difuminadas si quieres)
+  assert.deepEqual(['42', '1:5', '0:38', 'nada', '125'].map(duracionAudio), ['0:42', '1:05', '0:38', '0:15', '2:05']);
+  const av = htmlChat({ datos: { persona: { nombre: 'Laura' }, burbujas: [{ de: 'ellos', tipo: 'audio', duracion: '38', texto: 'Tres llamadas <ya>', hora: '21:14' }, { de: 'ellos', tipo: 'audio', hora: '21:15' }, { de: 'yo', tipo: 'foto', foto: { url: '/f.jpg' }, difuminar: true, hora: '21:16' }, { de: 'yo', tipo: 'foto', foto: null, hora: '21:17' }] } });
+  assert.equal((av.match(/class="b ellos audio/g) || []).length, 2, 'una nota de voz sale aunque no tenga transcripción');
+  assert.ok(av.includes('0:38') && av.includes('Tres llamadas &lt;ya&gt;'), 'la duración y la transcripción, escapada');
+  assert.equal((av.match(/class="au-tr"/g) || []).length, 1);
+  assert.ok(av.includes('class="ft borrosa"><img src="/f.jpg"'), 'la foto, difuminada');
+  assert.equal((av.match(/class="b yo foto/g) || []).length, 1, 'la foto sin subir no sale');
+  assert.equal(av, htmlChat({ datos: { persona: { nombre: 'Laura' }, burbujas: [{ de: 'ellos', tipo: 'audio', duracion: '38', texto: 'Tres llamadas <ya>', hora: '21:14' }, { de: 'ellos', tipo: 'audio', hora: '21:15' }, { de: 'yo', tipo: 'foto', foto: { url: '/f.jpg' }, difuminar: true, hora: '21:16' }, { de: 'yo', tipo: 'foto', foto: null, hora: '21:17' }] } }), 'la misma onda en la vista previa y en la imagen');
   assert.ok(c.includes('<svg class="fondo"') && !c.includes('<img class="fondo"'), 'sin fondo propio, los garabatos');
   const conFondo = htmlChat({ fondo: 'data:image/png;base64,AAA', datos: { persona: { nombre: 'A' }, burbujas: [{ de: 'ellos', texto: 'x' }] } });
   assert.ok(conFondo.includes('<img class="fondo" src="data:image/png;base64,AAA"') && !conFondo.includes('<svg class="fondo"'), 'con fondo propio, tu imagen');
@@ -134,6 +143,15 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     assert.equal(ch.tipo, 'chat');
     assert.equal(ch.datos.burbujas.length, 2);
     assert.deepEqual(ch.datos.colores, { persona: '#e86a24', suyas: '#ffffff', tuyas: '#d9fdd3' }, 'sin colores, los de WhatsApp');
+    // Un chat con nota de voz y foto difuminada: se valida y sale la imagen
+    assert.throws(() => frases.crear({ tipo: 'chat', datos: { persona: { nombre: 'Ana' }, burbujas: [{ tipo: 'foto', foto: { path: 'no.jpg', mime: 'image/jpeg' } }] } }), /imagen subida/);
+    const voz = frases.crear({ tipo: 'chat', datos: { persona: { nombre: 'Laura' }, burbujas: [{ de: 'ellos', tipo: 'audio', duracion: '38', texto: 'Me ha cerrado tres llamadas', hora: '21:14' }, { de: 'ellos', tipo: 'foto', foto: avatar, difuminar: true, hora: '21:15' }, { de: 'yo', tipo: 'foto', hora: '21:16' }, { de: 'yo', texto: 'Brutal', hora: '21:17' }] } });
+    const dv = frases.listar().frases.find((x) => x.id === voz.id).datos;
+    assert.deepEqual(dv.burbujas.map((b) => [b.tipo || 'texto', b.duracion || null, Boolean(b.difuminar)]), [['audio', '0:38', false], ['foto', null, true], ['texto', null, false]], 'la foto sin subir no se guarda');
+    assert.equal(await frases.aprobar({ ids: [voz.id] }).then((r) => r.hechas), 1);
+    const imgVoz = frases.listar().frases.find((x) => x.id === voz.id).imagen;
+    assert.match(jarvis.leerPieza(imgVoz.id).caption, /«Me ha cerrado tres llamadas»\n\n— Laura/, 'la transcripción va al caption');
+
     // El fondo del chat: una imagen tuya en vez de los garabatos
     assert.throws(() => frases.ponerFondoChat({ fondo: { path: 'no/esta.png', mime: 'image/png' } }), /imagen subida/);
     assert.equal(frases.ponerFondoChat({ fondo: avatar }).fondoChat.path, avatar.path);

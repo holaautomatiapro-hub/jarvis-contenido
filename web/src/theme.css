@@ -3054,3 +3054,6 @@ button.rot-item-titulo:hover { text-decoration: underline; }
 @media (max-width: 700px) { .aj-cliente { grid-template-columns: 1fr auto; } .aj-cliente textarea { grid-column: 1 / -1; grid-row: 2; } }
 .fr-fondo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .fr-fondo img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
+
+.fr-ft-mini { width: 54px; height: 54px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
+.fr-subir { cursor: pointer; }
