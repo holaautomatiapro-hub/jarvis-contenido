@@ -42,6 +42,7 @@ import { createStoriesDrive } from './stories-drive.js';
 import { createMotor as createMotorReels, rutaFuente } from './motor-reels.js';
 import { createPruebas } from './pruebas.js';
 import { createFrases } from './frases.js';
+import { createEvolution } from './integrations/evolution.js';
 import { createRotacion } from './rotacion.js';
 import { createAcceso, claveLocal } from './acceso.js';
 import { createPasarela } from './pasarela.js';
@@ -69,7 +70,7 @@ const DIST = path.join(ROOT, 'web', 'dist');
 // Replicar con diseño de carruseles o stories: lo hace Opus, como en Diseño
 const modeloReplicar = (formatos, disenar) => { try { return seDisena(normalizarFormatos(formatos), disenar) ? 'opus' : undefined; } catch { return undefined; } };
 
-export function createApp({ jarvis, archivos, miniaturas = null, estrategia = null, stories = null, acceso = null, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg = null, fotosIa = null, mediosUrl = null, automatizaciones = null, manychat = null, storiesDrive = null, accesoExterno = null, motorReels = null, rotacion = null, pruebas = null, frases = null, port, onChange = () => {}, status, tts = sintetizar }) {
+export function createApp({ jarvis, archivos, miniaturas = null, estrategia = null, stories = null, acceso = null, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg = null, fotosIa = null, mediosUrl = null, automatizaciones = null, manychat = null, storiesDrive = null, accesoExterno = null, motorReels = null, rotacion = null, pruebas = null, frases = null, evolution = null, port, onChange = () => {}, status, tts = sintetizar }) {
   const estadoSistema = status || (() => systemStatus({ vaultPath: jarvis.vault.base, instagram: Boolean(instagram?.estado().conectado), ads: Boolean(ads?.estado().conectado && ads?.estado().cuenta), hermes: Boolean(hermes?.estado().gateway.online) }));
   const app = express();
 
@@ -128,6 +129,24 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
       res.status(500).json({ error: 'Error interno' });
     }
   };
+
+  // Ajustes: WhatsApp por Evolution API (QR) y los captions de cada cliente para el Loop Engine
+  if (evolution) {
+    app.get('/api/ajustes/whatsapp', h(async () => { const v = await evolution.estado().catch((e) => ({ ...evolution.ver(), error: e.message })); return { ...v, numero: frases ? frases.listar().whatsapp : '' }; }));
+    app.put('/api/ajustes/whatsapp', h((req) => { const b = req.body || {}; const v = evolution.guardar(b); if (frases && 'numero' in b) frases.ponerWhatsapp({ numero: b.numero }); return { ...v, numero: frases ? frases.listar().whatsapp : '' }; }, true));
+    app.post('/api/ajustes/whatsapp/conectar', h(() => evolution.conectar()));
+    app.get('/api/ajustes/whatsapp/estado', h(() => evolution.estado()));
+    app.post('/api/ajustes/whatsapp/desconectar', h(() => evolution.desconectar(), true));
+    app.post('/api/ajustes/whatsapp/prueba', h(async () => {
+      const numero = frases ? frases.listar().whatsapp : '';
+      if (!numero) { const e = new Error('Primero pon el número al que te mando las cosas'); e.publico = true; throw e; }
+      return evolution.enviarTexto({ numero, texto: '✅ JARVIS ya puede mandarte cosas por aquí.' });
+    }));
+  }
+  if (rotacion) {
+    app.get('/api/ajustes/captions-clientes', h(() => rotacion.verCaptionsClientes()));
+    app.put('/api/ajustes/captions-clientes', h((req) => rotacion.ponerCaptionsClientes(req.body || {}), true));
+  }
 
   app.get('/api/health', (_req, res) => res.json({ ok: true, name: 'JARVIS', version: '0.2.0' }));
 
@@ -448,6 +467,8 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
     app.post('/api/frases/prueba', h((req) => frases.aPrueba(req.body || {}), true));
     app.post('/api/frases/instagram', h((req) => frases.aInstagram(req.body || {}), true));
     app.put('/api/frases/whatsapp', h((req) => frases.ponerWhatsapp(req.body || {}), true));
+    app.post('/api/frases/whatsapp/enviar', h((req) => frases.enviarWhatsapp(req.body || {})));
+    app.put('/api/frases/fondo-chat', h((req) => frases.ponerFondoChat(req.body || {}), true));
     app.post('/api/motor/proyectos/:id/frases', h((req) => frases.sacarDeVideo(req.params.id, req.body || {}), true));
   }
 
@@ -1217,7 +1238,8 @@ function main() {
   // Lo que se cortó al reiniciar (p. ej. al actualizar a mitad de un montaje) se retoma solo, con un momento de margen
   setTimeout(() => { try { motorReels.reanudar(); } catch (e) { console.log(`  [Motor de reels] No se ha podido retomar lo pendiente: ${e.message}`); } }, 5000).unref?.();
   const pruebas = createPruebas({ db, jarvis, instagram, publicadorIg, motor: motorReels, alCambiar: onChange });
-  const frases = createFrases({ db, jarvis, archivos, aj: ajustes(db), motor: motorReels, rotacion, publicadorIg, redactar: (o) => asistente.redactar(o), alCambiar: onChange, log: (m) => console.log(`  [Frases] ${m}`) });
+  const evolution = createEvolution({ aj: ajustes(db) });
+  const frases = createFrases({ db, jarvis, archivos, aj: ajustes(db), motor: motorReels, rotacion, publicadorIg, evolution, redactar: (o) => asistente.redactar(o), alCambiar: onChange, log: (m) => console.log(`  [Frases] ${m}`) });
   const actualizar = createActualizar({ dir: ROOT, dataDir: path.dirname(cfg.dbPath),
     ocupado: () => asistente.estado().ocupado || asistente.estado({ conversacion: 'laboratorio' }).ocupado || disenos?.listar().some((d) => d.estado === 'exportando') });
   // Miniaturas de la biblioteca: las que falten se hacen al rato de arrancar, sin prisa
@@ -1234,7 +1256,7 @@ function main() {
   // Acceso para un asistente de fuera (Grok): otro puerto, solo con su token y unas pocas rutas (docs/API-EXTERNA.md)
   let app = null;
   const accesoExterno = createPasarela({ handler: (req, res) => app(req, res), claveLocal: claveLocal(path.dirname(cfg.dbPath)), hostInterno: `127.0.0.1:${cfg.port}`, db, log: (m) => console.log(`  [Acceso externo] ${m}`) });
-  app = createApp({ jarvis, archivos, miniaturas, estrategia, stories, acceso, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg, fotosIa, mediosUrl, automatizaciones, manychat, storiesDrive, accesoExterno, motorReels, rotacion, pruebas, frases, port: cfg.port, onChange });
+  app = createApp({ jarvis, archivos, miniaturas, estrategia, stories, acceso, publicadorIg, asistente, instagram, competencia, ads, publicar, hermes, jobs, kit, disenos, recordatorios, laboratorio, resultados, adjuntos, preferencias, actualizar, conversiones, confirmacionesIg, fotosIa, mediosUrl, automatizaciones, manychat, storiesDrive, accesoExterno, motorReels, rotacion, pruebas, frases, evolution, port: cfg.port, onChange });
   const server = createServer(app);
   accesoExterno.iniciar();
   // Solo el propio dashboard puede escuchar los eventos (otra web abierta en el navegador, no)

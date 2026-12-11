@@ -10,6 +10,7 @@ import Instagram from './views/Instagram.jsx';
 import Competencia from './views/Competencia.jsx';
 import Ads from './views/Ads.jsx';
 import Manychat from './views/Manychat.jsx';
+import Ajustes from './views/Ajustes.jsx';
 import { useRecurso } from './lib/api.js';
 import { ponerFases } from './views/contenido/comun.jsx';
 
@@ -50,6 +51,7 @@ export default function App() {
   else if (tab === 'manychat') vista = <Manychat />;
   else if (tab === 'competencia') vista = <Competencia />;
   else if (tab === 'ads') vista = <Ads />;
+  else if (tab === 'ajustes') vista = <Ajustes />;
   else vista = <Inicio />;
 
   return (

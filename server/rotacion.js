@@ -299,6 +299,26 @@ export function personaDelTitulo(titulo) {
   return /\d/.test(n) || n.split(/\s+/).length > 3 || !/^\p{Lu}/u.test(n) || llano.split(/\s+/).some((w) => NO_SON_NOMBRES.has(w)) ? null : n;
 }
 
+// El caption fijo de un cliente (Ajustes → Captions de clientes): primero el mismo nombre (sin mirar mayúsculas ni
+// tildes); si no, el único cuyo nombre va dentro del otro («Rober» ↔ «Rober García»)
+const llanoNombre = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
+export function captionDeCliente(persona, lista = []) {
+  const n = llanoNombre(persona);
+  if (!n) return null;
+  const validas = (lista || []).filter((x) => llanoNombre(x?.nombre) && String(x?.caption || '').trim());
+  const igual = validas.find((x) => llanoNombre(x.nombre) === n);
+  if (igual) return String(igual.caption).trim();
+  const dentro = (a, b) => ` ${b} `.includes(` ${a} `);
+  const parecidas = validas.filter((x) => { const m = llanoNombre(x.nombre); return dentro(m, n) || dentro(n, m); });
+  return parecidas.length === 1 ? String(parecidas[0].caption).trim() : null;
+}
+// El caption entero: el del cliente (o el que escribe JARVIS) y tu cierre, salvo que ya lo lleve
+export function unirCaption(cuerpo, cierre) {
+  const [a, b] = [String(cuerpo || '').trim(), String(cierre || '').trim()];
+  if (a && b && llanoNombre(a).includes(llanoNombre(b))) return a;
+  return [a, b].filter(Boolean).join('\n\n') || null;
+}
+
 // Quién es: el mismo cliente con distinta forma de escribirlo (mayúsculas, tildes) es la misma persona; sin nombre,
 // cada vídeo (o cada vídeo del Laboratorio con sus versiones) cuenta como una persona distinta
 export const clavePersona = (f) => {
@@ -1082,17 +1102,23 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     // Captions: uno nuevo para cada publicación (una sola petición a JARVIS) + el cierre fijo
     // Sin descripción, JARVIS mira la foto o un fotograma del vídeo
     let cuerpos = null;
-    if (redactar) {
+    // Los testimonios de un cliente con caption propio (Ajustes) llevan ese, tal cual: no pasan por JARVIS
+    const listaClientes = captionsClientes();
+    const fijos = orden.map((f) => (esCliente(f) ? captionDeCliente(f.persona, listaClientes) : null));
+    const aRedactar = orden.map((f, i) => (fijos[i] ? null : i)).filter((i) => i !== null);
+    if (redactar && aRedactar.length) {
       const dirVista = dirRevision ? path.join(dirRevision, `rot-captions-${fecha}-${Date.now()}`) : null;
       try {
         const items = [];
-        for (const [k, f] of orden.entries()) {
+        for (const k of aRedactar) {
+          const f = orden[k];
           const pz = piezaDe(f.pieza_id);
           const it = { descripcion: f.descripcion, transcripcion: f.transcripcion, contexto: pz?.caption && !String(pz.origen_ref || '').startsWith('story:') ? pz.caption : null };
           if (!f.descripcion && dirVista) it.vista = await vistaDe(f, dirVista, k);
           items.push(it);
         }
-        cuerpos = leerCaptions(await redactar({ prompt: promptCaptions(items), limiteMs: (items.some((x) => x.vista) ? 12 : 8) * 60_000 }), orden.length);
+        const escritos = leerCaptions(await redactar({ prompt: promptCaptions(items), limiteMs: (items.some((x) => x.vista) ? 12 : 8) * 60_000 }), items.length);
+        if (escritos) { cuerpos = orden.map(() => null); aRedactar.forEach((k, j) => { cuerpos[k] = escritos[j] || null; }); }
       } catch (e) { log(`Rotación: los captions no han salido (${e.message})`); } finally { if (dirVista) rmSync(dirVista, { recursive: true, force: true }); }
     }
     // Las horas ocupadas por otras publicaciones de ese día se corren unos minutos
@@ -1106,7 +1132,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       ocupadas.add(hora);
       try {
         const r = await renderizar(f, tmp);
-        const caption = [cuerpos?.[i] || '', c.cierre].map((x) => String(x || '').trim()).filter(Boolean).join('\n\n') || null;
+        const caption = unirCaption(fijos[i] || cuerpos?.[i] || '', c.cierre);
         const titulo = nombreReel(f);
         const p = jarvis.crearPieza({ titulo, estado: 'listo', formato: 'reel', carpeta: 'Rotación', archivos: [r.archivo], caption, fecha, hora, origen_ref: `rotacion:${f.id}`, origen: 'dashboard', registrarActividad: false });
         const fila = db.prepare('INSERT INTO rotacion_plan (fecha, hora, fondo_id, pieza_id, render, titulo_auto) VALUES (?, ?, ?, ?, ?, ?)').run(fecha, hora, f.id, p.id, r.nuevo ? r.archivo.path : null, titulo);
@@ -1124,7 +1150,49 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       }
       alCambiar();
     }
-    return { hechas, fallos, cuerpos };
+    return { hechas, fallos, cuerpos: cuerpos || (fijos.some(Boolean) && !aRedactar.length ? fijos : null) };
+  }
+
+  // Captions de clientes (Ajustes): [{ nombre, caption }]. Al guardar, lo programado de ese cliente que aún no ha salido
+  // se cambia al caption nuevo (si lo pides)
+  const captionsClientes = () => (Array.isArray(aj.leer('captions_clientes', [])) ? aj.leer('captions_clientes', []) : []);
+  function verCaptionsClientes() {
+    return { lista: captionsClientes(), personas: personasConocidas().sort((a, b) => a.localeCompare(b, 'es')) };
+  }
+  function ponerCaptionsClientes({ lista = [], aplicar = true } = {}) {
+    if (!Array.isArray(lista)) throw new RotacionError('Lista no válida');
+    const vistos = new Set();
+    const limpia = [];
+    for (const x of lista) {
+      const nombre = String(x?.nombre || '').trim().slice(0, 80);
+      const caption = String(x?.caption || '').trim().slice(0, 2200);
+      if (!nombre && !caption) continue;
+      if (!nombre) throw new RotacionError('Falta el nombre de un cliente');
+      if (!caption) throw new RotacionError(`Falta el caption de ${nombre}`);
+      const k = llanoNombre(nombre);
+      if (vistos.has(k)) throw new RotacionError(`${nombre} está dos veces`);
+      vistos.add(k);
+      limpia.push({ nombre, caption });
+    }
+    aj.guardar('captions_clientes', limpia);
+    let cambiadas = 0;
+    if (aplicar) {
+      const c = config();
+      const filas = rows(db.prepare(`SELECT pl.pieza_id, f.persona, f.cliente FROM rotacion_plan pl JOIN rotacion_fondo f ON f.id = pl.fondo_id
+        WHERE pl.pieza_id IS NOT NULL AND pl.fecha >= ?`), dia());
+      for (const r of filas) {
+        if (!esCliente(r)) continue;
+        const fijo = captionDeCliente(r.persona, limpia);
+        if (!fijo) continue;
+        const p = piezaDe(r.pieza_id);
+        if (!p || p.estado === 'publicado' || ["publicado", "procesando"].includes(p.ig_estado) || p.ig_media_id) continue;
+        const nuevo = unirCaption(fijo, c.cierre);
+        if (p.caption === nuevo) continue;
+        try { jarvis.actualizarPieza(p.id, { caption: nuevo }); cambiadas++; } catch { /* la siguiente */ }
+      }
+      if (cambiadas) alCambiar();
+    }
+    return { ...verCaptionsClientes(), cambiadas };
   }
   // Una sola, a la fecha y hora que dices tú (desde los contenedores)
   async function programarEn(f, fecha, hora) {
@@ -2090,5 +2158,5 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return { activa: c.activa, trabajando: trabajando || enCiclo, publicadas: plan.filter((x) => x.pieza?.ig_estado === 'publicado').length, total: plan.length, proxima: plan.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null };
   }
 
-  return { actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, llenarCajas, verCajas, meterEnCaja, quitarDeCaja, devolverACaja, vaciarResiduos, juzgarEntrada, ordenarCaja, horaEnCaja, vuelta, revision, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
+  return { verCaptionsClientes, ponerCaptionsClientes, actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, llenarCajas, verCajas, meterEnCaja, quitarDeCaja, devolverACaja, vaciarResiduos, juzgarEntrada, ordenarCaja, horaEnCaja, vuelta, revision, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
 }

@@ -3038,3 +3038,19 @@ button.rot-item-titulo:hover { text-decoration: underline; }
 .fr-inicial { font-size: 28px; color: #fff; width: 100%; height: 100%; display: grid; place-items: center; background: linear-gradient(rgb(255, 178, 70), rgb(240, 128, 30)); }
 .fr-marca { position: absolute; top: 18px; left: 18px; z-index: 1; }
 .fr-proyecto { margin-top: 18px; }
+
+/* Ajustes */
+.aj { display: flex; flex-direction: column; gap: 16px; max-width: 980px; }
+.aj-bloque { display: flex; flex-direction: column; gap: 12px; }
+.aj-tit { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.aj-tit h2 { display: flex; align-items: center; gap: 8px; font-size: 16px; margin: 0; }
+.aj-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.aj-campos .mp-campo { display: flex; flex-direction: column; gap: 4px; }
+.aj-qr { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+.aj-qr img { width: 260px; height: 260px; background: #fff; padding: 10px; border-radius: 12px; image-rendering: pixelated; }
+.aj-qr ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.aj-clientes { display: flex; flex-direction: column; gap: 10px; }
+.aj-cliente { display: grid; grid-template-columns: minmax(160px, 220px) 1fr auto; gap: 10px; align-items: start; }
+@media (max-width: 700px) { .aj-cliente { grid-template-columns: 1fr auto; } .aj-cliente textarea { grid-column: 1 / -1; grid-row: 2; } }
+.fr-fondo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.fr-fondo img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }

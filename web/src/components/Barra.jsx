@@ -61,6 +61,7 @@ export const TABS = [
   { id: 'manychat', label: 'Manychat', icon: 'bolt', desc: 'Conversaciones, contactos y automatizaciones.' },
   { id: 'competencia', label: 'Competencia', icon: 'spy', desc: 'Lo que mejor les funciona a tus competidores.' },
   { id: 'ads', label: 'Meta Ads', icon: 'ads', desc: 'Tus campañas y los anuncios de la competencia.' },
+  { id: 'ajustes', label: 'Ajustes', icon: 'settings', desc: 'Tu WhatsApp y el caption de cada cliente.' },
 ];
 
 function useClock() {
