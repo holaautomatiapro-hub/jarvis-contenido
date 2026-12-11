@@ -62,7 +62,7 @@ export function htmlChat({ datos = {}, foto = null } = {}) {
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{width:${LADO_CHAT}px;height:${LADO_CHAT}px;overflow:hidden;background:rgb(239,234,226)}
 :root{--k:1}
-body{font-family:'Segoe UI','Segoe UI Variable','Helvetica Neue',Arial,sans-serif;-webkit-font-smoothing:antialiased;position:relative}
+body{font-family:'Segoe UI','Helvetica Neue',Helvetica,'Lucida Grande',Arial,Ubuntu,Cantarell,'Fira Sans',sans-serif;-webkit-font-smoothing:antialiased;position:relative}
 .fondo{position:absolute;inset:0}
 .conv{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:${px(40)};padding:0 ${px(56)}}
 .g{display:flex;align-items:flex-end;gap:${px(18)}}
@@ -71,24 +71,24 @@ body{font-family:'Segoe UI','Segoe UI Variable','Helvetica Neue',Arial,sans-seri
 .av img{width:100%;height:100%;object-fit:cover}
 .av span{color:#fff;font-weight:600;font-size:${px(42)};line-height:1}
 .g.ellos:has(.ultima.con-re) .av{margin-bottom:${px(40)}}
-.bs{display:flex;flex-direction:column;gap:${px(10)};min-width:0;max-width:${px(858)}}
+.bs{display:flex;flex-direction:column;gap:${px(12)};min-width:0;max-width:${px(858)}}
 .g.yo .bs{align-items:flex-end}
 .fila.con-re{padding-bottom:${px(46)}}
-.b{position:relative;display:inline-block;max-width:${px(858)};padding:${px(20)} ${px(32)} ${px(18)};border-radius:${px(30)};background:#fff;box-shadow:0 ${px(3)} ${px(6)} rgba(0,0,0,.15);color:rgb(17,27,33);font-size:${px(46)};line-height:${px(60)};overflow-wrap:break-word}
+.b{position:relative;display:inline-block;max-width:${px(858)};padding:${px(19)} ${px(23)} ${px(26)} ${px(29)};border-radius:${px(24)};background:#fff;box-shadow:0 ${px(3)} ${px(2)} rgba(11,20,26,.13);color:rgb(17,27,33);font-size:${px(46)};line-height:${px(62)};overflow-wrap:break-word}
 .b.yo{background:rgb(217,253,211)}
 .b.cola.ellos{border-bottom-left-radius:0}
 .b.cola.yo{border-bottom-right-radius:0}
 .b.cola::after{content:'';position:absolute;bottom:0;width:${px(46)};height:${px(26)};background:inherit}
 .b.cola.ellos::after{left:${px(-18)};clip-path:polygon(${px(20)} 0,0 100%,100% 100%)}
 .b.cola.yo::after{right:${px(-18)};clip-path:polygon(${px(26)} 0,100% 100%,0 100%)}
-.nom{color:rgb(232,106,36);font-weight:600;font-size:${px(36)};line-height:${px(46)};white-space:nowrap}
+.nom{color:rgb(232,106,36);font-family:'Segoe UI Variable Text','Segoe UI Semibold','Segoe UI','Helvetica Neue',Arial,sans-serif;font-weight:500;font-size:${px(42)};line-height:${px(66)};margin-bottom:${px(4)};white-space:nowrap}
 .t{white-space:pre-wrap}
-.hueco{display:inline-block;width:${px(100)}}
-.hueco.yo{width:${px(140)}}
+.hueco{display:inline-block;width:${px(112)}}
+.hueco.yo{width:${px(168)}}
 .b.abajo .hueco{display:none}
-.b.abajo{padding-bottom:${px(58)}}
-.hora{position:absolute;right:${px(32)};bottom:${px(14)};display:flex;align-items:center;gap:${px(6)};color:rgb(102,119,129);font-size:${px(28)};line-height:${px(34)}}
-.hora svg{width:${px(34)};height:${px(22)}}
+.b.abajo{padding-bottom:${px(70)}}
+.hora{position:absolute;right:${px(23)};bottom:${px(8)};display:flex;align-items:center;gap:${px(10)};color:rgb(102,119,129);font-size:${px(36)};line-height:${px(49)}}
+.hora svg{width:${px(50)};height:${px(33)}}
 .re{position:absolute;left:${px(24)};top:calc(100% - ${px(10)});display:flex;align-items:center;gap:${px(4)};height:${px(52)};padding:0 ${px(16)};border-radius:${px(26)};background:#fff;border:${px(3)} solid rgb(239,234,226);box-shadow:0 ${px(2)} ${px(4)} rgba(0,0,0,.14);font-size:${px(30)};white-space:nowrap}
 .re span{font-family:'Segoe UI Emoji','Noto Color Emoji','Apple Color Emoji',sans-serif;line-height:1}
 .re b{font-weight:400;color:rgb(102,119,129);margin-left:${px(8)}}
@@ -102,7 +102,7 @@ function ajustar(){
     const h=b.querySelector('.hueco');const t=b.querySelector('.t');
     // La hora no cabe al final de la última línea: va debajo, en un hueco más bajo que una línea
     if(h.getBoundingClientRect().left-t.getBoundingClientRect().left<2)b.classList.add('abajo');
-    const n=b.querySelector('.nom');const w=Math.max(cuerpo(b),n?n.scrollWidth:0);b.style.width=Math.ceil(w+64*k+1)+'px';
+    const n=b.querySelector('.nom');const w=Math.max(cuerpo(b),n?n.scrollWidth:0);b.style.width=Math.ceil(w+52*k+1)+'px';
   }
 }
 function encajar(){let k=1;document.documentElement.style.setProperty('--k',k);ajustar();const conv=document.querySelector('.conv');
