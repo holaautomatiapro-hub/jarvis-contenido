@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { api, useRecurso } from '../../lib/api.js';
 import { Modal, subirArchivo } from '../contenido/comun.jsx';
 import { htmlFrase, ANCHO_FRASE, ALTO_FRASE } from '../../lib/frase.js';
+import { htmlChat, LADO_CHAT, CHAT_INICIAL, MAX_BURBUJAS } from '../../lib/chat.js';
 import { FormPruebas, cuerpoPruebas, pruebasInicial } from './MotorPiezas.jsx';
 
 // Laboratorio → Frases: imágenes estilo tweet con tu foto, tu nombre y tu usuario. Las escribes tú o las saca JARVIS de
@@ -10,13 +11,112 @@ import { FormPruebas, cuerpoPruebas, pruebasInicial } from './MotorPiezas.jsx';
 // Con `proyecto`, solo las de ese vídeo (dentro de la grabación del Motor) y el botón para sacarlas.
 
 // La vista previa: la misma página con la que el servidor hace la imagen, a escala
-export function VistaFrase({ plantilla, texto, ancho = 270 }) {
-  const html = useMemo(() => htmlFrase({ plantilla, texto }), [plantilla, texto]);
-  const k = ancho / ANCHO_FRASE;
+function VistaHtml({ html, w, h, ancho, onClick }) {
+  const k = ancho / w;
   return (
-    <div className="fr-vista" style={{ width: ancho, height: ALTO_FRASE * k }}>
-      <iframe title="Vista previa" srcDoc={html} style={{ width: ANCHO_FRASE, height: ALTO_FRASE, transform: `scale(${k})` }} sandbox="allow-scripts" />
+    <div className={`fr-vista${onClick ? ' fr-ampliable' : ''}`} style={{ width: ancho, height: h * k }} onClick={onClick} title={onClick ? 'Ver más grande' : undefined}>
+      <iframe title="Vista previa" srcDoc={html} style={{ width: w, height: h, transform: `scale(${k})` }} sandbox="allow-scripts" />
     </div>
+  );
+}
+export function VistaFrase({ plantilla, texto, ancho = 270, onClick }) {
+  const html = useMemo(() => htmlFrase({ plantilla, texto }), [plantilla, texto]);
+  return <VistaHtml html={html} w={ANCHO_FRASE} h={ALTO_FRASE} ancho={ancho} onClick={onClick} />;
+}
+export function VistaChat({ datos, ancho = 270, onClick }) {
+  const html = useMemo(() => htmlChat({ datos }), [datos]);
+  return <VistaHtml html={html} w={LADO_CHAT} h={LADO_CHAT} ancho={ancho} onClick={onClick} />;
+}
+// Lo que se ve de una frase o un chat: la imagen hecha o, si aún no está, la vista previa
+function Vista({ f, plantilla, ancho, onClick }) {
+  if (f.estado === 'hecha' && f.imagen?.archivo) return <img className="fr-img" src={f.imagen.archivo.url} alt="" loading="lazy" style={{ width: ancho }} onClick={onClick} title={onClick ? 'Ver más grande' : undefined} />;
+  return f.tipo === 'chat' ? <VistaChat datos={f.datos} ancho={ancho} onClick={onClick} /> : <VistaFrase plantilla={plantilla} texto={f.texto} ancho={ancho} onClick={onClick} />;
+}
+// Ver una imagen grande (clic en cualquier sitio o Esc para cerrar)
+function Grande({ f, plantilla, cerrar }) {
+  useEffect(() => { const k = (e) => e.key === 'Escape' && cerrar(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [cerrar]);
+  const [w, h] = f.tipo === 'chat' ? [LADO_CHAT, LADO_CHAT] : [ANCHO_FRASE, ALTO_FRASE];
+  const ancho = Math.floor(Math.min(window.innerWidth * 0.92, (window.innerHeight * 0.88 * w) / h, w));
+  return (
+    <div className="modal-fondo fr-grande" onMouseDown={cerrar} role="dialog" aria-modal="true" aria-label="Imagen">
+      <Vista f={f} plantilla={plantilla} ancho={ancho} />
+    </div>
+  );
+}
+
+// Crear o editar un chat estilo WhatsApp: la persona (nombre y foto o, sin foto, su inicial) y los mensajes
+function EditorChat({ f = null, cerrar, hacer }) {
+  const [d, setD] = useState(() => (f?.datos ? JSON.parse(JSON.stringify(f.datos)) : JSON.parse(JSON.stringify(CHAT_INICIAL))));
+  const [subiendo, setSubiendo] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const ref = useRef(null);
+  const persona = (c) => setD((x) => ({ ...x, persona: { ...x.persona, ...c } }));
+  const burbuja = (i, c) => setD((x) => ({ ...x, burbujas: x.burbujas.map((b, j) => (j === i ? { ...b, ...c } : b)) }));
+  const mover = (i, a) => setD((x) => { const l = [...x.burbujas]; const j = i + a; if (j < 0 || j >= l.length) return x; [l[i], l[j]] = [l[j], l[i]]; return { ...x, burbujas: l }; });
+  const quitar = (i) => setD((x) => ({ ...x, burbujas: x.burbujas.filter((_, j) => j !== i) }));
+  const anadir = (de) => setD((x) => {
+    const ult = x.burbujas[x.burbujas.length - 1];
+    return { ...x, burbujas: [...x.burbujas, { de, texto: '', hora: ult?.hora || '', reacciones: '' }] };
+  });
+  const subir = async (file) => {
+    setSubiendo(true);
+    try { const a = await subirArchivo(file); persona({ foto: a }); } catch (e) { window.alert(e.message); } finally { setSubiendo(false); if (ref.current) ref.current.value = ''; }
+  };
+  const guardar = async () => {
+    setGuardando(true);
+    const r = await hacer(() => (f ? api(`/api/frases/${f.id}`, { method: 'PATCH', body: { datos: d } }) : api('/api/frases', { method: 'POST', body: { tipo: 'chat', datos: d } })), f?.estado === 'hecha' ? 'Chat editado: valídalo para rehacer la imagen.' : 'Chat guardado: revísalo y valídalo.');
+    setGuardando(false);
+    if (r) cerrar();
+  };
+  const listo = d.persona.nombre.trim() && d.burbujas.some((b) => b.texto.trim());
+  return (
+    <Modal titulo={f ? 'Editar el chat' : 'Nuevo chat'} onClose={cerrar} ancho={1040} cerrarFuera={false}>
+      <div className="fr-chat">
+        <div className="fr-chat-campos">
+          <span className="label">La persona</span>
+          <div className="me-fila">
+            <button type="button" className="fr-avatar" onClick={() => ref.current?.click()} title="Poner su foto (si no, sale la inicial)">
+              {d.persona.foto?.url ? <img src={d.persona.foto.url} alt="" /> : <b className="fr-inicial">{(d.persona.nombre.trim()[0] || '?').toUpperCase()}</b>}
+              <small>{subiendo ? 'Subiendo…' : 'Foto'}</small>
+            </button>
+            <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && subir(e.target.files[0])} />
+            <label className="mp-campo"><span className="label">Nombre</span><input className="campo" value={d.persona.nombre} maxLength={40} placeholder="Agustin coach" onChange={(e) => persona({ nombre: e.target.value })} /></label>
+            {d.persona.foto && <button type="button" className="link-btn" onClick={() => persona({ foto: null })}>Quitar la foto</button>}
+          </div>
+          <span className="label">Los mensajes</span>
+          {d.burbujas.map((b, i) => (
+            <div key={i} className={`fr-burbuja ${b.de}`}>
+              <div className="me-fila">
+                <div className="seg">
+                  <button type="button" className={b.de === 'ellos' ? 'on' : ''} onClick={() => burbuja(i, { de: 'ellos' })}>Suyo</button>
+                  <button type="button" className={b.de === 'yo' ? 'on' : ''} onClick={() => burbuja(i, { de: 'yo' })}>Tuyo</button>
+                </div>
+                <input className="campo fr-hora" value={b.hora} maxLength={8} placeholder="18:42" title="Hora" onChange={(e) => burbuja(i, { hora: e.target.value })} />
+                <input className="campo fr-re" value={b.reacciones} maxLength={20} placeholder="Reacciones ❤️⚡" title="Reacciones (emojis), opcional" onChange={(e) => burbuja(i, { reacciones: e.target.value })} />
+                <button type="button" className="icon-btn" title="Subir" disabled={!i} onClick={() => mover(i, -1)}>↑</button>
+                <button type="button" className="icon-btn" title="Bajar" disabled={i === d.burbujas.length - 1} onClick={() => mover(i, 1)}>↓</button>
+                <button type="button" className="icon-btn" title="Quitar este mensaje" onClick={() => quitar(i)}><Icon name="trash" size={14} /></button>
+              </div>
+              <textarea className="campo" rows={2} value={b.texto} placeholder={b.de === 'yo' ? 'Tu mensaje' : 'Su mensaje'} onChange={(e) => burbuja(i, { texto: e.target.value })} />
+            </div>
+          ))}
+          {d.burbujas.length < MAX_BURBUJAS && (
+            <div className="me-fila">
+              <button type="button" className="btn btn-sec" onClick={() => anadir('ellos')}><Icon name="plus" size={14} />Mensaje suyo</button>
+              <button type="button" className="btn btn-sec" onClick={() => anadir('yo')}><Icon name="plus" size={14} />Mensaje tuyo</button>
+            </div>
+          )}
+          <small className="t-dim">Los mensajes vacíos no salen. Si la conversación es larga, todo se hace más pequeño para que quepa.</small>
+        </div>
+        <div className="fr-chat-vista">
+          <VistaChat datos={d} ancho={420} />
+          <div className="motor-fila">
+            <button className="btn btn-sec" onClick={cerrar}>Cancelar</button>
+            <button className="btn" disabled={!listo || guardando} onClick={guardar}><Icon name="check" size={14} />Guardar</button>
+          </div>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
@@ -56,7 +156,7 @@ function Plantilla({ p, hacer }) {
   );
 }
 
-function Frase({ f, plantilla, elegida, marcar, hacer }) {
+function Frase({ f, plantilla, elegida, marcar, hacer, ampliar, editarChat }) {
   const [texto, setTexto] = useState(null);
   const editando = texto !== null;
   const guardar = async () => { if (await hacer(() => api(`/api/frases/${f.id}`, { method: 'PATCH', body: { texto } }), f.estado === 'hecha' ? 'Editada: valídala para rehacer la imagen.' : 'Guardada.')) setTexto(null); };
@@ -67,7 +167,7 @@ function Frase({ f, plantilla, elegida, marcar, hacer }) {
   return (
     <div className={`panel fr-item${elegida ? ' on' : ''}`}>
       <label className="fr-marca"><input type="checkbox" checked={elegida} onChange={marcar} /></label>
-      {f.estado === 'hecha' && img?.archivo && !editando ? <img className="fr-img" src={img.archivo.url} alt="" loading="lazy" /> : <VistaFrase plantilla={plantilla} texto={editando ? texto : f.texto} ancho={240} />}
+      {editando ? <VistaFrase plantilla={plantilla} texto={texto} ancho={240} /> : <Vista f={f} plantilla={plantilla} ancho={240} onClick={ampliar} />}
       {editando ? (
         <>
           <textarea className="campo" rows={6} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Deja una línea en blanco entre párrafos" />
@@ -77,7 +177,7 @@ function Frase({ f, plantilla, elegida, marcar, hacer }) {
       {!editando && (
         <div className="motor-fila">
           {f.estado !== 'hecha' && f.texto !== '(sin frase)' && <button className="btn" onClick={() => hacer(() => api('/api/frases/aprobar', { method: 'POST', body: { ids: [f.id] } }), 'Imagen hecha: está en la biblioteca.')}><Icon name="check" size={14} />Validar</button>}
-          {f.texto !== '(sin frase)' && <button className="icon-btn" title="Editar el texto" onClick={() => setTexto(f.texto)}><Icon name="pen" size={14} /></button>}
+          {f.texto !== '(sin frase)' && <button className="icon-btn" title={f.tipo === 'chat' ? 'Editar el chat' : 'Editar el texto'} onClick={() => (f.tipo === 'chat' ? editarChat() : setTexto(f.texto))}><Icon name="pen" size={14} /></button>}
           {img?.archivo && <a className="icon-btn" href={img.archivo.url} download={img.archivo.nombre} title="Descargar la imagen"><Icon name="publish" size={14} style={{ transform: 'rotate(180deg)' }} /></a>}
           <button className="icon-btn" title="Eliminarla (lo ya publicado o programado se queda)" onClick={() => window.confirm('¿Eliminar esta frase? Si su imagen no ha salido ni está programada, se borra también.') && hacer(() => api(`/api/frases/${f.id}`, { method: 'DELETE' }), 'Eliminada.')}><Icon name="trash" size={14} /></button>
         </div>
@@ -93,6 +193,8 @@ export default function Frases({ proyecto = null }) {
   const [elegidas, setElegidas] = useState([]);
   const [aPrueba, setAPrueba] = useState(false);
   const [cuantas, setCuantas] = useState(6);
+  const [grande, setGrande] = useState(null);
+  const [chat, setChat] = useState(null); // {} para uno nuevo, o la ficha del que se edita
   const hacer = async (fn, ok) => {
     setAviso(null);
     try { const r = await fn(); if (ok) setAviso({ tipo: 'ok', texto: typeof ok === 'function' ? ok(r) : ok }); recargar(); return r || true; } catch (e) { setAviso({ tipo: 'error', texto: e.message }); return null; }
@@ -121,6 +223,7 @@ export default function Frases({ proyecto = null }) {
           <>
             <textarea className="campo" rows={3} value={nueva} onChange={(e) => setNueva(e.target.value)} placeholder="Escribe una frase. Deja una línea en blanco entre párrafos." />
             <div className="me-fila"><button className="btn" disabled={!nueva.trim()} onClick={async () => { if (await hacer(() => api('/api/frases', { method: 'POST', body: { texto: nueva } }), 'Añadida: revísala y valídala.')) setNueva(''); }}><Icon name="plus" size={14} />Añadir frase</button>
+              <button className="btn btn-sec" onClick={() => setChat({})} title="Un testimonio estilo WhatsApp: sus mensajes y los tuyos"><Icon name="plus" size={14} />Nuevo chat</button>
               <small className="t-dim">Para sacarlas de un vídeo: en su grabación del Motor, paso «Los vídeos», «Sacar frases del vídeo».</small></div>
           </>
         )}
@@ -137,9 +240,11 @@ export default function Frases({ proyecto = null }) {
       )}
       {!lista.length ? <div className="panel panel-pad vacio">{proyecto ? 'Aún no hay frases de este vídeo.' : 'Aún no hay frases.'}</div> : (
         <div className="fr-lista">
-          {lista.map((f) => <Frase key={f.id} f={f} plantilla={d.plantilla} elegida={elegidas.includes(f.id)} marcar={() => marcar(f.id)} hacer={hacer} />)}
+          {lista.map((f) => <Frase key={f.id} f={f} plantilla={d.plantilla} elegida={elegidas.includes(f.id)} marcar={() => marcar(f.id)} hacer={hacer} ampliar={() => setGrande(f.id)} editarChat={() => setChat(f)} />)}
         </div>
       )}
+      {grande && lista.some((f) => f.id === grande) && <Grande f={lista.find((f) => f.id === grande)} plantilla={d.plantilla} cerrar={() => setGrande(null)} />}
+      {chat && <EditorChat f={chat.id ? chat : null} cerrar={() => setChat(null)} hacer={hacer} />}
       {aPrueba && <APrueba ids={selHechas.map((f) => f.id)} cerrar={() => setAPrueba(false)} hacer={hacer} />}
     </div>
   );

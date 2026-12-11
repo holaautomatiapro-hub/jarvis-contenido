@@ -430,6 +430,16 @@ Imágenes 1080×1350 con fondo negro estilo tweet: tu foto, tu nombre con el sel
 - **Al Loop Engine**: las imágenes entran en el fondo como fotos (se publican con un audio del banco).
 - **Como reels de prueba**: Instagram solo admite reels de prueba en vídeo, así que cada imagen se convierte en un reel 1080×1920 de los segundos de foto del Engine, con fondo difuminado y un audio del banco, y se programa como cualquier reel de prueba.
 - La letra es Segoe UI, la de Windows: en tu PC sale igual que tu plantilla.
+- **Ver en grande**: clic en cualquier imagen o vista previa; clic o Esc para cerrar.
+
+### Chats estilo WhatsApp (Laboratorio → Frases → «Nuevo chat»)
+
+Testimonios 1080×1080 con el fondo de WhatsApp: los mensajes de la persona a la izquierda (en blanco, con su nombre en naranja) y los tuyos a la derecha (en verde, con el doble check azul).
+
+- **La persona**: su nombre y, si quieres, su foto. Sin foto sale un círculo naranja con la inicial del nombre.
+- **Los mensajes**: cada uno es «Suyo» o «Tuyo», con su hora y, si quieres, reacciones (emojis). Añade los que quieras (hasta 12) con «Mensaje suyo» / «Mensaje tuyo» y ordénalos con las flechas. Los vacíos no salen. Si la conversación es larga, todo se hace más pequeño para que quepa.
+- Se ve en directo mientras lo escribes. Luego, como las frases: validar, editar, al Loop Engine o como reels de prueba. El caption es lo que dice la persona entre comillas, su nombre y tu cierre.
+
 
 ## Loop Engine (pestaña Loop Engine)
 
