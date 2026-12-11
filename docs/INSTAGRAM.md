@@ -432,6 +432,14 @@ Imágenes 1080×1350 con fondo negro estilo tweet: tu foto, tu nombre con el sel
 - La letra es Segoe UI, la de Windows: en tu PC sale igual que tu plantilla.
 - **Ver en grande**: clic en cualquier imagen o vista previa; clic o Esc para cerrar.
 
+### Notas de iPhone (Laboratorio → Frases → «Nueva nota»)
+
+Imágenes 1080×1350 que imitan la app Notas del iPhone: barra de estado, «‹ Notas» y los iconos en amarillo, la fecha, el título en negrita y el texto.
+
+- **Título** y **texto**: empieza una línea con «1. » para una lista numerada o con «- » para viñetas (con sangría, como en Notas); una línea vacía deja un espacio. Si no cabe, el texto se hace más pequeño.
+- **Fecha de la nota** (por defecto, la de ahora) y **hora del móvil** (por defecto 9:41).
+- Luego, como las frases: validar, editar, al Loop Engine o como reels de prueba. El caption es el título y el texto, más tu cierre.
+
 ### Chats estilo WhatsApp (Laboratorio → Frases → «Nuevo chat»)
 
 Testimonios 1080×1080 con el fondo de WhatsApp: los mensajes de la persona a la izquierda (en blanco, con su nombre en naranja) y los tuyos a la derecha (en verde, con el doble check azul).

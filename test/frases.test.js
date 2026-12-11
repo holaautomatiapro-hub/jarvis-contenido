@@ -12,6 +12,7 @@ import { rutaFfmpeg } from '../server/diseno/motor.js';
 import { createFrases, leerFrases, promptFrases } from '../server/frases.js';
 import { htmlFrase, parrafos } from '../web/src/lib/frase.js';
 import { htmlChat, emojis, inicial } from '../web/src/lib/chat.js';
+import { htmlNota, lineasNota } from '../web/src/lib/nota.js';
 
 test('frases: los párrafos y lo que devuelve JARVIS', () => {
   assert.deepEqual(parrafos('Uno\ncon salto.\n\nDos.'), ['Uno con salto.', 'Dos.']);
@@ -26,6 +27,8 @@ test('frases: los párrafos y lo que devuelve JARVIS', () => {
   assert.equal((c.match(/class="nom"/g) || []).length, 1, 'el nombre, solo en el primer mensaje seguido de la persona');
   assert.equal((c.match(/class="b /g) || []).length, 3, 'los mensajes vacíos no salen');
   assert.ok(c.includes('Ana &lt;x&gt;') && c.includes('<span>A</span>'), 'sin foto, la inicial');
+  assert.deepEqual(lineasNota('1. Uno\n\n- Dos\nTres'), [{ tipo: 'item', marca: '1.', texto: 'Uno' }, { tipo: 'blanco' }, { tipo: 'item', marca: '•', texto: 'Dos' }, { tipo: 'texto', texto: 'Tres' }]);
+  assert.ok(htmlNota({ datos: { titulo: 'T <i>', cuerpo: '1. A' } }).includes('<h1>T &lt;i&gt;</h1><div class="it"><span class="m">1.</span>A</div>'));
 });
 
 test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop Engine y como reel de prueba', { timeout: 120_000 }, async () => {
@@ -101,5 +104,15 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     frases.editar(ch.id, { datos: { persona: { nombre: 'Agustin' }, burbujas: [{ de: 'ellos', texto: 'Otra' }] } });
     const chEd = frases.listar().frases.find((x) => x.id === ch.id);
     assert.deepEqual([chEd.estado, chEd.datos.persona.foto, chEd.texto], ['borrador', null, 'Agustin: Otra']);
+
+    // Una nota de iPhone → imagen 1080×1350; el caption lleva el título y la lista
+    assert.throws(() => frases.crear({ tipo: 'nota', datos: { titulo: ' ', cuerpo: '' } }), /título o el texto/);
+    const no = frases.crear({ tipo: 'nota', datos: { titulo: 'Si empezara hoy:', cuerpo: '1. Daría 100 bienvenidas\n2) Respondería rápido\n\n\n\nNo te falta tiempo.', fecha: '11 de diciembre de 2026, 14:00', hora: '9:41' } });
+    await frases.aprobar({ ids: [no.id] });
+    const noHecha = frases.listar().frases.find((x) => x.id === no.id);
+    const png3 = readFileSync(archivos.ruta(noHecha.imagen.archivo.path));
+    assert.deepEqual([png3.readUInt32BE(16), png3.readUInt32BE(20)], [1080, 1350], 'una nota, 4:5');
+    assert.equal(jarvis.leerPieza(noHecha.imagen.id).caption, 'Si empezara hoy:\n\n1. Daría 100 bienvenidas\n2. Respondería rápido\n\nNo te falta tiempo.\n\nComenta YA');
+    assert.match(jarvis.leerPieza(noHecha.imagen.id).titulo, /^Nota · Si empezara hoy:/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
