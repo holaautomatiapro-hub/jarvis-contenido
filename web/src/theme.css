@@ -3013,6 +3013,18 @@ button.rot-item-titulo:hover { text-decoration: underline; }
 .fr-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(264px, 1fr)); gap: 12px; }
 .fr-item { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
 .fr-item.on { border-color: var(--marca-violeta, #8b5cf6); }
-.fr-img { width: 240px; aspect-ratio: 4 / 5; border-radius: 10px; object-fit: cover; }
+.fr-img { width: 240px; height: auto; border-radius: 10px; display: block; }
+.fr-img, .fr-ampliable { cursor: zoom-in; }
+.fr-grande { display: grid; place-items: center; cursor: zoom-out; }
+.fr-grande .fr-img, .fr-grande .fr-vista { cursor: zoom-out; border-radius: 12px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); }
+.fr-chat { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+.fr-chat-campos { flex: 1; min-width: 340px; display: flex; flex-direction: column; gap: 10px; max-height: 70vh; overflow: auto; padding-right: 4px; }
+.fr-chat-vista { display: flex; flex-direction: column; gap: 12px; align-items: flex-end; }
+.fr-burbuja { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 10px; border: 1px solid var(--border-soft); }
+.fr-burbuja.yo { background: rgba(37, 211, 102, 0.06); }
+.fr-burbuja .me-fila { flex-wrap: wrap; }
+.fr-hora { width: 80px; }
+.fr-re { width: 150px; }
+.fr-inicial { font-size: 28px; color: #fff; width: 100%; height: 100%; display: grid; place-items: center; background: linear-gradient(rgb(255, 178, 70), rgb(240, 128, 30)); }
 .fr-marca { position: absolute; top: 18px; left: 18px; z-index: 1; }
 .fr-proyecto { margin-top: 18px; }

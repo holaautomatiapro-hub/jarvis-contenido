@@ -11,6 +11,7 @@ import { createArchivos } from '../server/archivos.js';
 import { rutaFfmpeg } from '../server/diseno/motor.js';
 import { createFrases, leerFrases, promptFrases } from '../server/frases.js';
 import { htmlFrase, parrafos } from '../web/src/lib/frase.js';
+import { htmlChat, emojis, inicial } from '../web/src/lib/chat.js';
 
 test('frases: los párrafos y lo que devuelve JARVIS', () => {
   assert.deepEqual(parrafos('Uno\ncon salto.\n\nDos.'), ['Uno con salto.', 'Dos.']);
@@ -19,6 +20,12 @@ test('frases: los párrafos y lo que devuelve JARVIS', () => {
   assert.match(promptFrases({ transcripcion: 'hola', n: 3, evitar: ['Ya está'] }), /Saca 3 frases[\s\S]*Ya está/);
   const h = htmlFrase({ plantilla: { nombre: 'A <b>', usuario: '@a' }, texto: 'Uno.\n\nDos.' });
   assert.ok(h.includes('A &lt;b&gt;') && h.includes('<p>Uno.</p><p>Dos.</p>'), 'escapa el texto y separa los párrafos');
+  assert.deepEqual(emojis('❤️ ⚡'), ['❤️', '⚡']);
+  assert.equal(inicial(' agustin'), 'A');
+  const c = htmlChat({ datos: { persona: { nombre: 'Ana <x>' }, burbujas: [{ de: 'ellos', texto: 'Uno' }, { de: 'ellos', texto: 'Dos' }, { de: 'yo', texto: 'Tres' }, { de: 'yo', texto: '  ' }] } });
+  assert.equal((c.match(/class="nom"/g) || []).length, 1, 'el nombre, solo en el primer mensaje seguido de la persona');
+  assert.equal((c.match(/class="b /g) || []).length, 3, 'los mensajes vacíos no salen');
+  assert.ok(c.includes('Ana &lt;x&gt;') && c.includes('<span>A</span>'), 'sin foto, la inicial');
 });
 
 test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop Engine y como reel de prueba', { timeout: 120_000 }, async () => {
@@ -79,5 +86,20 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     assert.deepEqual(frases.listar({ proyecto: 7 }).frases.map((x) => x.texto).sort(), ['Primera idea.\n\nRemate.', 'Segunda idea.']);
     frases.borrar(f.id);
     assert.equal(frases.listar().frases.length, 2);
+
+    // Un chat estilo WhatsApp: la persona con su foto, sus mensajes y los tuyos → imagen 1080×1080
+    assert.throws(() => frases.crear({ tipo: 'chat', datos: { persona: { nombre: '' }, burbujas: [{ texto: 'a' }] } }), /nombre de la persona/);
+    assert.throws(() => frases.crear({ tipo: 'chat', datos: { persona: { nombre: 'Ana' }, burbujas: [{ texto: ' ' }] } }), /al menos un mensaje/);
+    const ch = frases.crear({ tipo: 'chat', datos: { persona: { nombre: 'Agustin coach', foto: avatar }, burbujas: [{ de: 'ellos', texto: 'Me agendó 2 llamadas!!', hora: '18:42', reacciones: '❤️⚡' }, { de: 'yo', texto: 'vamos!!', hora: '18:52' }, { de: 'yo', texto: '' }] } });
+    assert.equal(ch.tipo, 'chat');
+    assert.equal(ch.datos.burbujas.length, 2);
+    await frases.aprobar({ ids: [ch.id] });
+    const chHecho = frases.listar().frases.find((x) => x.id === ch.id);
+    const png2 = readFileSync(archivos.ruta(chHecho.imagen.archivo.path));
+    assert.deepEqual([png2.readUInt32BE(16), png2.readUInt32BE(20)], [1080, 1080], 'un chat, cuadrado');
+    assert.equal(jarvis.leerPieza(chHecho.imagen.id).caption, '«Me agendó 2 llamadas!!»\n\n— Agustin coach\n\nComenta YA');
+    frases.editar(ch.id, { datos: { persona: { nombre: 'Agustin' }, burbujas: [{ de: 'ellos', texto: 'Otra' }] } });
+    const chEd = frases.listar().frases.find((x) => x.id === ch.id);
+    assert.deepEqual([chEd.estado, chEd.datos.persona.foto, chEd.texto], ['borrador', null, 'Agustin: Otra']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
