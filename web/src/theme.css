@@ -3007,6 +3007,7 @@ button.rot-item-titulo:hover { text-decoration: underline; }
 .fr-avatar { width: 72px; height: 72px; border-radius: 50%; border: 1px dashed var(--border-soft); background: var(--hondo); position: relative; overflow: hidden; display: grid; place-items: center; color: var(--muted); cursor: pointer; flex: none; }
 .fr-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .fr-avatar small { position: absolute; bottom: 0; left: 0; right: 0; font-size: 10px; background: rgba(0, 0, 0, 0.55); color: #fff; padding: 2px 0; }
+.fr-secciones { align-self: flex-start; flex-wrap: wrap; }
 .fr-nueva { display: flex; flex-direction: column; gap: 10px; }
 .fr-cuantas input { width: 70px; }
 .fr-acciones { flex-wrap: wrap; align-items: center; }

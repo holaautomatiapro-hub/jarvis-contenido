@@ -421,6 +421,8 @@ gancho. El que no cumple se descarta y esa versión empieza directamente en el v
 
 ## Frases (Laboratorio → Frases)
 
+Tres subsecciones: **Post Instagram** (frases estilo tweet), **Mensaje WhatsApp** (chats) y **Notas iPhone**. Cada una con su lista y sus botones; JARVIS recuerda en cuál estabas.
+
 Imágenes 1080×1350 con fondo negro estilo tweet: tu foto, tu nombre con el sello azul, tu usuario, el icono de Instagram y la frase.
 
 - **Tu cabecera** (arriba en Laboratorio → Frases): foto, nombre, usuario, sello y el icono. Vale para las imágenes que hagas desde ese momento; las ya hechas no cambian.

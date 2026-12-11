@@ -227,7 +227,17 @@ function Frase({ f, plantilla, elegida, marcar, hacer, ampliar, editarChat }) {
   );
 }
 
+// Las tres subsecciones de Frases (dentro de una grabación del Motor solo salen los posts de Instagram)
+const SECCIONES = [
+  { id: 'frase', nombre: 'Post Instagram', icono: 'instagram', vacio: 'Aún no hay posts.' },
+  { id: 'chat', nombre: 'Mensaje WhatsApp', icono: 'send', vacio: 'Aún no hay chats.' },
+  { id: 'nota', nombre: 'Notas iPhone', icono: 'notes', vacio: 'Aún no hay notas.' },
+];
+const leerSeccion = () => { try { const v = localStorage.getItem('frases_seccion'); return SECCIONES.some((x) => x.id === v) ? v : 'frase'; } catch { return 'frase'; } };
+
 export default function Frases({ proyecto = null }) {
+  const [seccionElegida, setSeccion] = useState(leerSeccion);
+  const seccion = proyecto ? 'frase' : seccionElegida;
   const [d, recargar, error] = useRecurso(`/api/frases${proyecto ? `?proyecto=${proyecto}` : ''}`, null);
   const [aviso, setAviso] = useState(null);
   const [nueva, setNueva] = useState('');
@@ -242,7 +252,9 @@ export default function Frases({ proyecto = null }) {
     try { const r = await fn(); if (ok) setAviso({ tipo: 'ok', texto: typeof ok === 'function' ? ok(r) : ok }); recargar(); return r || true; } catch (e) { setAviso({ tipo: 'error', texto: e.message }); return null; }
   };
   if (!d) return <div className="panel panel-pad vacio">{error ? `No se han podido cargar las frases: ${error}` : 'Cargando…'}</div>;
-  const lista = d.frases;
+  const lista = d.frases.filter((f) => (f.tipo || 'frase') === seccion);
+  const cambiar = (id) => { setSeccion(id); setElegidas([]); setAviso(null); try { localStorage.setItem('frases_seccion', id); } catch { /* sin almacenamiento */ } };
+  const cuantasDe = (id) => d.frases.filter((f) => (f.tipo || 'frase') === id).length;
   const sacando = proyecto && d.sacando.includes(Number(proyecto));
   const porValidar = lista.filter((f) => f.estado === 'borrador');
   const sel = lista.filter((f) => elegidas.includes(f.id));
@@ -251,7 +263,12 @@ export default function Frases({ proyecto = null }) {
   const validar = (ids) => hacer(() => api('/api/frases/aprobar', { method: 'POST', body: { ids } }), (r) => `${r.hechas} ${r.hechas === 1 ? 'imagen hecha' : 'imágenes hechas'}: en la biblioteca${r.fallos ? ` (${r.fallos} con error)` : ''}.`);
   return (
     <div className="fr">
-      {!proyecto && <Plantilla p={d.plantilla} hacer={hacer} />}
+      {!proyecto && (
+        <div className="seg fr-secciones">
+          {SECCIONES.map((x) => <button key={x.id} type="button" className={seccion === x.id ? 'on' : ''} onClick={() => cambiar(x.id)}><Icon name={x.icono} />{x.nombre}{cuantasDe(x.id) ? ` · ${cuantasDe(x.id)}` : ''}</button>)}
+        </div>
+      )}
+      {!proyecto && seccion === 'frase' && <Plantilla p={d.plantilla} hacer={hacer} />}
       <div className="panel panel-pad fr-nueva">
         {proyecto ? (
           <div className="me-fila">
@@ -261,12 +278,20 @@ export default function Frases({ proyecto = null }) {
             <label className="me-fila fr-cuantas"><span className="t-dim">Cuántas</span><input className="campo" type="number" min={1} max={12} value={cuantas} onChange={(e) => setCuantas(Number(e.target.value))} /></label>
             <small className="t-dim">La cabecera (foto, nombre y usuario) se cambia en Laboratorio → Frases.</small>
           </div>
+        ) : seccion === 'chat' ? (
+          <div className="me-fila">
+            <button className="btn" onClick={() => setChat({})}><Icon name="plus" size={14} />Nuevo chat</button>
+            <small className="t-dim">Un testimonio estilo WhatsApp: el nombre y la foto (o la inicial) de la persona, sus mensajes y los tuyos, con su hora.</small>
+          </div>
+        ) : seccion === 'nota' ? (
+          <div className="me-fila">
+            <button className="btn" onClick={() => setNota({})}><Icon name="plus" size={14} />Nueva nota</button>
+            <small className="t-dim">Una nota de iPhone: título, texto con listas («1. » o «- »), la fecha y la hora del móvil.</small>
+          </div>
         ) : (
           <>
             <textarea className="campo" rows={3} value={nueva} onChange={(e) => setNueva(e.target.value)} placeholder="Escribe una frase. Deja una línea en blanco entre párrafos." />
             <div className="me-fila"><button className="btn" disabled={!nueva.trim()} onClick={async () => { if (await hacer(() => api('/api/frases', { method: 'POST', body: { texto: nueva } }), 'Añadida: revísala y valídala.')) setNueva(''); }}><Icon name="plus" size={14} />Añadir frase</button>
-              <button className="btn btn-sec" onClick={() => setChat({})} title="Un testimonio estilo WhatsApp: sus mensajes y los tuyos"><Icon name="plus" size={14} />Nuevo chat</button>
-              <button className="btn btn-sec" onClick={() => setNota({})} title="Una nota de iPhone con título, lista y remate"><Icon name="plus" size={14} />Nueva nota</button>
               <small className="t-dim">Para sacarlas de un vídeo: en su grabación del Motor, paso «Los vídeos», «Sacar frases del vídeo».</small></div>
           </>
         )}
@@ -281,7 +306,7 @@ export default function Frases({ proyecto = null }) {
           <button className="btn btn-sec" disabled={!selHechas.length} title="Cada imagen se convierte en un reel corto (los reels de prueba tienen que ser vídeo)" onClick={() => setAPrueba(true)}><Icon name="play" size={14} />Como reels de prueba{selHechas.length ? ` (${selHechas.length})` : ''}</button>
         </div>
       )}
-      {!lista.length ? <div className="panel panel-pad vacio">{proyecto ? 'Aún no hay frases de este vídeo.' : 'Aún no hay frases.'}</div> : (
+      {!lista.length ? <div className="panel panel-pad vacio">{proyecto ? 'Aún no hay frases de este vídeo.' : SECCIONES.find((x) => x.id === seccion).vacio}</div> : (
         <div className="fr-lista">
           {lista.map((f) => <Frase key={f.id} f={f} plantilla={d.plantilla} elegida={elegidas.includes(f.id)} marcar={() => marcar(f.id)} hacer={hacer} ampliar={() => setGrande(f.id)} editarChat={() => (f.tipo === 'nota' ? setNota(f) : setChat(f))} />)}
         </div>
