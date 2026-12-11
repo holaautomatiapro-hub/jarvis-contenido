@@ -1198,6 +1198,8 @@ function main() {
   const rotacion = createRotacion({ db, jarvis, archivos, publicadorIg, instagram, dirAudios: path.join(path.dirname(cfg.dbPath), 'rotacion-audios'), dirRevision: path.join(cfg.vaultPath, '.rotacion-revision'), redactar: (o) => asistente.redactar(o), alCambiar: onChange, log: (m) => console.log(`  [Rotación] ${m}`) });
   rotacion.iniciar();
   const motorReels = createMotorReels({ db, jarvis, archivos, publicadorIg, rotacion, redactar: (o) => asistente.redactar(o), dirRevision: path.join(cfg.vaultPath, '.motor-revision'), alCambiar: onChange, log: (m) => console.log(`  [Motor de reels] ${m}`) });
+  // Lo que se cortó al reiniciar (p. ej. al actualizar a mitad de un montaje) se retoma solo, con un momento de margen
+  setTimeout(() => { try { motorReels.reanudar(); } catch (e) { console.log(`  [Motor de reels] No se ha podido retomar lo pendiente: ${e.message}`); } }, 5000).unref?.();
   const pruebas = createPruebas({ db, jarvis, instagram, publicadorIg, motor: motorReels, alCambiar: onChange });
   const actualizar = createActualizar({ dir: ROOT, dataDir: path.dirname(cfg.dbPath),
     ocupado: () => asistente.estado().ocupado || asistente.estado({ conversacion: 'laboratorio' }).ocupado || disenos?.listar().some((d) => d.estado === 'exportando') });

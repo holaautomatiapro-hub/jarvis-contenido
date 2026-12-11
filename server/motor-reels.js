@@ -1659,8 +1659,39 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
         log(`Motor: «${p.nombre}», versiones montadas`);
         alCambiar();
       }
-    })().catch((e) => { enMarcha.delete(`v${p.id}`); try { guardar(p.id, { estado: 'listo', error: e.message }); } catch { /* borrado */ } alCambiar(); });
+    })().catch((e) => {
+      enMarcha.delete(`v${p.id}`);
+      try { guardar(p.id, { estado: 'listo', error: e.message }); } catch { /* borrado */ }
+      // Que ningún vídeo se quede «en espera» para siempre
+      for (const vid of nuevas) db.prepare("UPDATE motor_versiones SET estado = 'error', error = ? WHERE id = ? AND estado IN ('pendiente', 'montando')").run(`No se pudo montar: ${e.message}`, vid);
+      alCambiar();
+    });
     return proyecto(p.id);
+  }
+  // Al arrancar: lo que se cortó porque JARVIS se reinició (al actualizar) a mitad de trabajo. Los vídeos que se estaban
+  // montando o esperaban turno se vuelven a montar; una transcripción o una búsqueda de clips cortada se deja lista
+  // para volver a pulsarla.
+  function reanudar() {
+    const out = { montajes: 0, cortados: 0 };
+    for (const p of rows(db.prepare("SELECT id, estado FROM motor_proyectos WHERE estado IN ('creando', 'transcribiendo', 'sacando')"))) {
+      if (enMarcha.has(`v${p.id}`) || enMarcha.has(`t${p.id}`) || enMarcha.has(`c${p.id}`)) continue;
+      if (p.estado === 'transcribiendo') { guardar(p.id, { estado: 'nuevo', error: 'La transcripción se cortó al reiniciar JARVIS: vuelve a pulsar «Transcribir».' }); out.cortados++; continue; }
+      if (p.estado === 'sacando') { guardar(p.id, { estado: 'listo', error: 'JARVIS se reinició mientras sacaba los clips: vuelve a pulsarlo.' }); out.cortados++; continue; }
+      guardar(p.id, { estado: 'listo' });
+    }
+    // Los vídeos a medias (de cualquier grabación, aunque la grabación ya no diga «montando»)
+    const porProyecto = new Map();
+    for (const v of rows(db.prepare("SELECT id, proyecto_id FROM motor_versiones WHERE estado IN ('montando', 'pendiente') ORDER BY id"))) {
+      if (enMarcha.has(`v${v.proyecto_id}`)) continue;
+      porProyecto.set(v.proyecto_id, [...(porProyecto.get(v.proyecto_id) || []), v.id]);
+    }
+    for (const [pid, ids] of porProyecto) {
+      db.prepare(`UPDATE motor_versiones SET estado = 'pendiente', error = NULL WHERE id IN (${ids.map(() => '?').join(',')})`).run(...ids);
+      try { lanzarMontaje(pid, ids); out.montajes += ids.length; log(`Motor: retomo ${ids.length} vídeos que se quedaron a medias al reiniciar`); }
+      catch (e) { db.prepare(`UPDATE motor_versiones SET estado = 'error', error = ? WHERE id IN (${ids.map(() => '?').join(',')})`).run(`Se cortó al reiniciar JARVIS y no se ha podido retomar: ${e.message}`, ...ids); }
+    }
+    if (out.montajes || out.cortados) alCambiar();
+    return out;
   }
   // ¿El título tapa la cara? Por cada clip, 3 fotogramas de la versión con el título más alto; JARVIS (Claude) los mira.
   // Si no se puede comprobar (sin JARVIS), queda «sin comprobar». Lo que tapa queda avisado para moverlo o descartarlo.
@@ -2047,5 +2078,5 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
   // Para La Oficina: lo que está en marcha (t = transcribiendo, c = sacando clips, v = montando)
   const actividad = () => [...enMarcha].map((k) => ({ que: { t: 'transcribiendo', c: 'sacando clips', v: 'montando vídeos', e: 'escribiendo captions', l: 'escribiendo captions', g: 'buscando ganchos' }[k[0]], proyecto: (() => { try { return leer(k.slice(1)).nombre; } catch { return null; } })() }));
 
-  return { actividad, estado, crear, actualizar, borrar, transcribir, sacarClips, escribirCaptions, sacarGanchos, crearVersiones, versionar, aprobar, aprobarTodas, alEngine, programarPruebas, descartar, editarVersion, palabras: palabrasDe, cola, ponerCola, programar, resumenCola, proyecto, firma, ponerFirma };
+  return { actividad, estado, crear, actualizar, borrar, transcribir, sacarClips, escribirCaptions, sacarGanchos, crearVersiones, versionar, reanudar, aprobar, aprobarTodas, alEngine, programarPruebas, descartar, editarVersion, palabras: palabrasDe, cola, ponerCola, programar, resumenCola, proyecto, firma, ponerFirma };
 }
