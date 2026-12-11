@@ -446,6 +446,8 @@ export function createApp({ jarvis, archivos, miniaturas = null, estrategia = nu
     app.post('/api/frases/aprobar', h((req) => frases.aprobar(req.body || {}), true));
     app.post('/api/frases/engine', h((req) => frases.alEngine(req.body || {}), true));
     app.post('/api/frases/prueba', h((req) => frases.aPrueba(req.body || {}), true));
+    app.post('/api/frases/instagram', h((req) => frases.aInstagram(req.body || {}), true));
+    app.put('/api/frases/whatsapp', h((req) => frases.ponerWhatsapp(req.body || {}), true));
     app.post('/api/motor/proyectos/:id/frases', h((req) => frases.sacarDeVideo(req.params.id, req.body || {}), true));
   }
 
@@ -1215,7 +1217,7 @@ function main() {
   // Lo que se cortó al reiniciar (p. ej. al actualizar a mitad de un montaje) se retoma solo, con un momento de margen
   setTimeout(() => { try { motorReels.reanudar(); } catch (e) { console.log(`  [Motor de reels] No se ha podido retomar lo pendiente: ${e.message}`); } }, 5000).unref?.();
   const pruebas = createPruebas({ db, jarvis, instagram, publicadorIg, motor: motorReels, alCambiar: onChange });
-  const frases = createFrases({ db, jarvis, archivos, aj: ajustes(db), motor: motorReels, rotacion, redactar: (o) => asistente.redactar(o), alCambiar: onChange, log: (m) => console.log(`  [Frases] ${m}`) });
+  const frases = createFrases({ db, jarvis, archivos, aj: ajustes(db), motor: motorReels, rotacion, publicadorIg, redactar: (o) => asistente.redactar(o), alCambiar: onChange, log: (m) => console.log(`  [Frases] ${m}`) });
   const actualizar = createActualizar({ dir: ROOT, dataDir: path.dirname(cfg.dbPath),
     ocupado: () => asistente.estado().ocupado || asistente.estado({ conversacion: 'laboratorio' }).ocupado || disenos?.listar().some((d) => d.estado === 'exportando') });
   // Miniaturas de la biblioteca: las que falten se hacen al rato de arrancar, sin prisa

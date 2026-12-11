@@ -53,7 +53,7 @@ function correr(bin, args, limite = 120_000) {
   });
 }
 
-export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion = null, redactar = null, lanzar = lanzarNavegador, ff = rutaFfmpeg, ejecutarFf = correr, alCambiar = () => {}, log = () => {} }) {
+export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion = null, publicadorIg = null, redactar = null, lanzar = lanzarNavegador, ff = rutaFfmpeg, ejecutarFf = correr, alCambiar = () => {}, log = () => {} }) {
   db.exec(`CREATE TABLE IF NOT EXISTS frases (
     id INTEGER PRIMARY KEY,
     texto TEXT NOT NULL,
@@ -105,7 +105,7 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
   function listar({ proyecto = null } = {}) {
     const engine = enEngine();
     const l = proyecto ? rows(db.prepare('SELECT * FROM frases WHERE proyecto_id = ? ORDER BY id DESC'), Number(proyecto)) : rows(db.prepare('SELECT * FROM frases ORDER BY id DESC'));
-    return { plantilla: plantilla(), frases: l.map((f) => ficha(f, engine)), sacando: [...sacando], cierre: motor?.firma?.().cierre || '' };
+    return { plantilla: plantilla(), frases: l.map((f) => ficha(f, engine)), sacando: [...sacando], cierre: motor?.firma?.().cierre || '', whatsapp: aj.leer('frases_whatsapp', '') || '', instagram: Boolean(publicadorIg?.estado?.().disponible) };
   }
   const textoValido = (t) => {
     const x = parrafos(t).join('\n\n');
@@ -316,5 +316,42 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     return r;
   }
 
-  return { plantilla, ponerPlantilla, listar, crear, editar, borrar, aprobar, sacarDeVideo, alEngine, aPrueba };
+  // El número de WhatsApp al que te mandas las imágenes (solo cifras, con el prefijo del país)
+  function ponerWhatsapp({ numero = '' } = {}) {
+    const n = String(numero || '').replace(/[^\d]/g, '').replace(/^00/, '');
+    if (n && (n.length < 8 || n.length > 15)) throw new FrasesError('Escribe el número con el prefijo del país, por ejemplo 34 y el número');
+    aj.guardar('frases_whatsapp', n);
+    alCambiar();
+    return { whatsapp: n };
+  }
+  // Publicar ya o programar en el feed de Instagram la imagen (no el reel). Varias con «programar»: la primera a esa
+  // hora y cada una de las demás una hora después.
+  function aInstagram({ ids = [], cuando = 'programar', fecha = null, hora = null } = {}) {
+    const lista = (Array.isArray(ids) ? ids : [ids]).map((id) => hecha(id));
+    if (!lista.length) throw new FrasesError('Elige al menos una imagen');
+    if (lista.some((f) => piezaDe(f.pieza_id)?.ig_estado === 'publicado')) throw new FrasesError(lista.length > 1 ? 'Alguna de esas imágenes ya está publicada en Instagram' : 'Esa imagen ya está publicada en Instagram');
+    if (cuando === 'ahora') {
+      if (!publicadorIg) throw new FrasesError('Instagram no está conectado');
+      for (const f of lista) {
+        jarvis.actualizarPieza(f.pieza_id, { estado: 'listo', ig_prueba: null });
+        publicadorIg.publicarAhora(f.pieza_id);
+      }
+      alCambiar();
+      return { n: lista.length, ahora: true };
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha || ''))) throw new FrasesError('Elige el día');
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(hora || ''))) throw new FrasesError('Elige la hora');
+    const [h0, m0] = hora.split(':').map(Number);
+    if (h0 + lista.length - 1 > 23) throw new FrasesError(`Con ${lista.length} imágenes, una cada hora, la última pasaría de medianoche: empieza antes`);
+    let aviso = publicadorIg ? null : 'Están en el calendario; Instagram no está conectado para publicarlas solas.';
+    lista.forEach((f, i) => {
+      const h = `${String(h0 + i).padStart(2, '0')}:${String(m0).padStart(2, '0')}`;
+      jarvis.actualizarPieza(f.pieza_id, { estado: 'listo', fecha, hora: h, ig_prueba: null });
+      if (publicadorIg) { try { publicadorIg.marcar(f.pieza_id, true); } catch (e) { aviso = `Está en el calendario, pero no se publicará sola: ${e.message}`; } }
+    });
+    alCambiar();
+    return { n: lista.length, fecha, hora, aviso };
+  }
+
+  return { ponerWhatsapp, aInstagram, plantilla, ponerPlantilla, listar, crear, editar, borrar, aprobar, sacarDeVideo, alEngine, aPrueba };
 }

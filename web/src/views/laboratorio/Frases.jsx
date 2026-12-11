@@ -197,13 +197,13 @@ function Plantilla({ p, hacer }) {
   );
 }
 
-function Frase({ f, plantilla, elegida, marcar, hacer, ampliar, editarChat }) {
+function Frase({ f, plantilla, elegida, marcar, hacer, ampliar, editarChat, whatsapp, aInstagram }) {
   const [texto, setTexto] = useState(null);
   const editando = texto !== null;
   const guardar = async () => { if (await hacer(() => api(`/api/frases/${f.id}`, { method: 'PATCH', body: { texto } }), f.estado === 'hecha' ? 'Editada: valídala para rehacer la imagen.' : 'Guardada.')) setTexto(null); };
   const img = f.imagen;
   const estado = f.estado === 'error' ? <small className="motor-err">{f.error}</small>
-    : f.estado === 'hecha' ? <small className="motor-estado aprobada"><Icon name="check" size={11} />{[img?.ig_estado === 'publicado' ? 'Imagen publicada' : 'Imagen en la biblioteca', f.enEngine && 'en el Loop Engine', f.video && (f.video.ig_estado === 'publicado' ? 'reel de prueba publicado' : f.video.fecha ? `reel de prueba el ${f.video.fecha.slice(8)}/${f.video.fecha.slice(5, 7)}` : null)].filter(Boolean).join(' · ')}</small>
+    : f.estado === 'hecha' ? <small className="motor-estado aprobada"><Icon name="check" size={11} />{[img?.ig_estado === 'publicado' ? 'Publicada en Instagram' : img?.ig_estado === 'procesando' ? 'Publicándose en Instagram' : img?.fecha ? `En el feed el ${img.fecha.slice(8)}/${img.fecha.slice(5, 7)}${img.hora ? ` a las ${img.hora}` : ''}` : 'Imagen en la biblioteca', f.enEngine && 'en el Loop Engine', f.video && (f.video.ig_estado === 'publicado' ? 'reel de prueba publicado' : f.video.fecha ? `reel de prueba el ${f.video.fecha.slice(8)}/${f.video.fecha.slice(5, 7)}` : null)].filter(Boolean).join(' · ')}</small>
       : <small className="motor-estado lista">Por validar</small>;
   return (
     <div className={`panel fr-item${elegida ? ' on' : ''}`}>
@@ -219,6 +219,8 @@ function Frase({ f, plantilla, elegida, marcar, hacer, ampliar, editarChat }) {
         <div className="motor-fila">
           {f.estado !== 'hecha' && f.texto !== '(sin frase)' && <button className="btn" onClick={() => hacer(() => api('/api/frases/aprobar', { method: 'POST', body: { ids: [f.id] } }), 'Imagen hecha: está en la biblioteca.')}><Icon name="check" size={14} />Validar</button>}
           {f.texto !== '(sin frase)' && <button className="icon-btn" title={f.tipo === 'chat' ? 'Editar el chat' : f.tipo === 'nota' ? 'Editar la nota' : 'Editar el texto'} onClick={() => (f.tipo === 'chat' || f.tipo === 'nota' ? editarChat() : setTexto(f.texto))}><Icon name="pen" size={14} /></button>}
+          {f.estado === 'hecha' && img?.archivo && <button className="icon-btn" title="Mandármela por WhatsApp" onClick={whatsapp}><Icon name="send" size={14} /></button>}
+          {f.estado === 'hecha' && img?.archivo && img.ig_estado !== 'publicado' && <button className="icon-btn" title="Publicarla o programarla en Instagram (en el feed)" onClick={aInstagram}><Icon name="instagram" size={14} /></button>}
           {img?.archivo && <a className="icon-btn" href={img.archivo.url} download={img.archivo.nombre} title="Descargar la imagen"><Icon name="publish" size={14} style={{ transform: 'rotate(180deg)' }} /></a>}
           <button className="icon-btn" title="Eliminarla (lo ya publicado o programado se queda)" onClick={() => window.confirm('¿Eliminar esta frase? Si su imagen no ha salido ni está programada, se borra también.') && hacer(() => api(`/api/frases/${f.id}`, { method: 'DELETE' }), 'Eliminada.')}><Icon name="trash" size={14} /></button>
         </div>
@@ -247,6 +249,7 @@ export default function Frases({ proyecto = null }) {
   const [grande, setGrande] = useState(null);
   const [chat, setChat] = useState(null); // {} para uno nuevo, o la ficha del que se edita
   const [nota, setNota] = useState(null);
+  const [aIg, setAIg] = useState(null); // ids a publicar o programar en Instagram
   const hacer = async (fn, ok) => {
     setAviso(null);
     try { const r = await fn(); if (ok) setAviso({ tipo: 'ok', texto: typeof ok === 'function' ? ok(r) : ok }); recargar(); return r || true; } catch (e) { setAviso({ tipo: 'error', texto: e.message }); return null; }
@@ -260,6 +263,39 @@ export default function Frases({ proyecto = null }) {
   const sel = lista.filter((f) => elegidas.includes(f.id));
   const selHechas = sel.filter((f) => f.estado === 'hecha');
   const marcar = (id) => setElegidas((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
+  // Mandarte la imagen por WhatsApp: en el móvil, con el menú de compartir; en el ordenador, la copia y abre tu chat
+  // en WhatsApp Web para que la pegues (Ctrl+V) y la envíes. WhatsApp no deja mandarla sola sin su API de empresa.
+  const numeroWhatsapp = async (pedir = false) => {
+    let n = d.whatsapp;
+    if (!n || pedir) {
+      const r = window.prompt('¿A qué número de WhatsApp te las mando? Con el prefijo del país (por ejemplo 34 y tu número).', n || '');
+      if (r === null) return null;
+      const g = await hacer(() => api('/api/frases/whatsapp', { method: 'PUT', body: { numero: r } }), (x) => (x.whatsapp ? `Número guardado: +${x.whatsapp}.` : 'Número quitado.'));
+      n = g?.whatsapp || null;
+    }
+    return n;
+  };
+  const whatsapp = async (f) => {
+    const archivo = f.imagen?.archivo;
+    if (!archivo) return;
+    const movil = window.matchMedia?.('(pointer: coarse)').matches;
+    if (movil && navigator.canShare) {
+      try {
+        const blob = await (await fetch(archivo.url)).blob();
+        const file = new File([blob], archivo.nombre || 'imagen.png', { type: blob.type || 'image/png' });
+        if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+      } catch (e) { if (e?.name === 'AbortError') return; }
+    }
+    const n = await numeroWhatsapp();
+    if (!n) return;
+    try {
+      await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': fetch(archivo.url).then((r) => r.blob()).then((b) => (b.type === 'image/png' ? b : new Blob([b], { type: 'image/png' }))) })]);
+      window.open(`https://web.whatsapp.com/send?phone=${n}`, 'jarvis-whatsapp');
+      setAviso({ tipo: 'ok', texto: `Imagen copiada. En WhatsApp, pégala en tu chat (Ctrl+V) y envíala.` });
+    } catch (e) {
+      setAviso({ tipo: 'error', texto: `No he podido copiar la imagen (${e.message}). Descárgala y mándala a mano.` });
+    }
+  };
   const validar = (ids) => hacer(() => api('/api/frases/aprobar', { method: 'POST', body: { ids } }), (r) => `${r.hechas} ${r.hechas === 1 ? 'imagen hecha' : 'imágenes hechas'}: en la biblioteca${r.fallos ? ` (${r.fallos} con error)` : ''}.`);
   return (
     <div className="fr">
@@ -303,19 +339,59 @@ export default function Frases({ proyecto = null }) {
           {porValidar.length > 1 && <button className="btn btn-sec" onClick={() => validar(porValidar.map((f) => f.id))}><Icon name="check" size={14} />Validar las {porValidar.length}</button>}
           {sel.some((f) => f.estado !== 'hecha') && <button className="btn btn-sec" onClick={() => validar(sel.filter((f) => f.estado !== 'hecha').map((f) => f.id))}><Icon name="check" size={14} />Validar las elegidas</button>}
           <button className="btn btn-sec" disabled={!selHechas.length} title="Las imágenes entran en la publicación diaria" onClick={() => hacer(() => api('/api/frases/engine', { method: 'POST', body: { ids: selHechas.map((f) => f.id) } }), (r) => `${r.anadidas} al Loop Engine.`)}><Icon name="refresh" size={14} />Al Loop Engine{selHechas.length ? ` (${selHechas.length})` : ''}</button>
+          <button className="btn btn-sec" disabled={!selHechas.length} title="Publicarlas ya o programarlas en el feed de Instagram" onClick={() => setAIg(selHechas.map((f) => f.id))}><Icon name="instagram" size={14} />A Instagram{selHechas.length ? ` (${selHechas.length})` : ''}</button>
           <button className="btn btn-sec" disabled={!selHechas.length} title="Cada imagen se convierte en un reel corto (los reels de prueba tienen que ser vídeo)" onClick={() => setAPrueba(true)}><Icon name="play" size={14} />Como reels de prueba{selHechas.length ? ` (${selHechas.length})` : ''}</button>
+          {!proyecto && <button type="button" className="link-btn" title="El número al que te mandas las imágenes por WhatsApp" onClick={() => numeroWhatsapp(true)}>{d.whatsapp ? `WhatsApp: +${d.whatsapp}` : 'Poner tu WhatsApp'}</button>}
         </div>
       )}
       {!lista.length ? <div className="panel panel-pad vacio">{proyecto ? 'Aún no hay frases de este vídeo.' : SECCIONES.find((x) => x.id === seccion).vacio}</div> : (
         <div className="fr-lista">
-          {lista.map((f) => <Frase key={f.id} f={f} plantilla={d.plantilla} elegida={elegidas.includes(f.id)} marcar={() => marcar(f.id)} hacer={hacer} ampliar={() => setGrande(f.id)} editarChat={() => (f.tipo === 'nota' ? setNota(f) : setChat(f))} />)}
+          {lista.map((f) => <Frase key={f.id} f={f} plantilla={d.plantilla} elegida={elegidas.includes(f.id)} marcar={() => marcar(f.id)} hacer={hacer} whatsapp={() => whatsapp(f)} aInstagram={() => setAIg([f.id])} ampliar={() => setGrande(f.id)} editarChat={() => (f.tipo === 'nota' ? setNota(f) : setChat(f))} />)}
         </div>
       )}
       {grande && lista.some((f) => f.id === grande) && <Grande f={lista.find((f) => f.id === grande)} plantilla={d.plantilla} cerrar={() => setGrande(null)} />}
       {nota && <EditorNota f={nota.id ? nota : null} cerrar={() => setNota(null)} hacer={hacer} />}
       {chat && <EditorChat f={chat.id ? chat : null} cerrar={() => setChat(null)} hacer={hacer} />}
+      {aIg && <AInstagram ids={aIg} ig={d.instagram} cerrar={() => setAIg(null)} hacer={hacer} />}
       {aPrueba && <APrueba ids={selHechas.map((f) => f.id)} cerrar={() => setAPrueba(false)} hacer={hacer} />}
     </div>
+  );
+}
+
+const manana = () => new Date(Date.now() + 86400_000).toLocaleDateString('sv-SE');
+// Publicar ya o programar en el feed de Instagram (la imagen tal cual, no como reel)
+function AInstagram({ ids, ig, cerrar, hacer }) {
+  const [cuando, setCuando] = useState('programar');
+  const [fecha, setFecha] = useState(manana());
+  const [hora, setHora] = useState('10:00');
+  const [enviando, setEnviando] = useState(false);
+  const varias = ids.length > 1;
+  const enviar = async () => {
+    setEnviando(true);
+    const r = await hacer(() => api('/api/frases/instagram', { method: 'POST', body: { ids, cuando, fecha, hora } }), (x) => x?.aviso || (x.ahora ? `${x.n === 1 ? 'Publicándose' : `${x.n} publicándose`} en Instagram…` : `${x.n === 1 ? 'Programada' : `${x.n} programadas`} el ${x.fecha.slice(8)}/${x.fecha.slice(5, 7)} a partir de las ${x.hora}: la verás en el calendario.`));
+    setEnviando(false);
+    if (r) cerrar();
+  };
+  return (
+    <Modal titulo={varias ? `${ids.length} imágenes a Instagram` : 'A Instagram'} onClose={cerrar} ancho={520}>
+      <div className="pr-mandar">
+        <div className="me-fila">
+          {[['programar', 'Programar'], ['ahora', 'Publicar ahora']].map(([id, n]) => <button key={id} type="button" className={`chip${cuando === id ? ' on' : ''}`} onClick={() => setCuando(id)}>{n}</button>)}
+        </div>
+        {cuando === 'programar' && (
+          <div className="me-fila">
+            <label className="mp-campo"><span className="label">Día</span><input className="campo" type="date" value={fecha} min={new Date().toLocaleDateString('sv-SE')} onChange={(e) => setFecha(e.target.value)} /></label>
+            <label className="mp-campo"><span className="label">{varias ? 'Desde las' : 'Hora'}</span><input className="campo" type="time" value={hora} onChange={(e) => setHora(e.target.value)} /></label>
+          </div>
+        )}
+        <small className="t-dim">Sale en el feed como post de imagen, con su caption.{varias && cuando === 'programar' ? ' La primera a esa hora y cada una de las demás una hora después.' : ''} Cuenta en tus publicaciones del día.</small>
+        {!ig && <small className="motor-err">Instagram no está conectado: {cuando === 'ahora' ? 'no se puede publicar ahora' : 'quedará en el calendario, pero no se publicará sola'}.</small>}
+        <div className="motor-fila">
+          <button className="btn btn-sec" onClick={cerrar}>Cancelar</button>
+          <button className="btn" disabled={enviando || (cuando === 'programar' && (!fecha || !hora))} onClick={enviar}><Icon name="check" size={14} />{cuando === 'ahora' ? 'Publicar ahora' : 'Programar'}</button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

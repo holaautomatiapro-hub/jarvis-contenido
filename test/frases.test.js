@@ -47,7 +47,10 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     const rotacion = { anadirDeBiblioteca: (o) => { enEngine.push(o); return { anadidas: o.piezas.length }; }, audios: () => [], config: () => ({ segundosFoto: 2 }) };
     let pedido = '';
     const redactar = async ({ prompt }) => { pedido = prompt; return '{"frases":[["Primera idea.","Remate."],["Segunda idea."]]}'; };
-    const frases = createFrases({ db, jarvis, archivos, aj: ajustes(db), motor, rotacion, redactar });
+    const marcadas = [];
+    const yaPublicadas = [];
+    const publicadorIg = { estado: () => ({ disponible: true }), marcar: (id) => marcadas.push(id), publicarAhora: (id) => yaPublicadas.push(id) };
+    const frases = createFrases({ db, jarvis, archivos, aj: ajustes(db), motor, rotacion, redactar, publicadorIg });
 
     assert.throws(() => frases.ponerPlantilla({ nombre: '' }), /Escribe el nombre/);
     assert.throws(() => frases.ponerPlantilla({ avatar: { path: 'x/nada.jpg', mime: 'image/jpeg' } }), /imagen subida/);
@@ -77,10 +80,24 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     const info = spawnSync(ff, ['-i', archivos.ruta(conReel.video.archivo.path)], { encoding: 'utf8' }).stderr;
     assert.match(info, /1080x1920/, 'el reel, vertical');
 
-    // Editarla después: vuelve a borrador y la imagen que no ha salido se quita
+    // A Instagram: programada en el feed (la imagen, no el reel) o publicada ya
+    assert.throws(() => frases.aInstagram({ ids: [f.id], fecha: '2026-12-20', hora: '25:00' }), /hora/);
+    const ig = frases.aInstagram({ ids: [f.id], fecha: '2026-12-20', hora: '10:30' });
+    assert.equal(ig.n, 1);
+    const pzIg = jarvis.leerPieza(hecha.imagen.id);
+    assert.deepEqual([pzIg.fecha, pzIg.hora, marcadas], ['2026-12-20', '10:30', [hecha.imagen.id]]);
+    frases.aInstagram({ ids: [f.id], cuando: 'ahora' });
+    assert.deepEqual(yaPublicadas, [hecha.imagen.id]);
+    assert.equal(frases.listar().instagram, true);
+    // El número de WhatsApp: solo cifras
+    assert.equal(frases.ponerWhatsapp({ numero: '+34 600 11 22 33' }).whatsapp, '34600112233');
+    assert.equal(frases.listar().whatsapp, '34600112233');
+    assert.throws(() => frases.ponerWhatsapp({ numero: '123' }), /prefijo/);
+
+    // Editarla después: vuelve a borrador; la imagen programada en Instagram se queda (la que no ha salido se quita: ver el chat)
     frases.editar(f.id, { texto: 'Otra cosa.' });
     assert.equal(frases.listar().frases.find((x) => x.id === f.id).estado, 'borrador');
-    assert.throws(() => jarvis.leerPieza(hecha.imagen.id));
+    assert.equal(jarvis.leerPieza(hecha.imagen.id).fecha, '2026-12-20');
 
     // Sacarlas de un vídeo del Laboratorio (en segundo plano)
     frases.sacarDeVideo(7, { n: 2 });
@@ -103,6 +120,7 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     assert.equal(jarvis.leerPieza(chHecho.imagen.id).caption, '«Me agendó 2 llamadas!!»\n\n— Agustin coach\n\nComenta YA');
     frases.editar(ch.id, { datos: { persona: { nombre: 'Agustin' }, burbujas: [{ de: 'ellos', texto: 'Otra' }] } });
     const chEd = frases.listar().frases.find((x) => x.id === ch.id);
+    assert.throws(() => jarvis.leerPieza(chHecho.imagen.id), 'la imagen que no ha salido se quita');
     assert.deepEqual([chEd.estado, chEd.datos.persona.foto, chEd.texto], ['borrador', null, 'Agustin: Otra']);
 
     // Una nota de iPhone → imagen 1080×1350; el caption lleva el título y la lista

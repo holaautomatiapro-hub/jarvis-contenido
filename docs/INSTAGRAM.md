@@ -433,6 +433,8 @@ Imágenes 1080×1350 con fondo negro estilo tweet: tu foto, tu nombre con el sel
 - **Como reels de prueba**: Instagram solo admite reels de prueba en vídeo, así que cada imagen se convierte en un reel 1080×1920 de los segundos de foto del Engine, con fondo difuminado y un audio del banco, y se programa como cualquier reel de prueba.
 - La letra es Segoe UI, la de Windows: en tu PC sale igual que tu plantilla.
 - **Ver en grande**: clic en cualquier imagen o vista previa; clic o Esc para cerrar.
+- **A Instagram** (icono de Instagram en la imagen, o «A Instagram» con varias elegidas): la publica ya o la programa en el feed como post de imagen, con su caption. Con varias programadas, la primera a la hora que elijas y cada una de las demás una hora después.
+- **Mandártela por WhatsApp** (icono de enviar): la primera vez te pide tu número (con el prefijo del país; se cambia en «WhatsApp: +…» junto a los botones). En el ordenador copia la imagen y abre tu chat en WhatsApp Web: la pegas (Ctrl+V) y la envías. En el móvil abre el menú de compartir. WhatsApp no deja que JARVIS la envíe solo sin su API de empresa.
 
 ### Notas de iPhone (Laboratorio → Frases → «Nueva nota»)
 
