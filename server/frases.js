@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, createReadStream, readFileSync, existsSync, statSync } from 'node:fs';
 import { htmlFrase, parrafos, PLANTILLA_FRASE, ANCHO_FRASE, ALTO_FRASE } from '../web/src/lib/frase.js';
-import { htmlChat, LADO_CHAT, MAX_BURBUJAS, COLORES_CHAT, esColor, tipoBurbuja, conContenido, duracionAudio } from '../web/src/lib/chat.js';
+import { htmlChat, contrasteFondo, LADO_CHAT, MAX_BURBUJAS, TEMAS_CHAT, temaChat, esColor, tipoBurbuja, conContenido, duracionAudio } from '../web/src/lib/chat.js';
 import { htmlNota, lineasNota, ANCHO_NOTA, ALTO_NOTA } from '../web/src/lib/nota.js';
 import { htmlComentarios, ANCHO_COMENTARIOS, ALTO_COMENTARIOS, MAX_COMENTARIOS, conTexto } from '../web/src/lib/comentarios.js';
 import { htmlRecordatorios, tareasRecordatorios, COLORES_RECORDATORIOS, ANCHO_RECORDATORIOS, ALTO_RECORDATORIOS } from '../web/src/lib/recordatorios.js';
@@ -112,7 +112,7 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
   function listar({ proyecto = null } = {}) {
     const engine = enEngine();
     const l = proyecto ? rows(db.prepare('SELECT * FROM frases WHERE proyecto_id = ? ORDER BY id DESC'), Number(proyecto)) : rows(db.prepare('SELECT * FROM frases ORDER BY id DESC'));
-    return { plantilla: plantilla(), frases: l.map((f) => ficha(f, engine)), sacando: [...sacando], cierre: motor?.firma?.().cierre || '', whatsapp: aj.leer('frases_whatsapp', '') || '', whatsappDirecto: Boolean(evolution?.configurado?.()), fondoChat: fondoChat(), instagram: Boolean(publicadorIg?.estado?.().disponible) };
+    return { plantilla: plantilla(), frases: l.map((f) => ficha(f, engine)), sacando: [...sacando], cierre: motor?.firma?.().cierre || '', whatsapp: aj.leer('frases_whatsapp', '') || '', whatsappDirecto: Boolean(evolution?.configurado?.()), fondoChat: fondoChat(), fondoChatOscuro: fondoChat('oscuro'), instagram: Boolean(publicadorIg?.estado?.().disponible) };
   }
   const textoValido = (t) => {
     const x = parrafos(t).join('\n\n');
@@ -145,8 +145,10 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     }).filter(conContenido);
     if (!burbujas.length) throw new FrasesError('Escribe al menos un mensaje');
     if (burbujas.length > MAX_BURBUJAS) throw new FrasesError(`Como mucho ${MAX_BURBUJAS} mensajes`);
-    const colores = Object.fromEntries(Object.keys(COLORES_CHAT).map((k) => [k, esColor(d.colores?.[k]) ? d.colores[k].toLowerCase() : COLORES_CHAT[k]]));
-    const datos = { persona: { nombre, foto: f ? { path: f.path, url: f.url, nombre: f.nombre, mime: f.mime } : null, difuminar: Boolean(f && d.persona?.difuminar) }, burbujas, colores };
+    const tema = temaChat(d);
+    const base = TEMAS_CHAT[tema];
+    const colores = Object.fromEntries(Object.keys(base).map((k) => [k, esColor(d.colores?.[k]) ? d.colores[k].toLowerCase() : base[k]]));
+    const datos = { persona: { nombre, foto: f ? { path: f.path, url: f.url, nombre: f.nombre, mime: f.mime } : null, difuminar: Boolean(f && d.persona?.difuminar) }, burbujas, colores, tema };
     const suyos = burbujas.filter((b) => b.de === 'ellos' && b.texto).map((b) => b.texto);
     return { datos, texto: `${nombre}: ${(suyos.length ? suyos : burbujas.map((b) => b.texto || (b.tipo === 'audio' ? 'nota de voz' : b.tipo === 'foto' ? 'foto' : '')).filter(Boolean)).join(' ')}`.slice(0, MAX_TEXTO) };
   }
@@ -242,7 +244,9 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
   };
   const avatarDatos = (p) => enLinea(p.avatar);
   // El fondo de los chats de WhatsApp: una imagen que subes tú (sin ella, los garabatos de siempre)
-  const fondoChat = () => { const a = aj.leer('frases_fondo_chat', null); return a?.path && archivos.existe(a.path) ? a : null; };
+  // Uno para el modo claro y otro para el oscuro (el claro no pega con burbujas oscuras)
+  const claveFondo = (tema) => (tema === 'oscuro' ? 'frases_fondo_chat_oscuro' : 'frases_fondo_chat');
+  const fondoChat = (tema = 'claro') => { const a = aj.leer(claveFondo(tema), null); return a?.path && archivos.existe(a.path) ? { ...a, contraste: contrasteFondo(a.contraste) } : null; };
   // El caption de un chat: lo que dice la persona, entre comillas; el de una frase, la frase. Y tu cierre.
   const cuerpoCaption = (f) => {
     const d0 = datosDe(f) || {};
@@ -276,7 +280,7 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     if (f.tipo === 'chat') {
       // Las fotos de los mensajes, dentro de la página (el navegador del servidor no entra en la biblioteca)
       const conFotos = { ...d, burbujas: (d.burbujas || []).map((b) => (b.foto ? { ...b, foto: { datos: enLinea(b.foto) } } : b)) };
-      return [{ w: LADO_CHAT, h: LADO_CHAT, html: htmlChat({ datos: conFotos, foto: enLinea(d.persona?.foto), fondo: enLinea(fondoChat()), fuentes }) }];
+      return [{ w: LADO_CHAT, h: LADO_CHAT, html: htmlChat({ datos: conFotos, foto: enLinea(d.persona?.foto), fondo: enLinea(fondoChat(temaChat(d))), contraste: fondoChat(temaChat(d))?.contraste, fuentes }) }];
     }
     if (f.tipo === 'nota') return [{ w: ANCHO_NOTA, h: ALTO_NOTA, html: htmlNota({ datos: d, fuentes }) }];
     if (f.tipo === 'carrusel') return (d.laminas || []).map((t) => ({ w: ANCHO_FRASE, h: ALTO_FRASE, html: htmlFrase({ plantilla: p, texto: t, avatar, fuentes }) }));
@@ -409,12 +413,21 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     return r;
   }
 
-  function ponerFondoChat({ fondo = null } = {}) {
+  function ponerFondoChat({ fondo = undefined, tema = 'claro', contraste = undefined } = {}) {
+    const clave = claveFondo(tema);
+    // Solo la intensidad de los dibujos, sin cambiar la imagen
+    if (fondo === undefined) {
+      const a = fondoChat(tema);
+      if (!a) throw new FrasesError('Primero sube la imagen del fondo');
+      aj.guardar(clave, { ...a, contraste: contrasteFondo(contraste) });
+      alCambiar();
+      return { fondoChat: fondoChat(), fondoChatOscuro: fondoChat('oscuro') };
+    }
     if (fondo && (!/^image\//.test(String(fondo.mime || '')) || !fondo.path || !archivos.existe(fondo.path))) throw new FrasesError('El fondo tiene que ser una imagen subida');
-    if (fondo) aj.guardar('frases_fondo_chat', { path: fondo.path, url: fondo.url, nombre: fondo.nombre, mime: fondo.mime });
-    else aj.borrar('frases_fondo_chat');
+    if (fondo) aj.guardar(clave, { path: fondo.path, url: fondo.url, nombre: fondo.nombre, mime: fondo.mime, contraste: contrasteFondo(contraste ?? fondoChat(tema)?.contraste) });
+    else aj.borrar(clave);
     alCambiar();
-    return { fondoChat: fondoChat() };
+    return { fondoChat: fondoChat(), fondoChatOscuro: fondoChat('oscuro') };
   }
   // Mandarte las imágenes por WhatsApp sin pasos a mano, con Evolution API (Ajustes → WhatsApp)
   async function enviarWhatsapp({ ids = [] } = {}) {

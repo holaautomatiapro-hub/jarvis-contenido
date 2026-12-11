@@ -4,7 +4,7 @@ import { api, useRecurso } from '../../lib/api.js';
 import { Modal, subirArchivo } from '../contenido/comun.jsx';
 import { htmlFrase, ANCHO_FRASE, ALTO_FRASE } from '../../lib/frase.js';
 import { useFuentes } from '../../lib/fuentes-web.js';
-import { htmlChat, LADO_CHAT, CHAT_INICIAL, MAX_BURBUJAS, COLORES_CHAT, PALETA_PERSONA, PALETA_BURBUJA, tipoBurbuja, conContenido } from '../../lib/chat.js';
+import { htmlChat, LADO_CHAT, CHAT_INICIAL, MAX_BURBUJAS, TEMAS_CHAT, temaChat, PALETA_PERSONA, PALETA_BURBUJA, tipoBurbuja, conContenido } from '../../lib/chat.js';
 import { htmlNota, ANCHO_NOTA, ALTO_NOTA, notaInicial, CASILLA } from '../../lib/nota.js';
 import { htmlComentarios, comentariosInicial, MAX_COMENTARIOS, conTexto } from '../../lib/comentarios.js';
 import { htmlRecordatorios, recordatoriosInicial, COLORES_RECORDATORIOS, tareasRecordatorios } from '../../lib/recordatorios.js';
@@ -33,8 +33,9 @@ export function VistaFrase({ plantilla, texto, ancho = 270, onClick }) {
 export const FondoChat = createContext(null);
 export function VistaChat({ datos, ancho = 270, onClick }) {
   const fuentes = useFuentes();
-  const fondo = useContext(FondoChat);
-  const html = useMemo(() => htmlChat({ datos, fondo, fuentes }), [datos, fondo, fuentes]);
+  const fondos = useContext(FondoChat);
+  const f = fondos?.[temaChat(datos)] || null;
+  const html = useMemo(() => htmlChat({ datos, fondo: f?.url || null, contraste: f?.contraste, fuentes }), [datos, f, fuentes]);
   return <VistaHtml html={html} w={LADO_CHAT} h={LADO_CHAT} ancho={ancho} onClick={onClick} />;
 }
 export function VistaNota({ datos, ancho = 270, onClick }) {
@@ -319,8 +320,12 @@ function EditorChat({ f = null, cerrar, hacer }) {
   const [guardando, setGuardando] = useState(false);
   const ref = useRef(null);
   const persona = (c) => setD((x) => ({ ...x, persona: { ...x.persona, ...c } }));
-  const colores = { ...COLORES_CHAT, ...(d.colores || {}) };
-  const color = (c) => setD((x) => ({ ...x, colores: { ...COLORES_CHAT, ...(x.colores || {}), ...c } }));
+  const tema = temaChat(d);
+  const base = TEMAS_CHAT[tema];
+  const colores = { ...base, ...(d.colores || {}) };
+  const color = (c) => setD((x) => ({ ...x, colores: { ...TEMAS_CHAT[temaChat(x)], ...(x.colores || {}), ...c } }));
+  // Al cambiar de modo, las burbujas toman los colores de WhatsApp de ese modo (el color de la persona se queda)
+  const ponerTema = (t) => setD((x) => ({ ...x, tema: t, colores: { ...TEMAS_CHAT[t], persona: x.colores?.persona || TEMAS_CHAT[t].persona } }));
   const burbuja = (i, c) => setD((x) => ({ ...x, burbujas: x.burbujas.map((b, j) => (j === i ? { ...b, ...c } : b)) }));
   const mover = (i, a) => setD((x) => { const l = [...x.burbujas]; const j = i + a; if (j < 0 || j >= l.length) return x; [l[i], l[j]] = [l[j], l[i]]; return { ...x, burbujas: l }; });
   const quitar = (i) => setD((x) => ({ ...x, burbujas: x.burbujas.filter((_, j) => j !== i) }));
@@ -351,7 +356,7 @@ function EditorChat({ f = null, cerrar, hacer }) {
           <span className="label">La persona</span>
           <div className="me-fila">
             <button type="button" className="fr-avatar" onClick={() => ref.current?.click()} title="Poner su foto (si no, sale la inicial)">
-              {d.persona.foto?.url ? <img src={d.persona.foto.url} alt="" style={d.persona.difuminar ? { filter: 'blur(4px)' } : undefined} /> : <b className="fr-inicial" style={colores.persona !== COLORES_CHAT.persona ? { background: `linear-gradient(color-mix(in srgb, ${colores.persona} 72%, white), ${colores.persona})` } : undefined}>{(d.persona.nombre.trim()[0] || '?').toUpperCase()}</b>}
+              {d.persona.foto?.url ? <img src={d.persona.foto.url} alt="" style={d.persona.difuminar ? { filter: 'blur(4px)' } : undefined} /> : <b className="fr-inicial" style={colores.persona !== base.persona ? { background: `linear-gradient(color-mix(in srgb, ${colores.persona} 72%, white), ${colores.persona})` } : undefined}>{(d.persona.nombre.trim()[0] || '?').toUpperCase()}</b>}
               <small>{subiendo ? 'Subiendo…' : 'Foto'}</small>
             </button>
             <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && subir(e.target.files[0])} />
@@ -359,11 +364,16 @@ function EditorChat({ f = null, cerrar, hacer }) {
             {d.persona.foto && <label className="lab-check"><input type="checkbox" checked={Boolean(d.persona.difuminar)} onChange={(e) => persona({ difuminar: e.target.checked })} /><span>Difuminar su foto</span></label>}
             {d.persona.foto && <button type="button" className="link-btn" onClick={() => persona({ foto: null, difuminar: false })}>Quitar la foto</button>}
           </div>
+          <span className="label">Modo</span>
+          <div className="seg fr-modo">
+            <button type="button" className={tema === 'claro' ? 'on' : ''} onClick={() => ponerTema('claro')}><Icon name="sun" size={14} />Claro</button>
+            <button type="button" className={tema === 'oscuro' ? 'on' : ''} onClick={() => ponerTema('oscuro')}><Icon name="moon" size={14} />Oscuro</button>
+          </div>
           <div className="fr-colores">
             <Color nombre="Su color (círculo y nombre)" valor={colores.persona} paleta={PALETA_PERSONA} poner={(c) => color({ persona: c })} />
             <Color nombre="Sus burbujas" valor={colores.suyas} paleta={PALETA_BURBUJA} poner={(c) => color({ suyas: c })} />
             <Color nombre="Tus burbujas" valor={colores.tuyas} paleta={PALETA_BURBUJA} poner={(c) => color({ tuyas: c })} />
-            {JSON.stringify(colores) !== JSON.stringify(COLORES_CHAT) && <button type="button" className="link-btn" onClick={() => setD((x) => ({ ...x, colores: { ...COLORES_CHAT } }))}>Colores de WhatsApp</button>}
+            {JSON.stringify(colores) !== JSON.stringify(base) && <button type="button" className="link-btn" onClick={() => setD((x) => ({ ...x, colores: { ...TEMAS_CHAT[temaChat(x)] } }))}>Colores de WhatsApp</button>}
           </div>
           <span className="label">Los mensajes</span>
           {d.burbujas.map((b, i) => (
@@ -456,23 +466,46 @@ function Plantilla({ p, hacer }) {
   );
 }
 
-// El fondo de los chats: una imagen tuya (p. ej. el fondo de tu WhatsApp) o los garabatos de siempre
-function FondoChatAjuste({ fondo, hacer }) {
+// El fondo de los chats, uno para el modo claro y otro para el oscuro: una imagen tuya (p. ej. el fondo de tu
+// WhatsApp) o los garabatos de WhatsApp
+function UnFondo({ tema, nombre, fondo, hacer }) {
   const [subiendo, setSubiendo] = useState(false);
   const ref = useRef(null);
   const subir = async (file) => {
     setSubiendo(true);
-    try { const a = await subirArchivo(file); await hacer(() => api('/api/frases/fondo-chat', { method: 'PUT', body: { fondo: a } }), 'Fondo cambiado. Las imágenes ya hechas no cambian: edítalas y vuelve a validarlas.'); }
+    try { const a = await subirArchivo(file); await hacer(() => api('/api/frases/fondo-chat', { method: 'PUT', body: { fondo: a, tema } }), 'Fondo cambiado. Las imágenes ya hechas no cambian: edítalas y vuelve a validarlas.'); }
     finally { setSubiendo(false); if (ref.current) ref.current.value = ''; }
   };
+  const ejemplo = useMemo(() => ({ tema, persona: { nombre: 'A' }, burbujas: [] }), [tema]);
+  return (
+    <div className="fr-fondo-uno">
+      <span className="label">{nombre}</span>
+      {fondo?.url ? <img src={fondo.url} alt="" /> : <VistaChat datos={ejemplo} ancho={96} />}
+      <button type="button" className="btn btn-sec" disabled={subiendo} onClick={() => ref.current?.click()}><Icon name="plus" size={14} />{subiendo ? 'Subiendo…' : fondo ? 'Cambiar' : 'Subir imagen'}</button>
+      <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && subir(e.target.files[0])} />
+      {fondo && <Intensidad tema={tema} valor={fondo.contraste || 1} hacer={hacer} />}
+      {fondo && <button type="button" className="link-btn" onClick={() => hacer(() => api('/api/frases/fondo-chat', { method: 'PUT', body: { fondo: null, tema } }), 'Vuelven los garabatos.')}>Quitar (garabatos)</button>}
+    </div>
+  );
+}
+// Cuánto se marcan los dibujos de tu fondo (las capturas de WhatsApp salen muy suaves)
+function Intensidad({ tema, valor, hacer }) {
+  const [v, setV] = useState(valor);
+  useEffect(() => setV(valor), [valor]);
+  return (
+    <label className="fr-intensidad" title="Cuánto se marcan los dibujos del fondo">
+      <span className="t-dim">Dibujos: {v === 1 ? 'tal cual' : `×${v}`}</span>
+      <input type="range" min={1} max={4} step={0.1} value={v} onChange={(e) => setV(Number(e.target.value))} onPointerUp={() => v !== valor && hacer(() => api('/api/frases/fondo-chat', { method: 'PUT', body: { tema, contraste: v } }))} onKeyUp={() => v !== valor && hacer(() => api('/api/frases/fondo-chat', { method: 'PUT', body: { tema, contraste: v } }))} />
+    </label>
+  );
+}
+function FondoChatAjuste({ claro, oscuro, hacer }) {
   return (
     <div className="panel panel-pad fr-fondo">
       <span className="label">Fondo del chat</span>
-      {fondo?.url && <img src={fondo.url} alt="" />}
-      <button type="button" className="btn btn-sec" disabled={subiendo} onClick={() => ref.current?.click()}><Icon name="plus" size={14} />{subiendo ? 'Subiendo…' : fondo ? 'Cambiar la imagen' : 'Subir una imagen'}</button>
-      <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && subir(e.target.files[0])} />
-      {fondo && <button type="button" className="link-btn" onClick={() => hacer(() => api('/api/frases/fondo-chat', { method: 'PUT', body: { fondo: null } }), 'Vuelven los garabatos.')}>Quitar (garabatos)</button>}
-      <small className="t-dim">Tapa todo el fondo, recortada al cuadrado desde el centro. Cuanto más grande la subas, más nítida sale.</small>
+      <UnFondo tema="claro" nombre="Modo claro" fondo={claro} hacer={hacer} />
+      <UnFondo tema="oscuro" nombre="Modo oscuro" fondo={oscuro} hacer={hacer} />
+      <small className="t-dim">Sin imagen, salen los garabatos de WhatsApp. Tu imagen tapa todo el fondo, recortada al cuadrado desde el centro, y sale tal cual: si se ve apagada, haz la captura con más brillo. Cuanto más grande, más nítida.</small>
     </div>
   );
 }
@@ -587,7 +620,7 @@ export default function Frases({ proyecto = null }) {
   };
   const validar = (ids) => hacer(() => api('/api/frases/aprobar', { method: 'POST', body: { ids } }), (r) => `${r.hechas} ${r.hechas === 1 ? 'imagen hecha' : 'imágenes hechas'}: en la biblioteca${r.fallos ? ` (${r.fallos} con error)` : ''}.`);
   return (
-    <FondoChat.Provider value={d.fondoChat?.url || null}>
+    <FondoChat.Provider value={{ claro: d.fondoChat || null, oscuro: d.fondoChatOscuro || null }}>
     <div className="fr">
       {!proyecto && (
         <div className="seg fr-secciones">
@@ -595,7 +628,7 @@ export default function Frases({ proyecto = null }) {
         </div>
       )}
       {!proyecto && ['frase', 'carrusel', 'comentarios'].includes(seccion) && <Plantilla p={d.plantilla} hacer={hacer} />}
-      {!proyecto && seccion === 'chat' && <FondoChatAjuste fondo={d.fondoChat} hacer={hacer} />}
+      {!proyecto && seccion === 'chat' && <FondoChatAjuste claro={d.fondoChat} oscuro={d.fondoChatOscuro} hacer={hacer} />}
       <div className="panel panel-pad fr-nueva">
         {proyecto ? (
           <div className="me-fila">
