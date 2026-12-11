@@ -1,6 +1,8 @@
 // Notas de iPhone (Laboratorio → Frases): una nota con su título, el texto (con listas numeradas o con viñetas), la
 // fecha de arriba y la hora de la barra de estado, en una imagen 1080×1350. Como las frases y los chats, la misma página
 // sirve para la vista previa y para la imagen que se publica.
+import { cssFuentes, CARGAR_FUENTES } from './fuentes.js';
+
 export const ANCHO_NOTA = 1080;
 export const ALTO_NOTA = 1350;
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -55,7 +57,7 @@ ${[-10, 0, 10].map((dx) => `<circle cx="${1000 + dx}" cy="146" r="3" fill="${A}"
 <rect x="470" y="1322" width="140" height="10" rx="5" fill="${INK}"/>
 </svg>`;
 
-export function htmlNota({ datos = {} } = {}) {
+export function htmlNota({ datos = {}, fuentes = {} } = {}) {
   const ls = lineasNota(datos.cuerpo);
   const px = (n) => `calc(${n}px * var(--k))`;
   const cuerpo = ls.map((l) => (l.tipo === 'blanco' ? '<div class="bl"></div>'
@@ -66,7 +68,8 @@ export function htmlNota({ datos = {} } = {}) {
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{width:${ANCHO_NOTA}px;height:${ALTO_NOTA}px;overflow:hidden;background:#fff}
 :root{--k:1}
-body{font-family:'Segoe UI','Segoe UI Variable','Helvetica Neue',Arial,sans-serif;-webkit-font-smoothing:antialiased;position:relative;color:${INK}}
+${cssFuentes(fuentes, 'JInter')}
+body{font-family:'JInter',Inter,'Segoe UI','Helvetica Neue',Arial,sans-serif;-webkit-font-smoothing:antialiased;position:relative;color:${INK}}
 .ic{position:absolute;inset:0}
 .hora{position:absolute;left:80px;top:30px;font-weight:600;font-size:36px;line-height:48px}
 .atras{position:absolute;left:92px;top:118px;font-size:40px;line-height:53px;color:${A}}
@@ -91,6 +94,6 @@ h1{font-weight:700;font-size:${px(56)};line-height:${px(70)};margin-bottom:${px(
 function encajar(){let k=1;const n=document.querySelector('.nota');document.documentElement.style.setProperty('--k',k);
 while(n.offsetTop+n.offsetHeight>1200&&k>0.5){k=Math.round((k-0.05)*100)/100;document.documentElement.style.setProperty('--k',k);}}
 encajar();
-(document.fonts?.ready||Promise.resolve()).then(()=>{encajar();window.__listo=true;});
+${CARGAR_FUENTES}.then(()=>document.fonts?.ready).then(()=>{encajar();window.__listo=true;});
 </script></body></html>`;
 }

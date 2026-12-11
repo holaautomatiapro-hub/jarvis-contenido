@@ -3,6 +3,7 @@ import Icon from '../../components/Icon.jsx';
 import { api, useRecurso } from '../../lib/api.js';
 import { Modal, subirArchivo } from '../contenido/comun.jsx';
 import { htmlFrase, ANCHO_FRASE, ALTO_FRASE } from '../../lib/frase.js';
+import { useFuentes } from '../../lib/fuentes-web.js';
 import { htmlChat, LADO_CHAT, CHAT_INICIAL, MAX_BURBUJAS, COLORES_CHAT, PALETA_PERSONA, PALETA_BURBUJA } from '../../lib/chat.js';
 import { htmlNota, ANCHO_NOTA, ALTO_NOTA, notaInicial, CASILLA } from '../../lib/nota.js';
 import { FormPruebas, cuerpoPruebas, pruebasInicial } from './MotorPiezas.jsx';
@@ -21,15 +22,18 @@ function VistaHtml({ html, w, h, ancho, onClick }) {
   );
 }
 export function VistaFrase({ plantilla, texto, ancho = 270, onClick }) {
-  const html = useMemo(() => htmlFrase({ plantilla, texto }), [plantilla, texto]);
+  const fuentes = useFuentes();
+  const html = useMemo(() => htmlFrase({ plantilla, texto, fuentes }), [plantilla, texto, fuentes]);
   return <VistaHtml html={html} w={ANCHO_FRASE} h={ALTO_FRASE} ancho={ancho} onClick={onClick} />;
 }
 export function VistaChat({ datos, ancho = 270, onClick }) {
-  const html = useMemo(() => htmlChat({ datos }), [datos]);
+  const fuentes = useFuentes();
+  const html = useMemo(() => htmlChat({ datos, fuentes }), [datos, fuentes]);
   return <VistaHtml html={html} w={LADO_CHAT} h={LADO_CHAT} ancho={ancho} onClick={onClick} />;
 }
 export function VistaNota({ datos, ancho = 270, onClick }) {
-  const html = useMemo(() => htmlNota({ datos }), [datos]);
+  const fuentes = useFuentes();
+  const html = useMemo(() => htmlNota({ datos, fuentes }), [datos, fuentes]);
   return <VistaHtml html={html} w={ANCHO_NOTA} h={ALTO_NOTA} ancho={ancho} onClick={onClick} />;
 }
 // Lo que se ve de una frase o un chat: la imagen hecha o, si aún no está, la vista previa
