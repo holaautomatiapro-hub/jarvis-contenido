@@ -27,6 +27,9 @@ test('frases: los párrafos y lo que devuelve JARVIS', () => {
   assert.equal((c.match(/class="nom"/g) || []).length, 1, 'el nombre, solo en el primer mensaje seguido de la persona');
   assert.equal((c.match(/class="b /g) || []).length, 3, 'los mensajes vacíos no salen');
   assert.ok(c.includes('Ana &lt;x&gt;') && c.includes('<span>A</span>'), 'sin foto, la inicial');
+  const oscura = htmlChat({ datos: { persona: { nombre: 'A' }, burbujas: [{ de: 'ellos', texto: 'x' }], colores: { persona: '#2f74c0', suyas: '#202c33', tuyas: 'nada' } } });
+  assert.ok(oscura.includes('.b.ellos{background:#202c33;color:rgb(233,237,239)}') && oscura.includes('.b.yo{background:#d9fdd3;'), 'burbuja oscura con texto claro; un color mal escrito vuelve al de WhatsApp');
+  assert.ok(oscura.includes('color-mix(in srgb, #2f74c0 72%, white), #2f74c0'), 'el círculo, del color de la persona');
   assert.deepEqual(lineasNota('1. Uno\n\n- Dos\nTres'), [{ tipo: 'item', marca: '1.', texto: 'Uno' }, { tipo: 'blanco' }, { tipo: 'item', marca: '•', texto: 'Dos' }, { tipo: 'texto', texto: 'Tres' }]);
   assert.ok(htmlNota({ datos: { titulo: 'T <i>', cuerpo: '1. A' } }).includes('<h1>T &lt;i&gt;</h1><div class="it"><span class="m">1.</span>A</div>'));
 });
@@ -113,6 +116,7 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     const ch = frases.crear({ tipo: 'chat', datos: { persona: { nombre: 'Agustin coach', foto: avatar }, burbujas: [{ de: 'ellos', texto: 'Me agendó 2 llamadas!!', hora: '18:42', reacciones: '❤️⚡' }, { de: 'yo', texto: 'vamos!!', hora: '18:52' }, { de: 'yo', texto: '' }] } });
     assert.equal(ch.tipo, 'chat');
     assert.equal(ch.datos.burbujas.length, 2);
+    assert.deepEqual(ch.datos.colores, { persona: '#e86a24', suyas: '#ffffff', tuyas: '#d9fdd3' }, 'sin colores, los de WhatsApp');
     await frases.aprobar({ ids: [ch.id] });
     const chHecho = frases.listar().frases.find((x) => x.id === ch.id);
     const png2 = readFileSync(archivos.ruta(chHecho.imagen.archivo.path));

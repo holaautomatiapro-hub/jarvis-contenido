@@ -3,7 +3,7 @@ import Icon from '../../components/Icon.jsx';
 import { api, useRecurso } from '../../lib/api.js';
 import { Modal, subirArchivo } from '../contenido/comun.jsx';
 import { htmlFrase, ANCHO_FRASE, ALTO_FRASE } from '../../lib/frase.js';
-import { htmlChat, LADO_CHAT, CHAT_INICIAL, MAX_BURBUJAS } from '../../lib/chat.js';
+import { htmlChat, LADO_CHAT, CHAT_INICIAL, MAX_BURBUJAS, COLORES_CHAT, PALETA_PERSONA, PALETA_BURBUJA } from '../../lib/chat.js';
 import { htmlNota, ANCHO_NOTA, ALTO_NOTA, notaInicial } from '../../lib/nota.js';
 import { FormPruebas, cuerpoPruebas, pruebasInicial } from './MotorPiezas.jsx';
 
@@ -85,6 +85,19 @@ function EditorNota({ f = null, cerrar, hacer }) {
   );
 }
 
+// Un color: las muestras rápidas y el selector para cualquier otro
+function Color({ nombre, valor, paleta, poner }) {
+  return (
+    <div className="fr-color">
+      <span className="label">{nombre}</span>
+      <div className="fr-muestras">
+        {paleta.map((c) => <button key={c} type="button" className={`fr-muestra${valor === c ? ' on' : ''}`} style={{ background: c }} title={c} onClick={() => poner(c)} />)}
+        <label className="fr-muestra fr-otro" title="Otro color"><input type="color" value={valor} onChange={(e) => poner(e.target.value)} /></label>
+      </div>
+    </div>
+  );
+}
+
 // Crear o editar un chat estilo WhatsApp: la persona (nombre y foto o, sin foto, su inicial) y los mensajes
 function EditorChat({ f = null, cerrar, hacer }) {
   const [d, setD] = useState(() => (f?.datos ? JSON.parse(JSON.stringify(f.datos)) : JSON.parse(JSON.stringify(CHAT_INICIAL))));
@@ -92,6 +105,8 @@ function EditorChat({ f = null, cerrar, hacer }) {
   const [guardando, setGuardando] = useState(false);
   const ref = useRef(null);
   const persona = (c) => setD((x) => ({ ...x, persona: { ...x.persona, ...c } }));
+  const colores = { ...COLORES_CHAT, ...(d.colores || {}) };
+  const color = (c) => setD((x) => ({ ...x, colores: { ...COLORES_CHAT, ...(x.colores || {}), ...c } }));
   const burbuja = (i, c) => setD((x) => ({ ...x, burbujas: x.burbujas.map((b, j) => (j === i ? { ...b, ...c } : b)) }));
   const mover = (i, a) => setD((x) => { const l = [...x.burbujas]; const j = i + a; if (j < 0 || j >= l.length) return x; [l[i], l[j]] = [l[j], l[i]]; return { ...x, burbujas: l }; });
   const quitar = (i) => setD((x) => ({ ...x, burbujas: x.burbujas.filter((_, j) => j !== i) }));
@@ -117,12 +132,18 @@ function EditorChat({ f = null, cerrar, hacer }) {
           <span className="label">La persona</span>
           <div className="me-fila">
             <button type="button" className="fr-avatar" onClick={() => ref.current?.click()} title="Poner su foto (si no, sale la inicial)">
-              {d.persona.foto?.url ? <img src={d.persona.foto.url} alt="" /> : <b className="fr-inicial">{(d.persona.nombre.trim()[0] || '?').toUpperCase()}</b>}
+              {d.persona.foto?.url ? <img src={d.persona.foto.url} alt="" /> : <b className="fr-inicial" style={colores.persona !== COLORES_CHAT.persona ? { background: `linear-gradient(color-mix(in srgb, ${colores.persona} 72%, white), ${colores.persona})` } : undefined}>{(d.persona.nombre.trim()[0] || '?').toUpperCase()}</b>}
               <small>{subiendo ? 'Subiendo…' : 'Foto'}</small>
             </button>
             <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && subir(e.target.files[0])} />
             <label className="mp-campo"><span className="label">Nombre</span><input className="campo" value={d.persona.nombre} maxLength={40} placeholder="Agustin coach" onChange={(e) => persona({ nombre: e.target.value })} /></label>
             {d.persona.foto && <button type="button" className="link-btn" onClick={() => persona({ foto: null })}>Quitar la foto</button>}
+          </div>
+          <div className="fr-colores">
+            <Color nombre="Su color (círculo y nombre)" valor={colores.persona} paleta={PALETA_PERSONA} poner={(c) => color({ persona: c })} />
+            <Color nombre="Sus burbujas" valor={colores.suyas} paleta={PALETA_BURBUJA} poner={(c) => color({ suyas: c })} />
+            <Color nombre="Tus burbujas" valor={colores.tuyas} paleta={PALETA_BURBUJA} poner={(c) => color({ tuyas: c })} />
+            {JSON.stringify(colores) !== JSON.stringify(COLORES_CHAT) && <button type="button" className="link-btn" onClick={() => setD((x) => ({ ...x, colores: { ...COLORES_CHAT } }))}>Colores de WhatsApp</button>}
           </div>
           <span className="label">Los mensajes</span>
           {d.burbujas.map((b, i) => (

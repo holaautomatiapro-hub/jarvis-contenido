@@ -449,6 +449,7 @@ Imágenes 1080×1350 que imitan la app Notas del iPhone: barra de estado, «‹ 
 Testimonios 1080×1080 con el fondo de WhatsApp: los mensajes de la persona a la izquierda (en blanco, con su nombre en naranja) y los tuyos a la derecha (en verde, con el doble check azul).
 
 - **La persona**: su nombre y, si quieres, su foto. Sin foto sale un círculo naranja con la inicial del nombre.
+- **Colores**: el de la persona (su círculo con la inicial y su nombre), el de sus burbujas y el de las tuyas, con muestras rápidas o cualquier otro. Si la burbuja es oscura, el texto sale en blanco. «Colores de WhatsApp» los devuelve a los de siempre.
 - **Los mensajes**: cada uno es «Suyo» o «Tuyo», con su hora y, si quieres, reacciones (emojis). Añade los que quieras (hasta 12) con «Mensaje suyo» / «Mensaje tuyo» y ordénalos con las flechas. Los vacíos no salen. Si la conversación es larga, todo se hace más pequeño para que quepa.
 - Se ve en directo mientras lo escribes. Luego, como las frases: validar, editar, al Loop Engine o como reels de prueba. El caption es lo que dice la persona entre comillas, su nombre y tu cierre.
 

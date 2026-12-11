@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, createReadStream, readFileSync, existsSync, statSync } from 'node:fs';
 import { htmlFrase, parrafos, PLANTILLA_FRASE, ANCHO_FRASE, ALTO_FRASE } from '../web/src/lib/frase.js';
-import { htmlChat, LADO_CHAT, MAX_BURBUJAS } from '../web/src/lib/chat.js';
+import { htmlChat, LADO_CHAT, MAX_BURBUJAS, COLORES_CHAT, esColor } from '../web/src/lib/chat.js';
 import { htmlNota, lineasNota, ANCHO_NOTA, ALTO_NOTA } from '../web/src/lib/nota.js';
 import { lanzarNavegador, rutaFfmpeg } from './diseno/motor.js';
 import { argsFoto } from './rotacion.js';
@@ -127,7 +127,8 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     })).filter((b) => b.texto);
     if (!burbujas.length) throw new FrasesError('Escribe al menos un mensaje');
     if (burbujas.length > MAX_BURBUJAS) throw new FrasesError(`Como mucho ${MAX_BURBUJAS} mensajes`);
-    const datos = { persona: { nombre, foto: f ? { path: f.path, url: f.url, nombre: f.nombre, mime: f.mime } : null }, burbujas };
+    const colores = Object.fromEntries(Object.keys(COLORES_CHAT).map((k) => [k, esColor(d.colores?.[k]) ? d.colores[k].toLowerCase() : COLORES_CHAT[k]]));
+    const datos = { persona: { nombre, foto: f ? { path: f.path, url: f.url, nombre: f.nombre, mime: f.mime } : null }, burbujas, colores };
     const suyos = burbujas.filter((b) => b.de === 'ellos').map((b) => b.texto);
     return { datos, texto: `${nombre}: ${(suyos.length ? suyos : burbujas.map((b) => b.texto)).join(' ')}`.slice(0, MAX_TEXTO) };
   }
