@@ -1,0 +1,170 @@
+import { useMemo, useRef, useState } from 'react';
+import Icon from '../../components/Icon.jsx';
+import { api, useRecurso } from '../../lib/api.js';
+import { Modal, subirArchivo } from '../contenido/comun.jsx';
+import { htmlFrase, ANCHO_FRASE, ALTO_FRASE } from '../../lib/frase.js';
+import { FormPruebas, cuerpoPruebas, pruebasInicial } from './MotorPiezas.jsx';
+
+// Laboratorio → Frases: imágenes estilo tweet con tu foto, tu nombre y tu usuario. Las escribes tú o las saca JARVIS de
+// un vídeo; las validas (o las editas) y JARVIS hace la imagen, que va a la biblioteca, al Loop Engine o a reel de prueba.
+// Con `proyecto`, solo las de ese vídeo (dentro de la grabación del Motor) y el botón para sacarlas.
+
+// La vista previa: la misma página con la que el servidor hace la imagen, a escala
+export function VistaFrase({ plantilla, texto, ancho = 270 }) {
+  const html = useMemo(() => htmlFrase({ plantilla, texto }), [plantilla, texto]);
+  const k = ancho / ANCHO_FRASE;
+  return (
+    <div className="fr-vista" style={{ width: ancho, height: ALTO_FRASE * k }}>
+      <iframe title="Vista previa" srcDoc={html} style={{ width: ANCHO_FRASE, height: ALTO_FRASE, transform: `scale(${k})` }} sandbox="allow-scripts" />
+    </div>
+  );
+}
+
+function Plantilla({ p, hacer }) {
+  const [c, setC] = useState(null);
+  const v = c || p;
+  const [subiendo, setSubiendo] = useState(false);
+  const ref = useRef(null);
+  const subir = async (file) => {
+    setSubiendo(true);
+    try { const a = await subirArchivo(file); await hacer(() => api('/api/frases/plantilla', { method: 'PUT', body: { avatar: a } }), 'Foto cambiada.'); }
+    finally { setSubiendo(false); if (ref.current) ref.current.value = ''; }
+  };
+  const cambiado = c && (c.nombre !== p.nombre || c.usuario !== p.usuario || c.verificado !== p.verificado || c.icono !== p.icono);
+  return (
+    <div className="panel panel-pad fr-plantilla">
+      <div className="fr-plantilla-campos">
+        <span className="label">Tu cabecera</span>
+        <div className="me-fila">
+          <button type="button" className="fr-avatar" onClick={() => ref.current?.click()} title="Cambiar la foto">
+            {p.avatar?.url ? <img src={p.avatar.url} alt="" /> : <Icon name="plus" />}
+            <small>{subiendo ? 'Subiendo…' : 'Foto'}</small>
+          </button>
+          <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && subir(e.target.files[0])} />
+          <label className="mp-campo"><span className="label">Nombre</span><input className="campo" value={v.nombre} maxLength={60} onChange={(e) => setC({ ...v, nombre: e.target.value })} /></label>
+          <label className="mp-campo"><span className="label">Usuario</span><input className="campo" value={v.usuario} maxLength={40} onChange={(e) => setC({ ...v, usuario: e.target.value })} /></label>
+        </div>
+        <div className="me-fila">
+          <label className="lab-check"><input type="checkbox" checked={v.verificado} onChange={(e) => setC({ ...v, verificado: e.target.checked })} /><span>Sello de verificado</span></label>
+          <label className="lab-check"><input type="checkbox" checked={v.icono} onChange={(e) => setC({ ...v, icono: e.target.checked })} /><span>Icono de Instagram</span></label>
+          {cambiado && <button className="btn" onClick={async () => { if (await hacer(() => api('/api/frases/plantilla', { method: 'PUT', body: c }), 'Cabecera guardada.')) setC(null); }}><Icon name="check" size={14} />Guardar</button>}
+        </div>
+        <small className="t-dim">Vale para todas las imágenes que hagas a partir de ahora. Las ya hechas no cambian: para rehacer una, edítala y vuelve a validarla.</small>
+      </div>
+      <VistaFrase plantilla={v} texto={'Así queda tu cabecera.\n\nEscribe abajo la frase o sácalas de un vídeo.'} ancho={200} />
+    </div>
+  );
+}
+
+function Frase({ f, plantilla, elegida, marcar, hacer }) {
+  const [texto, setTexto] = useState(null);
+  const editando = texto !== null;
+  const guardar = async () => { if (await hacer(() => api(`/api/frases/${f.id}`, { method: 'PATCH', body: { texto } }), f.estado === 'hecha' ? 'Editada: valídala para rehacer la imagen.' : 'Guardada.')) setTexto(null); };
+  const img = f.imagen;
+  const estado = f.estado === 'error' ? <small className="motor-err">{f.error}</small>
+    : f.estado === 'hecha' ? <small className="motor-estado aprobada"><Icon name="check" size={11} />{[img?.ig_estado === 'publicado' ? 'Imagen publicada' : 'Imagen en la biblioteca', f.enEngine && 'en el Loop Engine', f.video && (f.video.ig_estado === 'publicado' ? 'reel de prueba publicado' : f.video.fecha ? `reel de prueba el ${f.video.fecha.slice(8)}/${f.video.fecha.slice(5, 7)}` : null)].filter(Boolean).join(' · ')}</small>
+      : <small className="motor-estado lista">Por validar</small>;
+  return (
+    <div className={`panel fr-item${elegida ? ' on' : ''}`}>
+      <label className="fr-marca"><input type="checkbox" checked={elegida} onChange={marcar} /></label>
+      {f.estado === 'hecha' && img?.archivo && !editando ? <img className="fr-img" src={img.archivo.url} alt="" loading="lazy" /> : <VistaFrase plantilla={plantilla} texto={editando ? texto : f.texto} ancho={240} />}
+      {editando ? (
+        <>
+          <textarea className="campo" rows={6} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Deja una línea en blanco entre párrafos" />
+          <div className="motor-fila"><button className="btn" onClick={guardar}><Icon name="check" size={14} />Guardar</button><button className="btn btn-sec" onClick={() => setTexto(null)}>Cancelar</button></div>
+        </>
+      ) : estado}
+      {!editando && (
+        <div className="motor-fila">
+          {f.estado !== 'hecha' && f.texto !== '(sin frase)' && <button className="btn" onClick={() => hacer(() => api('/api/frases/aprobar', { method: 'POST', body: { ids: [f.id] } }), 'Imagen hecha: está en la biblioteca.')}><Icon name="check" size={14} />Validar</button>}
+          {f.texto !== '(sin frase)' && <button className="icon-btn" title="Editar el texto" onClick={() => setTexto(f.texto)}><Icon name="pen" size={14} /></button>}
+          {img?.archivo && <a className="icon-btn" href={img.archivo.url} download={img.archivo.nombre} title="Descargar la imagen"><Icon name="publish" size={14} style={{ transform: 'rotate(180deg)' }} /></a>}
+          <button className="icon-btn" title="Eliminarla (lo ya publicado o programado se queda)" onClick={() => window.confirm('¿Eliminar esta frase? Si su imagen no ha salido ni está programada, se borra también.') && hacer(() => api(`/api/frases/${f.id}`, { method: 'DELETE' }), 'Eliminada.')}><Icon name="trash" size={14} /></button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function Frases({ proyecto = null }) {
+  const [d, recargar, error] = useRecurso(`/api/frases${proyecto ? `?proyecto=${proyecto}` : ''}`, null);
+  const [aviso, setAviso] = useState(null);
+  const [nueva, setNueva] = useState('');
+  const [elegidas, setElegidas] = useState([]);
+  const [aPrueba, setAPrueba] = useState(false);
+  const [cuantas, setCuantas] = useState(6);
+  const hacer = async (fn, ok) => {
+    setAviso(null);
+    try { const r = await fn(); if (ok) setAviso({ tipo: 'ok', texto: typeof ok === 'function' ? ok(r) : ok }); recargar(); return r || true; } catch (e) { setAviso({ tipo: 'error', texto: e.message }); return null; }
+  };
+  if (!d) return <div className="panel panel-pad vacio">{error ? `No se han podido cargar las frases: ${error}` : 'Cargando…'}</div>;
+  const lista = d.frases;
+  const sacando = proyecto && d.sacando.includes(Number(proyecto));
+  const porValidar = lista.filter((f) => f.estado === 'borrador');
+  const sel = lista.filter((f) => elegidas.includes(f.id));
+  const selHechas = sel.filter((f) => f.estado === 'hecha');
+  const marcar = (id) => setElegidas((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
+  const validar = (ids) => hacer(() => api('/api/frases/aprobar', { method: 'POST', body: { ids } }), (r) => `${r.hechas} ${r.hechas === 1 ? 'imagen hecha' : 'imágenes hechas'}: en la biblioteca${r.fallos ? ` (${r.fallos} con error)` : ''}.`);
+  return (
+    <div className="fr">
+      {!proyecto && <Plantilla p={d.plantilla} hacer={hacer} />}
+      <div className="panel panel-pad fr-nueva">
+        {proyecto ? (
+          <div className="me-fila">
+            <button className="btn" disabled={sacando} onClick={() => hacer(() => api(`/api/motor/proyectos/${proyecto}/frases`, { method: 'POST', body: { n: cuantas } }), 'JARVIS está sacando las frases de lo que dices en el vídeo. Aparecerán aquí, por validar.')}>
+              <Icon name="sparkle" size={14} />{sacando ? 'Sacando frases…' : 'Sacar frases del vídeo'}
+            </button>
+            <label className="me-fila fr-cuantas"><span className="t-dim">Cuántas</span><input className="campo" type="number" min={1} max={12} value={cuantas} onChange={(e) => setCuantas(Number(e.target.value))} /></label>
+            <small className="t-dim">La cabecera (foto, nombre y usuario) se cambia en Laboratorio → Frases.</small>
+          </div>
+        ) : (
+          <>
+            <textarea className="campo" rows={3} value={nueva} onChange={(e) => setNueva(e.target.value)} placeholder="Escribe una frase. Deja una línea en blanco entre párrafos." />
+            <div className="me-fila"><button className="btn" disabled={!nueva.trim()} onClick={async () => { if (await hacer(() => api('/api/frases', { method: 'POST', body: { texto: nueva } }), 'Añadida: revísala y valídala.')) setNueva(''); }}><Icon name="plus" size={14} />Añadir frase</button>
+              <small className="t-dim">Para sacarlas de un vídeo: en su grabación del Motor, paso «Los vídeos», «Sacar frases del vídeo».</small></div>
+          </>
+        )}
+      </div>
+      {aviso && <div className={`aviso ${aviso.tipo}`}>{aviso.texto}</div>}
+      {lista.length > 0 && (
+        <div className="me-fila fr-acciones">
+          <button type="button" className="link-btn" onClick={() => setElegidas(elegidas.length ? [] : lista.map((f) => f.id))}>{elegidas.length ? 'Ninguna' : 'Elegir todas'}</button>
+          {porValidar.length > 1 && <button className="btn btn-sec" onClick={() => validar(porValidar.map((f) => f.id))}><Icon name="check" size={14} />Validar las {porValidar.length}</button>}
+          {sel.some((f) => f.estado !== 'hecha') && <button className="btn btn-sec" onClick={() => validar(sel.filter((f) => f.estado !== 'hecha').map((f) => f.id))}><Icon name="check" size={14} />Validar las elegidas</button>}
+          <button className="btn btn-sec" disabled={!selHechas.length} title="Las imágenes entran en la publicación diaria" onClick={() => hacer(() => api('/api/frases/engine', { method: 'POST', body: { ids: selHechas.map((f) => f.id) } }), (r) => `${r.anadidas} al Loop Engine.`)}><Icon name="refresh" size={14} />Al Loop Engine{selHechas.length ? ` (${selHechas.length})` : ''}</button>
+          <button className="btn btn-sec" disabled={!selHechas.length} title="Cada imagen se convierte en un reel corto (los reels de prueba tienen que ser vídeo)" onClick={() => setAPrueba(true)}><Icon name="play" size={14} />Como reels de prueba{selHechas.length ? ` (${selHechas.length})` : ''}</button>
+        </div>
+      )}
+      {!lista.length ? <div className="panel panel-pad vacio">{proyecto ? 'Aún no hay frases de este vídeo.' : 'Aún no hay frases.'}</div> : (
+        <div className="fr-lista">
+          {lista.map((f) => <Frase key={f.id} f={f} plantilla={d.plantilla} elegida={elegidas.includes(f.id)} marcar={() => marcar(f.id)} hacer={hacer} />)}
+        </div>
+      )}
+      {aPrueba && <APrueba ids={selHechas.map((f) => f.id)} cerrar={() => setAPrueba(false)} hacer={hacer} />}
+    </div>
+  );
+}
+
+function APrueba({ ids, cerrar, hacer }) {
+  const [p] = useRecurso('/api/pruebas', null);
+  const [o, setO] = useState(() => pruebasInicial(null));
+  const [enviando, setEnviando] = useState(false);
+  const enviar = async () => {
+    setEnviando(true);
+    const r = await hacer(() => api('/api/frases/prueba', { method: 'POST', body: { ids, ...cuerpoPruebas(o, p?.cola) } }), (x) => x?.aviso || (x.ahora ? `${x.n} reels de prueba publicándose en Instagram.` : `${x.n} reels de prueba programados${x.desde ? ` del ${x.desde.slice(8)}/${x.desde.slice(5, 7)} al ${x.hasta.slice(8)}/${x.hasta.slice(5, 7)}` : ''}.`));
+    setEnviando(false);
+    if (r) cerrar();
+  };
+  return (
+    <Modal titulo={`${ids.length} ${ids.length === 1 ? 'frase' : 'frases'} como reels de prueba`} onClose={cerrar} ancho={720}>
+      <div className="pr-mandar">
+        <small className="t-dim">Instagram solo deja reels de prueba en vídeo: cada imagen se convierte en un reel de unos segundos (la imagen quieta, con un audio del banco del Loop Engine si tienes).</small>
+        <FormPruebas o={o} setO={setO} cola={p?.cola} ig={p?.instagram} />
+        <div className="motor-fila">
+          <button className="btn btn-sec" onClick={cerrar}>Cancelar</button>
+          <button className="btn" disabled={enviando} onClick={enviar}><Icon name="check" size={14} />{enviando ? 'Haciendo los reels…' : o.cuando === 'ahora' ? 'Publicar ahora' : 'Programar'}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

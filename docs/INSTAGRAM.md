@@ -419,6 +419,18 @@ gancho. El que no cumple se descarta y esa versión empieza directamente en el v
 - Ya no hay panel lateral de cola: lo que validas va a la biblioteca, al Loop Engine (que lo programa) o lo programas
   tú. (La cola antigua sigue disponible por la API, `/api/motor/cola`.)
 
+## Frases (Laboratorio → Frases)
+
+Imágenes 1080×1350 con fondo negro estilo tweet: tu foto, tu nombre con el sello azul, tu usuario, el icono de Instagram y la frase.
+
+- **Tu cabecera** (arriba en Laboratorio → Frases): foto, nombre, usuario, sello y el icono. Vale para las imágenes que hagas desde ese momento; las ya hechas no cambian.
+- **Escribirla tú**: el cuadro de texto; deja una línea en blanco entre párrafos.
+- **Sacarlas de un vídeo**: en la grabación del Motor, paso «Los vídeos», «Sacar frases del vídeo» (de 1 a 12). JARVIS las escribe con tu transcripción y quedan **por validar**.
+- **Validar**: hace la imagen y la deja en la biblioteca (carpeta Frases) con el caption = la frase + tu cierre. Si editas una ya validada, vuelve a por validar y la imagen anterior se quita si no se había publicado.
+- **Al Loop Engine**: las imágenes entran en el fondo como fotos (se publican con un audio del banco).
+- **Como reels de prueba**: Instagram solo admite reels de prueba en vídeo, así que cada imagen se convierte en un reel 1080×1920 de los segundos de foto del Engine, con fondo difuminado y un audio del banco, y se programa como cualquier reel de prueba.
+- La letra es Segoe UI, la de Windows: en tu PC sale igual que tu plantilla.
+
 ## Loop Engine (pestaña Loop Engine)
 
 Antes se llamaba «Rotación» y luego «Reel AI Engine» (por dentro, las rutas siguen siendo `/api/rotacion/*`). La

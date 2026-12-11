@@ -6,6 +6,7 @@ import ElegirBiblioteca from '../contenido/ElegirBiblioteca.jsx';
 import { FondoHorizontal, SeccionCaption, SeccionSubtitulos, SeccionTitulos } from './MotorEstilo.jsx';
 import { fuenteDe } from '../../lib/estiloReel.js';
 import { EditarVideo, Validar, textoDestino } from './MotorPiezas.jsx';
+import Frases from './Frases.jsx';
 
 const FUENTE_NOMBRE = (id) => fuenteDe(id)?.nombre || id;
 
@@ -426,6 +427,12 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
               </div>
             </div>
           ))}
+          {transcrito && (
+            <div className="fr-proyecto">
+              <div className="label motor-sub">Frases de este vídeo (imágenes estilo tweet)</div>
+              <Frases proyecto={p.id} />
+            </div>
+          )}
         </Paso>
       )}
     </PasoAbierto.Provider>

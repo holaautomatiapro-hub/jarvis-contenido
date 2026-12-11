@@ -2997,3 +2997,22 @@ button.rot-item-titulo:hover { text-decoration: underline; }
 .pr-mandar { display: flex; flex-direction: column; gap: 12px; }
 .pr-mandar .me-fila .campo { flex: 1; }
 .pr-elegir { max-height: 360px; }
+
+/* Laboratorio → Frases (imágenes estilo tweet) */
+.fr { display: flex; flex-direction: column; gap: 14px; }
+.fr-vista { overflow: hidden; border-radius: 10px; flex: none; background: #000; }
+.fr-vista iframe { border: 0; transform-origin: 0 0; pointer-events: none; display: block; }
+.fr-plantilla { display: flex; gap: 20px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.fr-plantilla-campos { display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: 300px; }
+.fr-avatar { width: 72px; height: 72px; border-radius: 50%; border: 1px dashed var(--border-soft); background: var(--hondo); position: relative; overflow: hidden; display: grid; place-items: center; color: var(--muted); cursor: pointer; flex: none; }
+.fr-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.fr-avatar small { position: absolute; bottom: 0; left: 0; right: 0; font-size: 10px; background: rgba(0, 0, 0, 0.55); color: #fff; padding: 2px 0; }
+.fr-nueva { display: flex; flex-direction: column; gap: 10px; }
+.fr-cuantas input { width: 70px; }
+.fr-acciones { flex-wrap: wrap; align-items: center; }
+.fr-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(264px, 1fr)); gap: 12px; }
+.fr-item { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.fr-item.on { border-color: var(--marca-violeta, #8b5cf6); }
+.fr-img { width: 240px; aspect-ratio: 4 / 5; border-radius: 10px; object-fit: cover; }
+.fr-marca { position: absolute; top: 18px; left: 18px; z-index: 1; }
+.fr-proyecto { margin-top: 18px; }
