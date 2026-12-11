@@ -123,6 +123,7 @@ img.fondo{width:100%;height:100%;object-fit:cover;object-position:center}
 .g.yo{justify-content:flex-end}
 .av{width:${px(92)};height:${px(92)};border-radius:50%;flex:none;overflow:hidden;background:${fondoAv};display:grid;place-items:center;margin-bottom:${px(-6)}}
 .av img{width:100%;height:100%;object-fit:cover}
+${persona.difuminar ? `.av img,.au-av img{filter:blur(${px(9)});transform:scale(1.2)}` : ''}
 .av span{color:#fff;font-weight:600;font-size:${px(42)};line-height:1}
 .g.ellos:has(.ultima.con-re) .av{margin-bottom:${px(40)}}
 .bs{display:flex;flex-direction:column;gap:${px(12)};min-width:0;max-width:${px(858)}}

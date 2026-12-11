@@ -3057,3 +3057,9 @@ button.rot-item-titulo:hover { text-decoration: underline; }
 
 .fr-ft-mini { width: 54px; height: 54px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
 .fr-subir { cursor: pointer; }
+.fr-carrusel { position: relative; display: inline-block; }
+.fr-laminas { position: absolute; top: 8px; right: 8px; background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; pointer-events: none; }
+.fr-grande .fr-laminas { font-size: 15px; top: 14px; right: 14px; }
+.fr-grande .fr-flecha { font-size: 30px; width: 48px; height: 48px; background: rgba(0, 0, 0, 0.55); color: #fff; border-radius: 50%; margin: 0 12px; }
+.fr-grande .fr-flecha:disabled { opacity: 0.25; }
+.modal-fondo.fr-grande { display: flex; flex-direction: row; align-items: center; justify-content: center; }
