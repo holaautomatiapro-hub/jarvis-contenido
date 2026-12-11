@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync, createReadStream, readFileSync, existsSync, statSy
 import { htmlFrase, parrafos, PLANTILLA_FRASE, ANCHO_FRASE, ALTO_FRASE } from '../web/src/lib/frase.js';
 import { htmlChat, LADO_CHAT, MAX_BURBUJAS, COLORES_CHAT, esColor } from '../web/src/lib/chat.js';
 import { htmlNota, lineasNota, ANCHO_NOTA, ALTO_NOTA } from '../web/src/lib/nota.js';
+import { urlsFuentes } from './fuentes.js';
 import { lanzarNavegador, rutaFfmpeg } from './diseno/motor.js';
 import { argsFoto } from './rotacion.js';
 
@@ -214,13 +215,13 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
           if (f.tipo === 'chat') {
             const d = datosDe(f) || {};
             await pg.setViewportSize({ width: LADO_CHAT, height: LADO_CHAT });
-            await pg.setContent(htmlChat({ datos: d, foto: enLinea(d.persona?.foto) }));
+            await pg.setContent(htmlChat({ datos: d, foto: enLinea(d.persona?.foto), fuentes: urlsFuentes() }));
           } else if (f.tipo === 'nota') {
             await pg.setViewportSize({ width: ANCHO_NOTA, height: ALTO_NOTA });
-            await pg.setContent(htmlNota({ datos: datosDe(f) || {} }));
+            await pg.setContent(htmlNota({ datos: datosDe(f) || {}, fuentes: urlsFuentes() }));
           } else {
             await pg.setViewportSize({ width: ANCHO_FRASE, height: ALTO_FRASE });
-            await pg.setContent(htmlFrase({ plantilla: p, texto: f.texto, avatar }));
+            await pg.setContent(htmlFrase({ plantilla: p, texto: f.texto, avatar, fuentes: urlsFuentes() }));
           }
           await pg.waitForFunction(() => window.__listo, null, { timeout: 20_000 });
           const salida = path.join(tmp, `frase-${f.id}.png`);

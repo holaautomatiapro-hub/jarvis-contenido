@@ -421,6 +421,8 @@ gancho. El que no cumple se descarta y esa versión empieza directamente en el v
 
 ## Frases (Laboratorio → Frases)
 
+**Letras incluidas.** Las imágenes no usan las fuentes del ordenador: JARVIS lleva dentro Roboto (chats de WhatsApp) e Inter (posts estilo tweet y notas de iPhone), ambas con licencia SIL OFL 1.1 (`web/src/assets/fuentes/`). Así salen iguales en cualquier PC. Las imágenes ya validadas no cambian: edítalas y vuelve a validarlas para rehacerlas con la letra nueva.
+
 Tres subsecciones: **Post Instagram** (frases estilo tweet), **Mensaje WhatsApp** (chats) y **Notas iPhone**. Cada una con su lista y sus botones; JARVIS recuerda en cuál estabas.
 
 Imágenes 1080×1350 con fondo negro estilo tweet: tu foto, tu nombre con el sello azul, tu usuario, el icono de Instagram y la frase.

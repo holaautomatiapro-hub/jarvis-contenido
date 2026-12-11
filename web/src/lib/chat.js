@@ -1,6 +1,8 @@
 // Testimonios estilo WhatsApp (Laboratorio → Frases): una conversación con la persona (su nombre, su foto o la inicial)
 // y tus respuestas, en una imagen 1080×1080. Como las frases, la misma página sirve para la vista previa y para la
 // imagen que se publica (el servidor la abre en el navegador y la fotografía).
+import { cssFuentes, CARGAR_FUENTES } from './fuentes.js';
+
 export const LADO_CHAT = 1080;
 export const CHAT_INICIAL = {
   persona: { nombre: '', foto: null },
@@ -53,7 +55,7 @@ const checks = '<svg width="34" height="22" viewBox="0 0 32 21" fill="none" stro
 
 // La página. Las burbujas seguidas del mismo lado van juntas: el nombre en la primera, la cola y la foto en la última.
 // Si la conversación no cabe, todo se hace más pequeño hasta que cabe.
-export function htmlChat({ datos = {}, foto = null } = {}) {
+export function htmlChat({ datos = {}, foto = null, fuentes = {} } = {}) {
   const persona = datos.persona || {};
   const img = foto || persona.foto?.url || null;
   const col = { ...COLORES_CHAT };
@@ -75,7 +77,8 @@ export function htmlChat({ datos = {}, foto = null } = {}) {
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{width:${LADO_CHAT}px;height:${LADO_CHAT}px;overflow:hidden;background:rgb(239,234,226)}
 :root{--k:1}
-body{font-family:'Segoe UI','Helvetica Neue',Helvetica,'Lucida Grande',Arial,Ubuntu,Cantarell,'Fira Sans',sans-serif;-webkit-font-smoothing:antialiased;position:relative}
+${cssFuentes(fuentes, 'JRoboto')}
+body{font-family:'JRoboto',Roboto,'Segoe UI','Helvetica Neue',Arial,sans-serif;-webkit-font-smoothing:antialiased;position:relative}
 .fondo{position:absolute;inset:0}
 .conv{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:${px(40)};padding:0 ${px(56)}}
 .g{display:flex;align-items:flex-end;gap:${px(18)}}
@@ -97,7 +100,7 @@ body{font-family:'Segoe UI','Helvetica Neue',Helvetica,'Lucida Grande',Arial,Ubu
 .b.cola::after{content:'';position:absolute;bottom:0;width:${px(46)};height:${px(26)};background:inherit}
 .b.cola.ellos::after{left:${px(-18)};clip-path:polygon(${px(20)} 0,0 100%,100% 100%)}
 .b.cola.yo::after{right:${px(-18)};clip-path:polygon(${px(26)} 0,100% 100%,0 100%)}
-.nom{color:${oscuro(col.suyas) ? `color-mix(in srgb, ${col.persona} 70%, white)` : col.persona};font-family:'Segoe UI Variable Text','Segoe UI Semibold','Segoe UI','Helvetica Neue',Arial,sans-serif;font-weight:500;font-size:${px(42)};line-height:${px(66)};margin-bottom:${px(4)};white-space:nowrap}
+.nom{color:${oscuro(col.suyas) ? `color-mix(in srgb, ${col.persona} 70%, white)` : col.persona};font-weight:500;font-size:${px(42)};line-height:${px(66)};margin-bottom:${px(4)};white-space:nowrap}
 .t{white-space:pre-wrap}
 .hueco{display:inline-block;width:${px(112)}}
 .hueco.yo{width:${px(168)}}
@@ -124,6 +127,6 @@ function ajustar(){
 function encajar(){let k=1;document.documentElement.style.setProperty('--k',k);ajustar();const conv=document.querySelector('.conv');
 while(conv.offsetHeight>960&&k>0.5){k=Math.round((k-0.05)*100)/100;document.documentElement.style.setProperty('--k',k);ajustar();}}
 encajar();
-(document.fonts?.ready||Promise.resolve()).then(()=>{encajar();return Promise.all([...document.images].map((i)=>i.complete?0:new Promise((ok)=>{i.onload=i.onerror=ok;})));}).then(()=>{window.__listo=true;});
+${CARGAR_FUENTES}.then(()=>document.fonts?.ready).then(()=>{encajar();return Promise.all([...document.images].map((i)=>i.complete?0:new Promise((ok)=>{i.onload=i.onerror=ok;})));}).then(()=>{window.__listo=true;});
 </script></body></html>`;
 }

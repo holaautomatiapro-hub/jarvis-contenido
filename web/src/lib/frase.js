@@ -1,5 +1,7 @@
 // Frases estilo tweet (Laboratorio → Frases): la misma página sirve para la vista previa y para la imagen que se
 // publica (el servidor la abre en el navegador y la fotografía), así que sale igual que se ve. 1080×1350 (4:5).
+import { cssFuentes, CARGAR_FUENTES } from './fuentes.js';
+
 export const ANCHO_FRASE = 1080;
 export const ALTO_FRASE = 1350;
 export const PLANTILLA_FRASE = { nombre: 'AutomatIA Pro', usuario: '@automatiapro', avatar: null, verificado: true, icono: true };
@@ -22,14 +24,15 @@ function sello(size) {
 const glifoIg = (size) => `<svg width="${size}" height="${size}" viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="8.5"><rect x="4.25" y="4.25" width="91.5" height="91.5" rx="28"/><circle cx="50" cy="50" r="22"/><circle cx="75" cy="25" r="6" fill="#fff" stroke="none"/></svg>`;
 
 // La página: cabecera (foto, nombre, sello, usuario e icono de Instagram) y el texto debajo, centrado en vertical
-export function htmlFrase({ plantilla = {}, texto = '', avatar = null } = {}) {
+export function htmlFrase({ plantilla = {}, texto = '', avatar = null, fuentes = {} } = {}) {
   const p = { ...PLANTILLA_FRASE, ...plantilla };
   const foto = avatar || p.avatar?.url || null;
   const ps = parrafos(texto);
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{width:${ANCHO_FRASE}px;height:${ALTO_FRASE}px;background:#000;overflow:hidden}
-body{font-family:'Segoe UI','Segoe UI Variable','Helvetica Neue',Arial,sans-serif;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;justify-content:center;padding-bottom:20px}
+${cssFuentes(fuentes, 'JInter')}
+body{font-family:'JInter',Inter,'Segoe UI','Helvetica Neue',Arial,sans-serif;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;justify-content:center;padding-bottom:20px}
 .cab{position:relative;height:92px;margin-left:108px}
 .av{position:absolute;left:0;top:0;width:92px;height:92px;border-radius:50%;overflow:hidden;background:#333}
 .av img{width:100%;height:100%;object-fit:cover}
@@ -47,6 +50,6 @@ body{font-family:'Segoe UI','Segoe UI Variable','Helvetica Neue',Arial,sans-seri
   ${p.icono ? `<div class="ig">${glifoIg(40)}</div>` : ''}
 </div>
 <div class="txt">${ps.map((x) => `<p>${esc(x)}</p>`).join('')}</div>
-<script>(document.fonts?.ready||Promise.resolve()).then(()=>Promise.all([...document.images].map((i)=>i.complete?0:new Promise((ok)=>{i.onload=i.onerror=ok;})))).then(()=>{window.__listo=true;});</script>
+<script>${CARGAR_FUENTES}.then(()=>document.fonts?.ready).then(()=>Promise.all([...document.images].map((i)=>i.complete?0:new Promise((ok)=>{i.onload=i.onerror=ok;})))).then(()=>{window.__listo=true;});</script>
 </body></html>`;
 }
