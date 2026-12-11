@@ -1,0 +1,258 @@
+// Frases estilo tweet (Laboratorio → Frases): imágenes 1080×1350 con tu foto, tu nombre, tu usuario y una frase. Las
+// escribes tú o las saca JARVIS de lo que dices en un vídeo del Laboratorio; las validas (o las editas) y JARVIS hace
+// la imagen. Cada imagen va a la biblioteca y desde ahí al Loop Engine o, convertida en un reel corto, a reel de prueba.
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, createReadStream, readFileSync, existsSync, statSync } from 'node:fs';
+import { htmlFrase, parrafos, PLANTILLA_FRASE, ANCHO_FRASE, ALTO_FRASE } from '../web/src/lib/frase.js';
+import { lanzarNavegador, rutaFfmpeg } from './diseno/motor.js';
+import { argsFoto } from './rotacion.js';
+
+const rows = (stmt, ...a) => stmt.all(...a).map((r) => ({ ...r }));
+export class FrasesError extends Error {
+  constructor(m) { super(m); this.publico = true; }
+}
+const MAX_TEXTO = 600;
+
+export function promptFrases({ transcripcion, n, quien = '', evitar = [] }) {
+  return `Saca ${n} frases para publicar en Instagram como imagen estilo tweet${quien ? ` (de ${quien})` : ''}, a partir de lo que se dice en este vídeo:
+
+${String(transcripcion).slice(0, 9000)}
+${evitar.length ? `\nEstas ya están hechas: no repitas ninguna ni su idea:\n${evitar.slice(0, 40).map((x) => `- ${String(x).replace(/\s+/g, ' ').slice(0, 200)}`).join('\n')}\n` : ''}
+Cada frase:
+- Una idea fuerte del vídeo, dicha como la diría quien habla: directa, en segunda persona (tú), sin rodeos.
+- 1 a 3 párrafos cortos; en total, como mucho 45 palabras. El último párrafo remata la idea.
+- Sin emojis, sin hashtags, sin comillas, sin llamadas a la acción y sin inventar datos que no estén en el vídeo.
+- Todas distintas: otra idea u otro ángulo en cada una.
+Ejemplo del estilo (no lo copies):
+["Lo que te diferencia de tu competencia no es tu programa, ni tus resultados, ni siquiera tu propuesta única de valor.", "Lo que te diferencia de la competencia es tu forma de ser.", "Las personas no compran programas, compran personas."]
+Español de España. Responde SOLO con un JSON: {"frases":[["párrafo 1","párrafo 2"],["párrafo 1"]]}`;
+}
+export function leerFrases(respuesta) {
+  const t = String(respuesta || '');
+  const m = t.match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  try {
+    const o = JSON.parse(m[0]);
+    const l = (Array.isArray(o.frases) ? o.frases : []).map((f) => parrafos(f).join('\n\n')).filter((f) => f && f.length <= MAX_TEXTO);
+    return l.length ? l : null;
+  } catch { return null; }
+}
+
+function correr(bin, args, limite = 120_000) {
+  return new Promise((ok, mal) => {
+    const p = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    let err = '';
+    p.stderr?.on('data', (d) => { if (err.length < 20000) err += d; });
+    const t = setTimeout(() => p.kill('SIGKILL'), limite);
+    p.on('error', (e) => { clearTimeout(t); mal(new FrasesError(e.code === 'ENOENT' ? 'No encuentro ffmpeg' : e.message)); });
+    p.on('close', (c) => { clearTimeout(t); if (c === 0) ok(); else mal(new FrasesError(`ffmpeg: ${err.trim().split('\n').slice(-1)[0]?.slice(0, 200) || c}`)); });
+  });
+}
+
+export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion = null, redactar = null, lanzar = lanzarNavegador, ff = rutaFfmpeg, ejecutarFf = correr, alCambiar = () => {}, log = () => {} }) {
+  db.exec(`CREATE TABLE IF NOT EXISTS frases (
+    id INTEGER PRIMARY KEY,
+    texto TEXT NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'borrador',
+    proyecto_id INTEGER,
+    pieza_id INTEGER,
+    video_pieza_id INTEGER,
+    error TEXT,
+    creado TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  )`);
+  const sacando = new Set();
+  const plantilla = () => ({ ...PLANTILLA_FRASE, ...aj.leer('frases_plantilla', {}) });
+  function ponerPlantilla(c = {}) {
+    const p = plantilla();
+    const nueva = {
+      nombre: 'nombre' in c ? String(c.nombre || '').trim().slice(0, 60) : p.nombre,
+      usuario: 'usuario' in c ? String(c.usuario || '').trim().slice(0, 40) : p.usuario,
+      verificado: 'verificado' in c ? Boolean(c.verificado) : p.verificado,
+      icono: 'icono' in c ? Boolean(c.icono) : p.icono,
+      avatar: p.avatar,
+    };
+    if (!nueva.nombre) throw new FrasesError('Escribe el nombre');
+    if ('avatar' in c) {
+      const a = c.avatar;
+      if (a && (!/^image\//.test(String(a.mime || '')) || !a.path || !archivos.existe(a.path))) throw new FrasesError('La foto tiene que ser una imagen subida');
+      nueva.avatar = a ? { path: a.path, url: a.url, nombre: a.nombre, mime: a.mime } : null;
+    }
+    aj.guardar('frases_plantilla', nueva);
+    alCambiar();
+    return nueva;
+  }
+  const piezaDe = (id) => { if (!id) return null; try { return jarvis.leerPieza(id); } catch { return null; } };
+  const enEngine = () => { try { return new Set(rows(db.prepare('SELECT pieza_id FROM rotacion_fondo WHERE pieza_id IS NOT NULL')).map((r) => r.pieza_id)); } catch { return new Set(); } };
+  const resumenPieza = (p) => (p ? { id: p.id, fecha: p.fecha || null, hora: p.hora || null, ig_estado: p.ig_estado || null, ig_prueba: p.ig_prueba || null, ig_permalink: p.ig_permalink || null, archivo: p.archivos?.[0] || null } : null);
+  const ficha = (f, engine) => ({
+    id: f.id, texto: f.texto, estado: f.estado, error: f.error, proyecto_id: f.proyecto_id, creado: f.creado,
+    imagen: resumenPieza(piezaDe(f.pieza_id)), video: resumenPieza(piezaDe(f.video_pieza_id)),
+    enEngine: Boolean(f.pieza_id && engine.has(f.pieza_id)),
+  });
+  const leer = (id) => {
+    const f = db.prepare('SELECT * FROM frases WHERE id = ?').get(Number(id));
+    if (!f) throw new FrasesError('Esa frase ya no está');
+    return { ...f };
+  };
+  function listar({ proyecto = null } = {}) {
+    const engine = enEngine();
+    const l = proyecto ? rows(db.prepare('SELECT * FROM frases WHERE proyecto_id = ? ORDER BY id DESC'), Number(proyecto)) : rows(db.prepare('SELECT * FROM frases ORDER BY id DESC'));
+    return { plantilla: plantilla(), frases: l.map((f) => ficha(f, engine)), sacando: [...sacando], cierre: motor?.firma?.().cierre || '' };
+  }
+  const textoValido = (t) => {
+    const x = parrafos(t).join('\n\n');
+    if (!x) throw new FrasesError('Escribe la frase');
+    if (x.length > MAX_TEXTO) throw new FrasesError(`Como mucho ${MAX_TEXTO} caracteres`);
+    return x;
+  };
+  function crear({ texto, proyecto_id = null } = {}) {
+    const id = db.prepare('INSERT INTO frases (texto, proyecto_id) VALUES (?, ?)').run(textoValido(texto), proyecto_id ? Number(proyecto_id) : null).lastInsertRowid;
+    alCambiar();
+    return ficha(leer(id), enEngine());
+  }
+  // Quitar la imagen (y su reel) que aún no han salido ni están programados; lo publicado o programado se deja
+  function soltar(f) {
+    for (const pid of [f.pieza_id, f.video_pieza_id]) {
+      const p = piezaDe(pid);
+      if (!p || p.fecha || ['publicado', 'procesando'].includes(p.ig_estado)) continue;
+      try { const fondo = db.prepare('SELECT id FROM rotacion_fondo WHERE pieza_id = ?').get(p.id); if (fondo && rotacion?.eliminarFondo) rotacion.eliminarFondo(fondo.id); } catch { /* sin Engine */ }
+      try { const { pieza } = jarvis.borrarPieza(p.id); for (const a of pieza?.archivos || []) archivos.borrar(a.path); } catch { /* ya no estaba */ }
+    }
+  }
+  // Editar el texto: si ya tenía imagen, vuelve a borrador (la imagen vieja se quita si no ha salido)
+  function editar(id, { texto } = {}) {
+    const f = leer(id);
+    const t = textoValido(texto);
+    if (f.estado === 'hecha') soltar(f);
+    db.prepare("UPDATE frases SET texto = ?, estado = 'borrador', pieza_id = NULL, video_pieza_id = NULL, error = NULL WHERE id = ?").run(t, f.id);
+    alCambiar();
+    return ficha(leer(f.id), enEngine());
+  }
+  function borrar(id) {
+    const f = leer(id);
+    soltar(f);
+    db.prepare('DELETE FROM frases WHERE id = ?').run(f.id);
+    alCambiar();
+    return { ok: true };
+  }
+
+  // La foto en la página, dentro (el navegador no lee archivos del disco)
+  const avatarDatos = (p) => {
+    if (!p.avatar?.path || !archivos.existe(p.avatar.path)) return null;
+    return `data:${p.avatar.mime || 'image/jpeg'};base64,${readFileSync(archivos.ruta(p.avatar.path)).toString('base64')}`;
+  };
+  const caption = (texto) => [parrafos(texto).join('\n\n'), motor?.firma?.().cierre || ''].filter(Boolean).join('\n\n');
+  const tituloDe = (texto) => { const t = parrafos(texto)[0] || 'Frase'; return t.length > 80 ? `${t.slice(0, 77)}…` : t; };
+  // Validar: JARVIS hace la imagen de cada una (en el navegador, igual que la vista previa) y la deja en la biblioteca
+  async function aprobar({ ids = [] } = {}) {
+    const lista = [...new Set((Array.isArray(ids) ? ids : [ids]).map(Number))].map((id) => leer(id)).filter((f) => f.estado !== 'hecha');
+    if (!lista.length) throw new FrasesError('No hay frases por validar');
+    const p = plantilla();
+    const avatar = avatarDatos(p);
+    const nav = await lanzar({ log });
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'jarvis-frases-'));
+    let hechas = 0;
+    try {
+      const pg = await nav.newPage({ viewport: { width: ANCHO_FRASE, height: ALTO_FRASE }, deviceScaleFactor: 1 });
+      for (const f of lista) {
+        try {
+          await pg.setContent(htmlFrase({ plantilla: p, texto: f.texto, avatar }));
+          await pg.waitForFunction(() => window.__listo, null, { timeout: 20_000 });
+          const salida = path.join(tmp, `frase-${f.id}.png`);
+          await pg.screenshot({ path: salida });
+          const a = await archivos.guardar(createReadStream(salida), { nombre: `frase-${f.id}.png`, mime: 'image/png' });
+          const pieza = jarvis.crearPieza({ titulo: tituloDe(f.texto), estado: 'listo', formato: 'post', carpeta: 'Frases', caption: caption(f.texto), archivos: [a], origen_ref: `frase:${f.id}`, origen: 'dashboard', registrarActividad: false });
+          db.prepare("UPDATE frases SET estado = 'hecha', pieza_id = ?, error = NULL WHERE id = ?").run(pieza.id, f.id);
+          hechas++;
+        } catch (e) {
+          db.prepare("UPDATE frases SET estado = 'error', error = ? WHERE id = ?").run(`No se ha podido hacer la imagen: ${e.message}`, f.id);
+        }
+      }
+      await pg.close().catch(() => {});
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+      await nav.close?.().catch(() => {});
+      alCambiar();
+    }
+    if (!hechas) throw new FrasesError('No se ha podido hacer ninguna imagen');
+    return { hechas, fallos: lista.length - hechas };
+  }
+
+  // JARVIS saca frases de lo que dices en un vídeo del Laboratorio (en segundo plano: tarda un poco)
+  function sacarDeVideo(proyectoId, { n = 6 } = {}) {
+    if (!redactar) throw new FrasesError('JARVIS no puede escribir ahora (falta Claude)');
+    if (!motor?.palabras) throw new FrasesError('El Laboratorio no está disponible');
+    const pid = Number(proyectoId);
+    if (sacando.has(pid)) throw new FrasesError('JARVIS ya está sacando frases de este vídeo');
+    const palabras = motor.palabras(pid).palabras || [];
+    if (!palabras.length) throw new FrasesError('Primero transcribe el vídeo');
+    const cuantas = Math.min(12, Math.max(1, Math.round(Number(n) || 6)));
+    const transcripcion = palabras.map((w) => w[2]).join(' ');
+    const evitar = rows(db.prepare('SELECT texto FROM frases WHERE proyecto_id = ?'), pid).map((x) => x.texto);
+    sacando.add(pid);
+    alCambiar();
+    (async () => {
+      try {
+        const r = await redactar({ prompt: promptFrases({ transcripcion, n: cuantas, quien: motor.firma?.().quien || '', evitar }), limiteMs: 5 * 60_000 });
+        const l = leerFrases(r);
+        if (!l) throw new Error('no ha devuelto las frases en el formato esperado');
+        for (const t of l.slice(0, cuantas)) db.prepare('INSERT INTO frases (texto, proyecto_id) VALUES (?, ?)').run(t, pid);
+        log(`Frases: ${l.length} sacadas del vídeo ${pid}`);
+      } catch (e) {
+        db.prepare("INSERT INTO frases (texto, proyecto_id, estado, error) VALUES (?, ?, 'error', ?)").run('(sin frase)', pid, `JARVIS no ha podido sacar las frases: ${e.message}`);
+      } finally { sacando.delete(pid); alCambiar(); }
+    })();
+    return { ok: true, sacando: true };
+  }
+
+  const hecha = (id) => {
+    const f = leer(id);
+    if (f.estado !== 'hecha' || !piezaDe(f.pieza_id)) throw new FrasesError('Primero valida la frase para que JARVIS haga la imagen');
+    return f;
+  };
+  // Al Loop Engine: la imagen entra en la publicación diaria (las fotos salen con un audio del banco)
+  function alEngine({ ids = [] } = {}) {
+    if (!rotacion) throw new FrasesError('El Loop Engine no está disponible');
+    const piezas = (Array.isArray(ids) ? ids : [ids]).map((id) => hecha(id).pieza_id);
+    const r = rotacion.anadirDeBiblioteca({ piezas });
+    alCambiar();
+    return r;
+  }
+  // El reel de la imagen (para reels de prueba, que tienen que ser vídeo): la imagen quieta unos segundos, con un audio
+  // del banco del Loop Engine si hay
+  let turnoAudio = 0;
+  async function reelDe(f) {
+    const ya = piezaDe(f.video_pieza_id);
+    if (ya && !['publicado', 'procesando'].includes(ya.ig_estado) && !ya.fecha) return ya.id;
+    const img = piezaDe(f.pieza_id)?.archivos?.[0];
+    if (!img || !archivos.existe(img.path)) throw new FrasesError('La imagen de esa frase ya no está');
+    let audio = null;
+    try { const l = rotacion?.audios?.() || []; if (l.length) audio = rotacion.rutaAudio(l[turnoAudio++ % l.length].nombre); } catch { /* sin audios */ }
+    const segundos = Number(rotacion?.config?.().segundosFoto) || 7;
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'jarvis-frase-reel-'));
+    try {
+      const salida = path.join(tmp, `frase-${f.id}.mp4`);
+      await ejecutarFf(await ff(), argsFoto({ foto: archivos.ruta(img.path), audio, segundos, salida }));
+      if (!existsSync(salida) || !statSync(salida).size) throw new FrasesError('No ha salido el vídeo');
+      const a = await archivos.guardar(createReadStream(salida), { nombre: `frase-${f.id}.mp4`, mime: 'video/mp4' });
+      const pieza = jarvis.crearPieza({ titulo: `${tituloDe(f.texto)} (reel)`, estado: 'listo', formato: 'reel', carpeta: 'Frases', caption: caption(f.texto), archivos: [a], origen_ref: `frase:${f.id}`, origen: 'dashboard', registrarActividad: false });
+      db.prepare('UPDATE frases SET video_pieza_id = ? WHERE id = ?').run(pieza.id, f.id);
+      return pieza.id;
+    } finally { rmSync(tmp, { recursive: true, force: true }); }
+  }
+  // Como reels de prueba: cada imagen se convierte en un reel corto y se programa (o se publica ya)
+  async function aPrueba({ ids = [], ...opciones } = {}) {
+    if (!motor?.programarPruebas) throw new FrasesError('El Laboratorio no está disponible');
+    const lista = (Array.isArray(ids) ? ids : [ids]).map((id) => hecha(id));
+    if (!lista.length) throw new FrasesError('Elige al menos una frase');
+    const piezas = [];
+    for (const f of lista) piezas.push(await reelDe(f));
+    const r = motor.programarPruebas({ ...opciones, piezas });
+    alCambiar();
+    return r;
+  }
+
+  return { plantilla, ponerPlantilla, listar, crear, editar, borrar, aprobar, sacarDeVideo, alEngine, aPrueba };
+}
