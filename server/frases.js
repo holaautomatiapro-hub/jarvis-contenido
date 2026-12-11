@@ -188,7 +188,7 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
   const cuerpoCaption = (f) => {
     if (f.tipo === 'nota') {
       const d = datosDe(f) || {};
-      const l = lineasNota(d.cuerpo).map((x) => (x.tipo === 'blanco' ? '' : x.tipo === 'item' ? `${x.marca} ${x.texto}` : x.texto)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+      const l = lineasNota(d.cuerpo).map((x) => (x.tipo === 'blanco' ? '' : x.tipo === 'casilla' ? `${x.marcada ? '✅' : '◻️'} ${x.texto}` : x.tipo === 'item' ? `${x.marca} ${x.texto}` : x.texto)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
       return [d.titulo, l].filter(Boolean).join('\n\n');
     }
     if (f.tipo !== 'chat') return parrafos(f.texto).join('\n\n');

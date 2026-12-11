@@ -31,6 +31,8 @@ test('frases: los párrafos y lo que devuelve JARVIS', () => {
   assert.ok(oscura.includes('.b.ellos{background:#202c33;color:rgb(233,237,239)}') && oscura.includes('.b.yo{background:#d9fdd3;'), 'burbuja oscura con texto claro; un color mal escrito vuelve al de WhatsApp');
   assert.ok(oscura.includes('color-mix(in srgb, #2f74c0 72%, white), #2f74c0'), 'el círculo, del color de la persona');
   assert.deepEqual(lineasNota('1. Uno\n\n- Dos\nTres'), [{ tipo: 'item', marca: '1.', texto: 'Uno' }, { tipo: 'blanco' }, { tipo: 'item', marca: '•', texto: 'Dos' }, { tipo: 'texto', texto: 'Tres' }]);
+  assert.deepEqual(lineasNota('[ ] Uno\n[x] Dos\n[] Tres'), [{ tipo: 'casilla', marcada: false, texto: 'Uno' }, { tipo: 'casilla', marcada: true, texto: 'Dos' }, { tipo: 'casilla', marcada: false, texto: 'Tres' }]);
+  assert.ok(htmlNota({ datos: { cuerpo: '[x] Hecho' } }).includes('<div class="ca si">'), 'la casilla marcada');
   assert.ok(htmlNota({ datos: { titulo: 'T <i>', cuerpo: '1. A' } }).includes('<h1>T &lt;i&gt;</h1><div class="it"><span class="m">1.</span>A</div>'));
 });
 
@@ -129,12 +131,12 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
 
     // Una nota de iPhone → imagen 1080×1350; el caption lleva el título y la lista
     assert.throws(() => frases.crear({ tipo: 'nota', datos: { titulo: ' ', cuerpo: '' } }), /título o el texto/);
-    const no = frases.crear({ tipo: 'nota', datos: { titulo: 'Si empezara hoy:', cuerpo: '1. Daría 100 bienvenidas\n2) Respondería rápido\n\n\n\nNo te falta tiempo.', fecha: '11 de diciembre de 2026, 14:00', hora: '9:41' } });
+    const no = frases.crear({ tipo: 'nota', datos: { titulo: 'Si empezara hoy:', cuerpo: '1. Daría 100 bienvenidas\n2) Respondería rápido\n[x] Hecho\n[ ] Pendiente\n\n\n\nNo te falta tiempo.', fecha: '11 de diciembre de 2026, 14:00', hora: '9:41' } });
     await frases.aprobar({ ids: [no.id] });
     const noHecha = frases.listar().frases.find((x) => x.id === no.id);
     const png3 = readFileSync(archivos.ruta(noHecha.imagen.archivo.path));
     assert.deepEqual([png3.readUInt32BE(16), png3.readUInt32BE(20)], [1080, 1350], 'una nota, 4:5');
-    assert.equal(jarvis.leerPieza(noHecha.imagen.id).caption, 'Si empezara hoy:\n\n1. Daría 100 bienvenidas\n2. Respondería rápido\n\nNo te falta tiempo.\n\nComenta YA');
+    assert.equal(jarvis.leerPieza(noHecha.imagen.id).caption, 'Si empezara hoy:\n\n1. Daría 100 bienvenidas\n2. Respondería rápido\n✅ Hecho\n◻️ Pendiente\n\nNo te falta tiempo.\n\nComenta YA');
     assert.match(jarvis.leerPieza(noHecha.imagen.id).titulo, /^Nota · Si empezara hoy:/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

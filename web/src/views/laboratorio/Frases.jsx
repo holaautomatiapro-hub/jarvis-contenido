@@ -4,7 +4,7 @@ import { api, useRecurso } from '../../lib/api.js';
 import { Modal, subirArchivo } from '../contenido/comun.jsx';
 import { htmlFrase, ANCHO_FRASE, ALTO_FRASE } from '../../lib/frase.js';
 import { htmlChat, LADO_CHAT, CHAT_INICIAL, MAX_BURBUJAS, COLORES_CHAT, PALETA_PERSONA, PALETA_BURBUJA } from '../../lib/chat.js';
-import { htmlNota, ANCHO_NOTA, ALTO_NOTA, notaInicial } from '../../lib/nota.js';
+import { htmlNota, ANCHO_NOTA, ALTO_NOTA, notaInicial, CASILLA } from '../../lib/nota.js';
 import { FormPruebas, cuerpoPruebas, pruebasInicial } from './MotorPiezas.jsx';
 
 // Laboratorio → Frases: imágenes estilo tweet con tu foto, tu nombre y tu usuario. Las escribes tú o las saca JARVIS de
@@ -55,6 +55,24 @@ function EditorNota({ f = null, cerrar, hacer }) {
   const [d, setD] = useState(() => (f?.datos ? { ...f.datos } : notaInicial()));
   const [guardando, setGuardando] = useState(false);
   const campo = (c) => setD((x) => ({ ...x, ...c }));
+  const texto = useRef(null);
+  // Añadir una casilla en una línea nueva donde está el cursor (o al final)
+  const anadirCasilla = () => setD((x) => {
+    const t = texto.current;
+    const pos = t && document.activeElement === t ? t.selectionEnd : x.cuerpo.length;
+    const fin = x.cuerpo.indexOf('\n', pos);
+    const corte = fin === -1 ? x.cuerpo.length : fin;
+    const antes = x.cuerpo.slice(0, corte);
+    return { ...x, cuerpo: `${antes}${antes && !antes.endsWith('\n') ? '\n' : ''}[ ] ${x.cuerpo.slice(corte)}` };
+  });
+  const lineas = d.cuerpo.split('\n');
+  const casillas = lineas.map((l, i) => ({ i, m: l.trim().match(CASILLA) })).filter((x) => x.m);
+  const marcar = (i) => setD((x) => {
+    const ls = x.cuerpo.split('\n');
+    const m = ls[i].trim().match(CASILLA);
+    if (m) ls[i] = `${/x/i.test(m[1] || '') ? '[ ]' : '[x]'} ${m[2].trim()}`;
+    return { ...x, cuerpo: ls.join('\n') };
+  });
   const guardar = async () => {
     setGuardando(true);
     const r = await hacer(() => (f ? api(`/api/frases/${f.id}`, { method: 'PATCH', body: { datos: d } }) : api('/api/frases', { method: 'POST', body: { tipo: 'nota', datos: d } })), f?.estado === 'hecha' ? 'Nota editada: valídala para rehacer la imagen.' : 'Nota guardada: revísala y valídala.');
@@ -66,8 +84,15 @@ function EditorNota({ f = null, cerrar, hacer }) {
       <div className="fr-chat">
         <div className="fr-chat-campos">
           <label className="mp-campo"><span className="label">Título</span><input className="campo" value={d.titulo} maxLength={140} placeholder="Si empezara hoy a settear haría esto:" onChange={(e) => campo({ titulo: e.target.value })} /></label>
-          <label className="mp-campo"><span className="label">Texto</span><textarea className="campo" rows={12} value={d.cuerpo} placeholder={'1. Daría al menos 100 bienvenidas al día\n2. Tardaría menos de 5 minutos en responder\n\nNo te falta tiempo. Te sobran tareas que no deberías hacer tú.'} onChange={(e) => campo({ cuerpo: e.target.value })} /></label>
-          <small className="t-dim">Empieza una línea con «1. » para una lista numerada o con «- » para viñetas. Una línea vacía deja un espacio. Si no cabe, el texto se hace más pequeño.</small>
+          <label className="mp-campo"><span className="label">Texto</span><textarea ref={texto} className="campo" rows={12} value={d.cuerpo} placeholder={'1. Daría al menos 100 bienvenidas al día\n2. Tardaría menos de 5 minutos en responder\n\nNo te falta tiempo. Te sobran tareas que no deberías hacer tú.'} onChange={(e) => campo({ cuerpo: e.target.value })} /></label>
+          <div className="me-fila"><button type="button" className="btn btn-sec" onClick={anadirCasilla}><Icon name="check" size={14} />Añadir casilla</button></div>
+          {casillas.length > 0 && (
+            <div className="fr-casillas">
+              <span className="label">Marcar las casillas</span>
+              {casillas.map(({ i, m }) => <label key={i} className="lab-check"><input type="checkbox" checked={/x/i.test(m[1] || '')} onChange={() => marcar(i)} /><span>{m[2].trim() || '(vacía)'}</span></label>)}
+            </div>
+          )}
+          <small className="t-dim">Empieza una línea con «1. » para una lista numerada, con «- » para viñetas o con «[ ] » para una casilla («[x] », marcada). Una línea vacía deja un espacio. Si no cabe, el texto se hace más pequeño.</small>
           <div className="me-fila">
             <label className="mp-campo"><span className="label">Fecha de la nota</span><input className="campo" value={d.fecha} maxLength={60} onChange={(e) => campo({ fecha: e.target.value })} /></label>
             <label className="mp-campo"><span className="label">Hora del móvil</span><input className="campo fr-hora" value={d.hora} maxLength={8} onChange={(e) => campo({ hora: e.target.value })} /></label>

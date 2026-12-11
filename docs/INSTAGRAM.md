@@ -441,6 +441,7 @@ Imágenes 1080×1350 con fondo negro estilo tweet: tu foto, tu nombre con el sel
 Imágenes 1080×1350 que imitan la app Notas del iPhone: barra de estado, «‹ Notas» y los iconos en amarillo, la fecha, el título en negrita y el texto.
 
 - **Título** y **texto**: empieza una línea con «1. » para una lista numerada o con «- » para viñetas (con sangría, como en Notas); una línea vacía deja un espacio. Si no cabe, el texto se hace más pequeño.
+- **Casillas**: «Añadir casilla» (o una línea que empiece por «[ ] ») pone el círculo de Notas; márcalas o desmárcalas en «Marcar las casillas» (o escribe «[x] »). Las marcadas salen en amarillo con el check.
 - **Fecha de la nota** (por defecto, la de ahora) y **hora del móvil** (por defecto 9:41).
 - Luego, como las frases: validar, editar, al Loop Engine o como reels de prueba. El caption es el título y el texto, más tu cierre.
 

@@ -3025,6 +3025,7 @@ button.rot-item-titulo:hover { text-decoration: underline; }
 .fr-burbuja.yo { background: rgba(37, 211, 102, 0.06); }
 .fr-burbuja .me-fila { flex-wrap: wrap; }
 .fr-hora { width: 80px; }
+.fr-casillas { display: flex; flex-direction: column; gap: 4px; }
 .fr-colores { display: flex; flex-direction: column; gap: 8px; }
 .fr-color { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .fr-color > .label { min-width: 170px; }

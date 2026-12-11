@@ -8,11 +8,16 @@ export const fechaNota = (d = new Date()) => `${d.getDate()} de ${MESES[d.getMon
 export const notaInicial = () => ({ titulo: '', cuerpo: '', fecha: fechaNota(), hora: '9:41' });
 
 const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-// Cada línea del texto: vacía (un espacio), «1. …» (numerada), «- …» (viñeta) o un párrafo normal
+// Las casillas: «[ ] …» sin marcar y «[x] …» marcada
+export const CASILLA = /^\[( |x|X)?\]\s?(.*)$/;
+// Cada línea del texto: vacía (un espacio), «[ ] …» / «[x] …» (casilla), «1. …» (numerada), «- …» (viñeta) o un párrafo
+// normal
 export function lineasNota(cuerpo) {
   return String(cuerpo || '').replace(/\r/g, '').split('\n').map((l) => {
     const t = l.trim();
     if (!t) return { tipo: 'blanco' };
+    const c = t.match(CASILLA);
+    if (c) return { tipo: 'casilla', marcada: /x/i.test(c[1] || ''), texto: c[2].trim() };
     const n = t.match(/^(\d{1,2})[.)]\s+(.*)$/);
     if (n) return { tipo: 'item', marca: `${n[1]}.`, texto: n[2] };
     const v = t.match(/^[-•*]\s+(.*)$/);
@@ -54,6 +59,7 @@ export function htmlNota({ datos = {} } = {}) {
   const ls = lineasNota(datos.cuerpo);
   const px = (n) => `calc(${n}px * var(--k))`;
   const cuerpo = ls.map((l) => (l.tipo === 'blanco' ? '<div class="bl"></div>'
+    : l.tipo === 'casilla' ? `<div class="ca${l.marcada ? ' si' : ''}"><span class="o">${l.marcada ? '<svg viewBox="0 0 24 24"><polyline points="6.5,12.5 10.5,16.5 17.5,8.5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' : ''}</span>${esc(l.texto)}</div>`
     : l.tipo === 'item' ? `<div class="it"><span class="m">${esc(l.marca)}</span>${esc(l.texto)}</div>`
       : `<div class="tx">${esc(l.texto)}</div>`)).join('');
   return `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -67,6 +73,10 @@ body{font-family:'Segoe UI','Segoe UI Variable','Helvetica Neue',Arial,sans-seri
 .fecha{position:absolute;left:0;right:0;top:210px;text-align:center;font-size:28px;line-height:37px;color:rgb(142,142,147)}
 .nota{position:absolute;left:70px;right:70px;top:270px}
 h1{font-weight:700;font-size:${px(56)};line-height:${px(70)};margin-bottom:${px(20)};overflow-wrap:break-word}
+.ca{position:relative;padding-left:${px(68)};font-size:${px(44)};line-height:${px(60)};overflow-wrap:break-word;margin:${px(4)} 0}
+.ca .o{position:absolute;left:0;top:${px(7)};width:${px(46)};height:${px(46)};border-radius:50%;border:${px(3)} solid rgb(199,199,204);display:grid;place-items:center}
+.ca.si .o{background:${A};border-color:${A}}
+.ca .o svg{width:${px(36)};height:${px(36)}}
 .tx,.it{font-size:${px(44)};line-height:${px(60)};overflow-wrap:break-word}
 .it{position:relative;padding-left:${px(52)}}
 .m{position:absolute;left:0;top:0}
