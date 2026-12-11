@@ -354,6 +354,9 @@ y se acuerda del paso en el que te quedaste en cada grabación:
      (día y hora, en el feed), **publicarlo ahora** (en el feed) o **como reel de prueba** (ahora o el día y la hora
      que elijas; lo pasas tú al feed o Instagram solo si funciona). Luego se ve su estado (en la biblioteca, en el
      Loop Engine, programado, publicado con enlace) y lo puedes cambiar con «Cambiar destino».
+   - **Si reinicias JARVIS a mitad de un montaje** (p. ej. al actualizar), al arrancar retoma solo los vídeos que se
+     quedaron montándose o en espera (unos segundos después). Una transcripción o una búsqueda de clips cortada no se
+     retoma: la grabación lo avisa y vuelves a pulsar el botón.
    - **Versionarlo** (icono de chispas): hace una **copia** del vídeo con otro zoom y encuadre (104–112 %), otro
      color, un ritmo un poco más rápido (2–6 %, sin cambiar el tono de la voz) y los subtítulos algo más arriba o
      abajo, sin música. El original se queda como está; la copia sale al lado («… · variante 1») por revisar. Sirve

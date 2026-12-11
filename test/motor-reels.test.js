@@ -894,3 +894,26 @@ test('un vídeo que ya se transcribió (en otra grabación o subido otra vez) ll
     assert.equal(motor.actualizar(b.id, { bruto: await archivos.guardar(createReadStream(ruta2), { nombre: 'd.mp4', mime: 'video/mp4' }) }).frases.length, 0);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('al reiniciar JARVIS a mitad de trabajo: los vídeos a medias se retoman y lo demás se deja para volver a pulsar', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-reanudar-'));
+  try {
+    const db = openDb(':memory:');
+    const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+    const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+    const motor = createMotor({ db, jarvis, archivos });
+    const a = motor.crear({ nombre: 'Montando', modo: 'cortes' });
+    const t = motor.crear({ nombre: 'Transcribiendo', modo: 'cortes' });
+    db.prepare("UPDATE motor_proyectos SET estado = 'creando' WHERE id = ?").run(a.id);
+    db.prepare("UPDATE motor_proyectos SET estado = 'transcribiendo' WHERE id = ?").run(t.id);
+    const v1 = db.prepare("INSERT INTO motor_versiones (proyecto_id, hook, cuerpo, estado) VALUES (?, -1, 'clip', 'montando')").run(a.id).lastInsertRowid;
+    const v2 = db.prepare("INSERT INTO motor_versiones (proyecto_id, hook, cuerpo, estado) VALUES (?, -1, 'clip', 'pendiente')").run(a.id).lastInsertRowid;
+    const r = motor.reanudar();
+    assert.deepEqual([r.montajes, r.cortados], [2, 1]);
+    assert.match(motor.proyecto(t.id).error, /Transcribir/);
+    // Sin vídeo que montar, el montaje falla: los vídeos acaban en error (no «en espera» para siempre)
+    for (let i = 0; i < 50 && db.prepare("SELECT COUNT(*) n FROM motor_versiones WHERE estado IN ('pendiente', 'montando')").get().n; i++) await new Promise((ok) => setTimeout(ok, 50));
+    assert.deepEqual([v1, v2].map((id) => db.prepare('SELECT estado FROM motor_versiones WHERE id = ?').get(id).estado), ['error', 'error']);
+    assert.notEqual(motor.proyecto(a.id).estado, 'creando');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
