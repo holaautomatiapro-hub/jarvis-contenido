@@ -1206,6 +1206,40 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     }
     return { ...verCaptionsClientes(), cambiadas };
   }
+  // Una vez: los vídeos de fotos (capturas) que siguen programados y aún no han salido se hicieron con la misma foto
+  // difuminada de fondo; se rehacen con los huecos en negro. Mismo audio no: se toma el siguiente del banco.
+  async function rehacerFotosEnNegro() {
+    if (trabajando) return null;
+    trabajando = true;
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'jarvis-rotacion-'));
+    let rehechas = 0;
+    const fallos = [];
+    try {
+      const filas = rows(db.prepare('SELECT * FROM rotacion_plan WHERE pieza_id IS NOT NULL AND render IS NOT NULL AND fecha >= ? ORDER BY fecha, hora'), dia());
+      for (const pl of filas) {
+        const f = leerFondo(pl.fondo_id);
+        if (!f || !esFoto(f)) continue;
+        const p = jarvis.leerPieza(pl.pieza_id);
+        if (!p || p.ig_estado || p.estado === 'publicado') continue; // ya salió o se está publicando: no se toca
+        const viejo = p.archivos?.[0]?.path;
+        if (viejo !== pl.render) continue; // la cambiaste tú a mano: se respeta
+        try {
+          const r = await renderizar(f, tmp);
+          jarvis.actualizarPieza(p.id, { archivos: [r.archivo, ...(p.archivos || []).slice(1)] }, 'rotacion');
+          db.prepare('UPDATE rotacion_plan SET render = ? WHERE id = ?').run(r.archivo.path, pl.id);
+          try { archivos.borrar(viejo); } catch { /* ya no estaba */ }
+          rehechas++;
+        } catch (e) { fallos.push(`${pl.fecha} ${pl.hora}: ${e.message}`); }
+      }
+      if (rehechas || fallos.length) apuntar('plan', `Fotos con huecos en negro: ${rehechas} rehechas${fallos.length ? ` · ${fallos.length} con error: ${fallos[0]}` : ''}`);
+      return { rehechas, fallos };
+    } finally {
+      trabajando = false;
+      rmSync(tmp, { recursive: true, force: true });
+      if (rehechas) alCambiar();
+    }
+  }
+
   // Una sola, a la fecha y hora que dices tú (desde los contenedores)
   async function programarEn(f, fecha, hora) {
     if (trabajando) throw new RotacionError('Ya se está preparando un plan: espera a que termine');
@@ -2036,6 +2070,10 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   async function revisar() {
     const c = config();
     if (!c.activa || trabajando || enCiclo) return null;
+    if (!aj.leer('rotacion_fotos_negro_v1')) {
+      aj.guardar('rotacion_fotos_negro_v1', true);
+      try { await rehacerFotosEnNegro(); } catch (e) { apuntar('error', `Fotos en negro: ${e.message}`); }
+    }
     const hoy = dia();
     const hora = ahora().toTimeString().slice(0, 5);
     // La programación de cada día: a su hora o, si entonces JARVIS estaba apagado (o el ordenador dormido), en cuanto
@@ -2170,5 +2208,5 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return { activa: c.activa, trabajando: trabajando || enCiclo, publicadas: plan.filter((x) => x.pieza?.ig_estado === 'publicado').length, total: plan.length, proxima: plan.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null };
   }
 
-  return { verCaptionsClientes, ponerCaptionsClientes, actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, llenarCajas, verCajas, meterEnCaja, quitarDeCaja, devolverACaja, vaciarResiduos, juzgarEntrada, ordenarCaja, horaEnCaja, vuelta, revision, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
+  return { rehacerFotosEnNegro, verCaptionsClientes, ponerCaptionsClientes, actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, llenarCajas, verCajas, meterEnCaja, quitarDeCaja, devolverACaja, vaciarResiduos, juzgarEntrada, ordenarCaja, horaEnCaja, vuelta, revision, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
 }

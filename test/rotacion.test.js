@@ -1483,3 +1483,41 @@ test('un reel de prueba publicado no entra solo en el Engine; si lo metes tú, c
     assert.equal(f.veces, 0, 'nuevo: en el feed aún no ha salido');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('una vez: los vídeos de fotos ya programados se rehacen con los huecos en negro; lo publicado y lo cambiado a mano no se tocan', { timeout: 120_000 }, async () => {
+  const ff = await rutaFfmpeg();
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-negro-'));
+  try {
+    let ahora = new Date('2026-12-10T08:00:00');
+    const { db, jarvis, archivos, rot } = montar(dir, () => ahora);
+    rot.ponerAjustes({ porDia: 3, desde: '10:00', hasta: '20:00', porDelante: 1, aprender: false, segundosFoto: 3 });
+    const foto = path.join(dir, 'captura.png');
+    assert.equal(spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:size=1080x1350', '-frames:v', '1', foto]).status, 0);
+    for (const t of ['Captura 1', 'Captura 2', 'Captura 3']) {
+      const p = jarvis.crearPieza({ titulo: t, estado: 'listo', archivos: [await archivos.guardar(createReadStream(foto), { nombre: `${t}.png`, mime: 'image/png' })] });
+      rot.anadirDeBiblioteca({ piezas: [p.id] });
+    }
+    await rot.ciclo();
+    const plan = rows(db, 'SELECT * FROM rotacion_plan WHERE pieza_id IS NOT NULL ORDER BY hora');
+    assert.equal(plan.length, 3);
+    const [sale, aMano, normal] = plan;
+    db.prepare("UPDATE piezas SET ig_estado = 'publicado', estado = 'publicado' WHERE id = ?").run(sale.pieza_id);
+    const otro = await archivos.guardar(createReadStream(foto), { nombre: 'mia.png', mime: 'image/png' });
+    jarvis.actualizarPieza(aMano.pieza_id, { archivos: [otro] });
+    const r = await rot.rehacerFotosEnNegro();
+    assert.equal(r.rehechas, 1, JSON.stringify(r));
+    const nueva = jarvis.leerPieza(normal.pieza_id).archivos[0];
+    assert.notEqual(nueva.path, normal.render);
+    assert.equal(db.prepare('SELECT render FROM rotacion_plan WHERE id = ?').get(normal.id).render, nueva.path);
+    assert.ok(!existsSync(archivos.ruta(normal.render)), 'el vídeo viejo se borra');
+    assert.equal(jarvis.leerPieza(sale.pieza_id).archivos[0].path, sale.render, 'lo publicado no cambia');
+    assert.equal(jarvis.leerPieza(aMano.pieza_id).archivos[0].path, otro.path, 'lo que cambiaste a mano no cambia');
+    // Arriba del todo, encima de la captura, es negro (no la captura difuminada)
+    const px = spawnSync(ff, ['-v', 'error', '-i', archivos.ruta(nueva.path), '-frames:v', '1', '-vf', 'crop=8:8:536:20', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']).stdout;
+    assert.ok(px.length && Math.max(...px) < 30, `negro arriba (${Math.max(...px)})`);
+    // La revisión de cada 15 minutos lo hace solo una vez
+    rot.ponerAjustes({ activa: true });
+    await rot.revisar();
+    assert.equal(JSON.parse(db.prepare("SELECT valor FROM ajustes WHERE clave = 'rotacion_fotos_negro_v1'").get().valor), true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
