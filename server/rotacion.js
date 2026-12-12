@@ -430,7 +430,8 @@ function correr(bin, args, ejecutar, { conSalida = false, limite = 10 * 60_000 }
     p.on('close', (c) => { clearTimeout(t); if (c === 0 || conSalida) ok(err); else mal(new RotacionError(`ffmpeg: ${err.trim().split('\n').slice(-1)[0]?.slice(0, 200) || c}`)); });
   });
 }
-const FONDO = '[0:v]split[f][p];[f]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:2[b];[p]scale=1080:1920:force_original_aspect_ratio=decrease[c];[b][c]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=30,format=yuv420p[v]';
+// La foto en vertical (1080×1920), entera y centrada; lo que sobra, en negro (antes, la misma foto difuminada)
+const FONDO = '[0:v]scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p[v]';
 // Varias fotos (un carrusel) → un vídeo vertical: cada una unos segundos, seguidas, con un audio por encima
 export function argsFotos({ fotos, audio, segundos, salida }) {
   const n = fotos.length;

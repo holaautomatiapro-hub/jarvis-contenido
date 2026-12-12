@@ -3,8 +3,7 @@ import Icon from '../../components/Icon.jsx';
 import CampoCaption from '../../components/CampoCaption.jsx';
 import GenerarPortada, { esFormatoVideo } from './Portada.jsx';
 import { ResultadosPieza } from './Resultados.jsx';
-import { api, useMensajes, useRecurso } from '../../lib/api.js';
-import { colorCategoria } from '../../lib/categorias.js';
+import { api, useMensajes } from '../../lib/api.js';
 import { markdownANegrita } from '../../lib/negrita.js';
 import { diaLargo, hoyIso, sumarDias } from '../../lib/fechas.js';
 import { NOMBRE_TIPO_IG, planDePublicacion } from '../../lib/planIg.js';
@@ -114,25 +113,6 @@ function CajaInstagram({ ig, pieza, plan, marcado, onMarcar, onAhora, onConverti
 // ---------- Ficha de una pieza: nueva o para editar ----------
 // piezas y pilares: para enseñar de dónde sale y qué ha salido de ella, y sugerir pilares.
 // onDerivada: abre una pieza nueva que sale de esta (p. ej. el carrusel de un reel).
-// El botón de la estrategia que cubre la pieza (LM, Viral, Educar…): los de publicaciones o los de stories
-function CampoCategoria({ valor, story, onCambio }) {
-  const [cats] = useRecurso('/api/estrategia/categorias', null);
-  if (!cats?.post) return null;
-  const lista = [...new Set([...(story ? cats.stories : cats.post), ...(valor ? [valor] : [])])];
-  return (
-    <>
-      <label className="campo-et">Tipo de contenido <span className="ayuda">(de tu estrategia)</span></label>
-      <div className="pildoras">
-        {lista.map((c) => (
-          <button type="button" key={c} className={valor === c ? 'on' : ''} style={valor === c ? { '--c': colorCategoria(c) } : undefined} onClick={() => onCambio(valor === c ? '' : c)}>
-            <span className="punto" style={{ background: colorCategoria(c) }} />{c}
-          </button>
-        ))}
-      </div>
-    </>
-  );
-}
-
 export function EditorContenido({ pieza, carpetas, ig, onClose, onGuardado, onVisor, onRepublicar, piezas = [], pilares = [], onAbrir, onDerivada, nav = null, marca = null, onMarca }) {
   const ESTADOS = useFases();
   const nueva = !pieza.id;
@@ -392,7 +372,6 @@ export function EditorContenido({ pieza, carpetas, ig, onClose, onGuardado, onVi
               </div>
             </>
           )}
-          <CampoCategoria valor={d.categoria} story={d.formato === 'Story'} onCambio={(v) => setD((x) => ({ ...x, categoria: v }))} />
           {/* Una story también se sube y se programa: su archivo va a la derecha y aquí, publicarla sola en Instagram */}
           {d.formato === 'Story' && <button type="button" className="link-btn estilo-stories-enlace" onClick={() => setViendoEstilo(true)} title="Tu CLAUDE.md y tus stories de ejemplo: JARVIS los sigue al escribir el guion"><Icon name="doc" size={12} /> Tu estilo de stories (CLAUDE.md y ejemplos)</button>}
           {viendoEstilo && <EstiloStories onClose={() => setViendoEstilo(false)} />}

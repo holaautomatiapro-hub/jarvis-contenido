@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { normaliza, useRecurso } from '../../lib/api.js';
+import { normaliza } from '../../lib/api.js';
 import { num } from '../../lib/formato.js';
 import Icon from '../../components/Icon.jsx';
-import { celdasMes, diaCorto, diaLargo, hoyIso, mesDe, nombreMes, sumarMeses } from '../../lib/fechas.js';
+import { diaCorto, diaLargo, hoyIso, mesDe, nombreMes, sumarMeses } from '../../lib/fechas.js';
 import { EditorFases } from './Fases.jsx';
 import { redDe } from '../../lib/redes.js';
 import { colorCategoria } from '../../lib/categorias.js';
@@ -165,11 +165,6 @@ export function Calendario({ piezas, marcaDe = () => null, versiones = [], carpe
   }, [piezas, versiones]);
   const redesTxt = (p) => (conPieza.get(p.id) || []).map((v) => `${redDe(v.red).corto}${v.estado === 'publicado' ? ' ✓' : ''}`).join(', ');
   const delDia = porDia.get(dia) || [];
-  // La estrategia: de qué tipo es cada semana y qué toca cada día (Estrategia)
-  const celdas = celdasMes(mes);
-  const [plan] = useRecurso(`/api/estrategia/plan?desde=${celdas[0]}&dias=${celdas.length}`, null);
-  const planDe = useMemo(() => new Map((Array.isArray(plan) ? plan : []).map((d) => [d.fecha, d])), [plan]);
-  const toca = planDe.get(dia);
 
   const soltar = (f) => (e) => {
     e.preventDefault();
@@ -257,12 +252,6 @@ export function Calendario({ piezas, marcaDe = () => null, versiones = [], carpe
             <button className="chip" onClick={() => onNuevo(dia)}><Icon name="plus" />Nuevo</button>
           </div>
         </div>
-        {toca && (toca.post || toca.stories || toca.directo) && (
-          <a className="cal-toca" href="#estrategia" style={{ '--sem': toca.color }} title="Según tu estrategia (pestaña Estrategia)">
-            <b>Toca · {toca.semana}{toca.objetivo ? ` (${toca.objetivo}${toca.detalle ? `: ${toca.detalle}` : ''})` : ''}</b>
-            <span>{[toca.directo && `Directo: ${toca.directo}`, toca.post && `Post: ${toca.post}`, toca.stories && `Stories: ${toca.stories}`].filter(Boolean).join(' · ')}</span>
-          </a>
-        )}
         {!delDia.length && !(aparte.get(dia) || []).length && <div className="vacio">Nada planificado este día.</div>}
         {delDia.map((p) => <FilaDia key={p.id} p={p} marca={marcaDe(p)} redes={redesTxt(p)} onAbrir={onAbrir} />)}
         {(aparte.get(dia) || []).map((v) => (

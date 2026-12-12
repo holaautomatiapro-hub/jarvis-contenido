@@ -19,7 +19,6 @@ import { createPublicar, REDES } from '../server/publicar.js';
 import { createResultados } from '../server/resultados.js';
 import { claveLocal } from '../server/acceso.js';
 import { createStories } from '../server/stories.js';
-import { createEstrategia } from '../server/estrategia.js';
 import { TIPOS_LM } from '../server/leadmagnets.js';
 import { FORMATOS_IMAGEN, TIPOS_IMAGEN } from '../server/imagenes.js';
 import { createKit } from '../server/diseno/kit.js';
@@ -767,7 +766,7 @@ async function main() {
     return j;
   };
   const publicarIg = origen === 'hermes' ? { servidor, subirLocal } : null;
-  await buildServer(jarvis, { origen, avisar, instagram, competencia, ads, publicar, diseno, recordatorios, resultados, laboratorio: { servidor, subir }, publicarIg, medios: { subirLocal }, preferencias: createPreferencias({ db }), calendario: createEstrategia({ db, jarvis }), stories: createStories({ db, jarvis }) }).connect(new StdioServerTransport());
+  await buildServer(jarvis, { origen, avisar, instagram, competencia, ads, publicar, diseno, recordatorios, resultados, laboratorio: { servidor, subir }, publicarIg, medios: { subirLocal }, preferencias: createPreferencias({ db }), stories: createStories({ db, jarvis }) }).connect(new StdioServerTransport());
 }
 
 const esPrincipal = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

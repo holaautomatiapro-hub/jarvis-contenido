@@ -110,7 +110,8 @@ describe('guiones de stories', () => {
       server.on('request', createApp({ jarvis, stories, asistente, port: server.address().port, status: async () => [] }));
       const base = `http://127.0.0.1:${server.address().port}`;
       const r = await fetch(`${base}/api/piezas/${st.id}/guion/ia`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"indicaciones":"que salga el equipo"}' }).then((x) => x.json());
-      assert.match(preguntas[0].texto, /^Escribe el GUION DE STORIES de mi pieza «Stories · Personal · Mostrar cómo trabajamos»[\s\S]*para el 2026-10-23 · tipo de contenido: Personal[\s\S]*Siempre una encuesta[\s\S]*que salga el equipo[\s\S]*ver_estrategia qué stories tocan el 2026-10-23[\s\S]*## Story 1 ·[\s\S]*editar_nota en «/);
+      assert.match(preguntas[0].texto, /^Escribe el GUION DE STORIES de mi pieza «Stories · Personal · Mostrar cómo trabajamos»[\s\S]*para el 2026-10-23 · tipo de contenido: Personal[\s\S]*Siempre una encuesta[\s\S]*que salga el equipo[\s\S]*## Story 1 ·[\s\S]*editar_nota en «/);
+      assert.doesNotMatch(preguntas[0].texto, /ver_estrategia/, 'la estrategia ya no se usa');
       assert.ok(preguntas[0].texto.includes(r.ruta));
       // A un reel le sigue escribiendo su guion de reel
       await fetch(`${base}/api/piezas/${reel.id}/guion/ia`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
