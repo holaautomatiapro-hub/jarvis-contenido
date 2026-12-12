@@ -91,7 +91,8 @@ export const contrasteFondo = (c) => Math.min(4, Math.max(1, Math.round((Number(
 // blanco), así que se lleva el color de fondo al gris medio, se estira y se devuelve a su sitio
 const marcar = (c, oscuroFondo) => { const l = oscuroFondo ? 0.08 : 0.94; const k = (0.5 / l).toFixed(3); return `brightness(${k}) contrast(${c}) brightness(${(l / 0.5).toFixed(3)}) saturate(${(1 / c).toFixed(2)})`; };
 // miFoto: tu foto (la de tu cabecera en Post Instagram), para tus notas de voz; sin ella sale el micrófono
-export function htmlChat({ datos = {}, foto = null, miFoto = null, fondo = null, contraste = 1, fuentes = {} } = {}) {
+export function htmlChat({ datos = {}, foto = null, miFoto: tuya = null, fondo = null, contraste = 1, fuentes = {} } = {}) {
+  const miFoto = tuya || datos.yo?.foto?.url || null;
   const persona = datos.persona || {};
   const img = foto || persona.foto?.url || null;
   const os = temaChat(datos) === 'oscuro';
@@ -136,7 +137,7 @@ img.fondo{width:100%;height:100%;object-fit:cover;object-position:center${contra
 .g.yo{justify-content:flex-end}
 .av{width:${px(92)};height:${px(92)};border-radius:50%;flex:none;overflow:hidden;background:${fondoAv};display:grid;place-items:center;margin-bottom:${px(-6)}}
 .av img{width:100%;height:100%;object-fit:cover}
-${persona.difuminar ? `.av img,.au-av img{filter:blur(${px(9)});transform:scale(1.2)}` : ''}
+${persona.difuminar ? `.av img,.b.ellos .au-av img{filter:blur(${px(9)});transform:scale(1.2)}` : ''}
 .av span{color:#fff;font-weight:600;font-size:${px(42)};line-height:1}
 .g.ellos:has(.ultima.con-re) .av{margin-bottom:${px(40)}}
 .bs{display:flex;flex-direction:column;gap:${px(12)};min-width:0;max-width:${px(858)}}
