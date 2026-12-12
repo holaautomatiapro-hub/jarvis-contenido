@@ -35,7 +35,8 @@ export function VistaChat({ datos, ancho = 270, onClick }) {
   const fuentes = useFuentes();
   const fondos = useContext(FondoChat);
   const f = fondos?.[temaChat(datos)] || null;
-  const html = useMemo(() => htmlChat({ datos, fondo: f?.url || null, contraste: f?.contraste, fuentes }), [datos, f, fuentes]);
+  const miFoto = fondos?.miFoto || null;
+  const html = useMemo(() => htmlChat({ datos, miFoto, fondo: f?.url || null, contraste: f?.contraste, fuentes }), [datos, miFoto, f, fuentes]);
   return <VistaHtml html={html} w={LADO_CHAT} h={LADO_CHAT} ancho={ancho} onClick={onClick} />;
 }
 export function VistaNota({ datos, ancho = 270, onClick }) {
@@ -620,7 +621,7 @@ export default function Frases({ proyecto = null }) {
   };
   const validar = (ids) => hacer(() => api('/api/frases/aprobar', { method: 'POST', body: { ids } }), (r) => `${r.hechas} ${r.hechas === 1 ? 'imagen hecha' : 'imágenes hechas'}: en la biblioteca${r.fallos ? ` (${r.fallos} con error)` : ''}.`);
   return (
-    <FondoChat.Provider value={{ claro: d.fondoChat || null, oscuro: d.fondoChatOscuro || null }}>
+    <FondoChat.Provider value={{ claro: d.fondoChat || null, oscuro: d.fondoChatOscuro || null, miFoto: d.plantilla?.avatar?.url || null }}>
     <div className="fr">
       {!proyecto && (
         <div className="seg fr-secciones">

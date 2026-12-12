@@ -90,7 +90,8 @@ export const contrasteFondo = (c) => Math.min(4, Math.max(1, Math.round((Number(
 // Marcar los dibujos sin cambiar el color de fondo: el contraste de CSS estira desde el gris medio (y el beige se iría a
 // blanco), así que se lleva el color de fondo al gris medio, se estira y se devuelve a su sitio
 const marcar = (c, oscuroFondo) => { const l = oscuroFondo ? 0.08 : 0.94; const k = (0.5 / l).toFixed(3); return `brightness(${k}) contrast(${c}) brightness(${(l / 0.5).toFixed(3)}) saturate(${(1 / c).toFixed(2)})`; };
-export function htmlChat({ datos = {}, foto = null, fondo = null, contraste = 1, fuentes = {} } = {}) {
+// miFoto: tu foto (la de tu cabecera en Post Instagram), para tus notas de voz; sin ella sale el micrófono
+export function htmlChat({ datos = {}, foto = null, miFoto = null, fondo = null, contraste = 1, fuentes = {} } = {}) {
   const persona = datos.persona || {};
   const img = foto || persona.foto?.url || null;
   const os = temaChat(datos) === 'oscuro';
@@ -113,7 +114,7 @@ export function htmlChat({ datos = {}, foto = null, fondo = null, contraste = 1,
     let cuerpo;
     if (tipo === 'audio') {
       const barras = onda(`${texto}|${b.duracion}|${b.hora}`).map((h) => `<i style="height:calc(${Math.round(h * 46)}px * var(--k))"></i>`).join('');
-      cuerpo = `${nom}<div class="au"><span class="au-play">${play}</span><div class="au-onda"><b class="au-punto"></b>${barras}<span class="au-dur">${esc(duracionAudio(b.duracion))}</span></div>${de === 'ellos' ? `<div class="au-yo">${avatar('au-av')}<b class="au-mic">${mic}</b></div>` : `<div class="au-yo"><div class="au-av au-tu">${mic}</div></div>`}</div>${texto ? `<div class="au-tr">${esc(texto)}</div>` : ''}${hora}`;
+      cuerpo = `${nom}<div class="au">${de === 'yo' ? (miFoto ? `<div class="au-yo"><div class="au-av"><img src="${esc(miFoto)}" alt=""></div><b class="au-mic">${mic}</b></div>` : `<div class="au-yo"><div class="au-av au-tu">${mic}</div></div>`) : ''}<span class="au-play">${play}</span><div class="au-onda"><b class="au-punto"></b>${barras}<span class="au-dur">${esc(duracionAudio(b.duracion))}</span></div>${de === 'ellos' ? `<div class="au-yo">${avatar('au-av')}<b class="au-mic">${mic}</b></div>` : ''}</div>${texto ? `<div class="au-tr">${esc(texto)}</div>` : ''}${hora}`;
     } else if (tipo === 'foto') {
       const src = b.foto?.datos || b.foto?.url || '';
       cuerpo = `${nom}<div class="ft${b.difuminar ? ' borrosa' : ''}"><img src="${esc(src)}" alt="">${texto ? '' : `<span class="hora ft-hora">${esc(b.hora || '')}${de === 'yo' ? checks : ''}</span>`}</div>${texto ? `<div class="ft-pie"><span class="t">${esc(texto)}<i class="hueco${de === 'yo' ? ' yo' : ''}"></i></span></div>${hora}` : ''}`;
@@ -169,8 +170,10 @@ ${persona.difuminar ? `.av img,.au-av img{filter:blur(${px(9)});transform:scale(
 .au-av span{color:#fff;font-weight:600;font-size:${px(42)};line-height:1}
 .au-tu{background:${os ? 'rgb(55,64,70)' : 'rgb(223,229,231)'};color:rgb(134,150,160)}
 .au-tu svg{width:${px(56)};height:${px(56)}}
+.b.yo .au-mic{left:auto;right:${px(-6)};color:rgb(83,189,235)}
 .au-mic{position:absolute;left:${px(-6)};bottom:${px(-4)};width:${px(40)};height:${px(40)};color:rgb(0,168,132);display:grid;place-items:center}
 .au-mic svg{width:100%;height:100%;filter:drop-shadow(0 0 ${px(2)} ${col.suyas}) drop-shadow(0 0 ${px(2)} ${col.suyas})}
+.b.yo .au-mic svg{filter:drop-shadow(0 0 ${px(2)} ${col.tuyas}) drop-shadow(0 0 ${px(2)} ${col.tuyas})}
 .au-play{flex:none;width:${px(56)};height:${px(56)}}
 .au-play svg{width:100%;height:100%}
 .au-onda{position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:${px(5)};height:${px(56)}}

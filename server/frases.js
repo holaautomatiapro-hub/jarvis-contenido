@@ -280,7 +280,7 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     if (f.tipo === 'chat') {
       // Las fotos de los mensajes, dentro de la página (el navegador del servidor no entra en la biblioteca)
       const conFotos = { ...d, burbujas: (d.burbujas || []).map((b) => (b.foto ? { ...b, foto: { datos: enLinea(b.foto) } } : b)) };
-      return [{ w: LADO_CHAT, h: LADO_CHAT, html: htmlChat({ datos: conFotos, foto: enLinea(d.persona?.foto), fondo: enLinea(fondoChat(temaChat(d))), contraste: fondoChat(temaChat(d))?.contraste, fuentes }) }];
+      return [{ w: LADO_CHAT, h: LADO_CHAT, html: htmlChat({ datos: conFotos, foto: enLinea(d.persona?.foto), miFoto: avatar, fondo: enLinea(fondoChat(temaChat(d))), contraste: fondoChat(temaChat(d))?.contraste, fuentes }) }];
     }
     if (f.tipo === 'nota') return [{ w: ANCHO_NOTA, h: ALTO_NOTA, html: htmlNota({ datos: d, fuentes }) }];
     if (f.tipo === 'carrusel') return (d.laminas || []).map((t) => ({ w: ANCHO_FRASE, h: ALTO_FRASE, html: htmlFrase({ plantilla: p, texto: t, avatar, fuentes }) }));
