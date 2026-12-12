@@ -47,7 +47,7 @@ export function promptGuionStory(p, { ruta, vacio, referencia = null, indicacion
 ${vacio ? `Su nota de guion está vacía: «${ruta}».` : `El guion actual está en la nota «${ruta}»: léelo con leer_nota${'. Si te pido un cambio concreto, cambia solo eso'}.`}
 ${referencia ? `Sale de esta idea o referencia: léela con leer_nota en «${referencia}» y úsala como base (con mi voz, nunca frases literales de otros).\n` : ''}${estilo ? `Mi guía de estilo de stories (${ESTILO_STORIES}): síguela en todo, por encima de las reglas generales de abajo:\n"""\n${estilo.slice(0, 12_000)}\n"""\n` : ''}${ejemplos.length ? `Mis stories de ejemplo (míralas con Read para captar mi tono, cuánto texto pongo y cómo estructuro una secuencia): ${ejemplos.map((e) => e.ruta).join(', ')}\n` : ''}${indicaciones ? `Lo que quiero (manda sobre todo lo demás): ${String(indicaciones).slice(0, 1500)}\n` : ''}
 Cómo hacerlo:
-1. Lee _voz.md y CLAUDE.md (mi oferta, mi cliente) y escribe con MI voz.${p.fecha ? ` Mira con ver_estrategia qué stories tocan el ${p.fecha} y que encaje con eso${p.categoria ? ` (sobre todo con «${p.categoria}»)` : ''}.` : ''} Si hay una skill de stories en .claude/skills, síguela.
+1. Lee _voz.md y CLAUDE.md (mi oferta, mi cliente) y escribe con MI voz. Si hay una skill de stories en .claude/skills, síguela.
 2. Una secuencia de 3-7 stories con hilo: la 1 engancha, las del medio desarrollan con una idea por story, donde encaje una interacción (encuesta, caja de preguntas, quiz o deslizador) y la última cierra con un CTA claro.
 3. Textos cortos para leer en 3-5 segundos. Escribe cada story así:
 ## Story 1 · <tipo: texto, encuesta, pregunta, quiz, vídeo selfie, captura, enlace…>
@@ -112,7 +112,7 @@ ${g.texto ? `Su guion:\n"""\n${g.texto.slice(0, 8000)}\n"""\n` : ''}${p.caption 
 ${origen}
 ${estilo ? `Mi guía de estilo de stories (${ESTILO_STORIES}): síguela en todo (estructura, tono, longitud de los textos, stickers, CTA), por encima de las reglas generales de abajo:\n"""\n${estilo.slice(0, 12_000)}\n"""\n` : ''}${ejemplos.length ? `Mis stories de ejemplo (míralas con Read para captar mi tono, cuánto texto pongo y cómo estructuro una secuencia): ${ejemplos.map((e) => e.ruta).join(', ')}\n` : ''}${obj ? `Objetivo de la secuencia: ${obj}.\n` : ''}${pedido ? `Lo que quiero (manda sobre todo lo demás): ${pedido}\n` : ''}${r.guion.trim() ? `Guion actual (si pido un cambio concreto, cambia solo eso):\n"""\n${r.guion.slice(0, 8000)}\n"""\n` : ''}
 Cómo hacerlo:
-1. Lee _voz.md y CLAUDE.md (mi oferta, mi cliente) y escribe con MI voz. Mira con ver_estrategia qué stories tocan estos días por si encaja. Si hay una skill de stories en .claude/skills, síguela.
+1. Lee _voz.md y CLAUDE.md (mi oferta, mi cliente) y escribe con MI voz. Si hay una skill de stories en .claude/skills, síguela.
 2. ${r.cantidad} stories con hilo: la 1 engancha (que no pasen), las del medio desarrollan con una idea por story, al menos una lleva interacción (encuesta, caja de preguntas, quiz o deslizador) y la última cierra con un CTA claro (responder con una palabra clave, ir al post o al reel, o el enlace).
 3. Textos cortos para leer en 3-5 segundos. Escribe cada story así:
 ## Story 1 · <tipo: texto, encuesta, pregunta, quiz, vídeo selfie, captura, enlace…>
