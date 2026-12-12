@@ -683,7 +683,7 @@ export default function Frases({ proyecto = null }) {
       {editor && (() => { const E = EDITORES[editor.tipo]; return <E f={editor.f} plantilla={d.plantilla} cerrar={() => setEditor(null)} hacer={hacer} />; })()}
       {nota && <EditorNota f={nota.id ? nota : null} cerrar={() => setNota(null)} hacer={hacer} />}
       {chat && <EditorChat f={chat.id ? chat : null} cerrar={() => setChat(null)} hacer={hacer} />}
-      {aIg && <AInstagram ids={aIg} ig={d.instagram} cerrar={() => setAIg(null)} hacer={hacer} />}
+      {aIg && <AInstagram ids={aIg} lista={d.frases} ig={d.instagram} cerrar={() => setAIg(null)} hacer={hacer} />}
       {aPrueba && <APrueba ids={selHechas.map((f) => f.id)} cerrar={() => setAPrueba(false)} hacer={hacer} />}
     </div>
     </FondoChat.Provider>
@@ -692,15 +692,18 @@ export default function Frases({ proyecto = null }) {
 
 const manana = () => new Date(Date.now() + 86400_000).toLocaleDateString('sv-SE');
 // Publicar ya o programar en el feed de Instagram (la imagen tal cual, no como reel)
-function AInstagram({ ids, ig, cerrar, hacer }) {
+function AInstagram({ ids, lista = [], ig, cerrar, hacer }) {
   const [cuando, setCuando] = useState('programar');
+  const fichas = ids.map((id) => lista.find((f) => f.id === id)).filter(Boolean);
+  const [captions, setCaptions] = useState(() => Object.fromEntries(fichas.map((f) => [f.id, f.imagen?.caption || ''])));
+  const largo = Object.values(captions).some((c) => c.length > 2200);
   const [fecha, setFecha] = useState(manana());
   const [hora, setHora] = useState('10:00');
   const [enviando, setEnviando] = useState(false);
   const varias = ids.length > 1;
   const enviar = async () => {
     setEnviando(true);
-    const r = await hacer(() => api('/api/frases/instagram', { method: 'POST', body: { ids, cuando, fecha, hora } }), (x) => x?.aviso || (x.ahora ? `${x.n === 1 ? 'Publicándose' : `${x.n} publicándose`} en Instagram…` : `${x.n === 1 ? 'Programada' : `${x.n} programadas`} el ${x.fecha.slice(8)}/${x.fecha.slice(5, 7)} a partir de las ${x.hora}: la verás en el calendario.`));
+    const r = await hacer(() => api('/api/frases/instagram', { method: 'POST', body: { ids, cuando, fecha, hora, captions } }), (x) => x?.aviso || (x.ahora ? `${x.n === 1 ? 'Publicándose' : `${x.n} publicándose`} en Instagram…` : `${x.n === 1 ? 'Programada' : `${x.n} programadas`} el ${x.fecha.slice(8)}/${x.fecha.slice(5, 7)} a partir de las ${x.hora}: la verás en el calendario.`));
     setEnviando(false);
     if (r) cerrar();
   };
@@ -716,11 +719,17 @@ function AInstagram({ ids, ig, cerrar, hacer }) {
             <label className="mp-campo"><span className="label">{varias ? 'Desde las' : 'Hora'}</span><input className="campo" type="time" value={hora} onChange={(e) => setHora(e.target.value)} /></label>
           </div>
         )}
-        <small className="t-dim">Sale en el feed como post de imagen, con su caption.{varias && cuando === 'programar' ? ' La primera a esa hora y cada una de las demás una hora después.' : ''} Cuenta en tus publicaciones del día.</small>
+        {fichas.map((f, i) => (
+          <label key={f.id} className="mp-campo">
+            <span className="label">{fichas.length > 1 ? `Caption ${i + 1} · ${(f.texto || f.datos?.titulo || '').slice(0, 40) || 'imagen'}` : 'Caption'} <span className="t-dim">({(captions[f.id] || '').length}/2200)</span></span>
+            <textarea className="campo" rows={fichas.length > 1 ? 4 : 8} value={captions[f.id] || ''} onChange={(e) => setCaptions((c) => ({ ...c, [f.id]: e.target.value }))} placeholder="El texto que acompaña a la publicación…" />
+          </label>
+        ))}
+        <small className="t-dim">Sale en el feed como post de imagen, con este caption.{varias && cuando === 'programar' ? ' La primera a esa hora y cada una de las demás una hora después.' : ''} Cuenta en tus publicaciones del día.</small>
         {!ig && <small className="motor-err">Instagram no está conectado: {cuando === 'ahora' ? 'no se puede publicar ahora' : 'quedará en el calendario, pero no se publicará sola'}.</small>}
         <div className="motor-fila">
           <button className="btn btn-sec" onClick={cerrar}>Cancelar</button>
-          <button className="btn" disabled={enviando || (cuando === 'programar' && (!fecha || !hora))} onClick={enviar}><Icon name="check" size={14} />{cuando === 'ahora' ? 'Publicar ahora' : 'Programar'}</button>
+          <button className="btn" disabled={enviando || largo || (cuando === 'programar' && (!fecha || !hora))} onClick={enviar}><Icon name="check" size={14} />{cuando === 'ahora' ? 'Publicar ahora' : 'Programar'}</button>
         </div>
       </div>
     </Modal>

@@ -97,7 +97,7 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
   }
   const piezaDe = (id) => { if (!id) return null; try { return jarvis.leerPieza(id); } catch { return null; } };
   const enEngine = () => { try { return new Set(rows(db.prepare('SELECT pieza_id FROM rotacion_fondo WHERE pieza_id IS NOT NULL')).map((r) => r.pieza_id)); } catch { return new Set(); } };
-  const resumenPieza = (p) => (p ? { id: p.id, fecha: p.fecha || null, hora: p.hora || null, ig_estado: p.ig_estado || null, ig_prueba: p.ig_prueba || null, ig_permalink: p.ig_permalink || null, archivo: p.archivos?.[0] || null, archivos: p.archivos || [] } : null);
+  const resumenPieza = (p) => (p ? { id: p.id, caption: p.caption || '', fecha: p.fecha || null, hora: p.hora || null, ig_estado: p.ig_estado || null, ig_prueba: p.ig_prueba || null, ig_permalink: p.ig_permalink || null, archivo: p.archivos?.[0] || null, archivos: p.archivos || [] } : null);
   const datosDe = (f) => { try { return f.datos ? JSON.parse(f.datos) : null; } catch { return null; } };
   const ficha = (f, engine) => ({
     id: f.id, tipo: f.tipo || 'frase', datos: datosDe(f), texto: f.texto, estado: f.estado, error: f.error, proyecto_id: f.proyecto_id, creado: f.creado,
@@ -482,15 +482,23 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
       for (const a of l) if (!esJpg(a)) { try { archivos.borrar(a.path); } catch { /* ya no estaba */ } }
     } finally { rmSync(tmp, { recursive: true, force: true }); }
   }
-  async function aInstagram({ ids = [], cuando = 'programar', fecha = null, hora = null } = {}) {
+  async function aInstagram({ ids = [], cuando = 'programar', fecha = null, hora = null, captions = null } = {}) {
     const lista = (Array.isArray(ids) ? ids : [ids]).map((id) => hecha(id));
     if (!lista.length) throw new FrasesError('Elige al menos una imagen');
+    // El caption que escribes en la ventana (si lo cambias) es el que sale en Instagram
+    const cambios = captions && typeof captions === 'object' ? captions : {};
+    for (const f of lista) {
+      const c = cambios[f.id];
+      if (typeof c !== 'string') continue;
+      if (c.length > 2200) throw new FrasesError('El caption de Instagram admite como mucho 2.200 caracteres');
+    }
     if (lista.some((f) => piezaDe(f.pieza_id)?.ig_estado === 'publicado')) throw new FrasesError(lista.length > 1 ? 'Alguna de esas imágenes ya está publicada en Instagram' : 'Esa imagen ya está publicada en Instagram');
     if (cuando !== 'ahora') {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha || ''))) throw new FrasesError('Elige el día');
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(hora || ''))) throw new FrasesError('Elige la hora');
     }
     for (const f of lista) await aJpg(f);
+    for (const f of lista) if (typeof cambios[f.id] === 'string') jarvis.actualizarPieza(f.pieza_id, { caption: cambios[f.id].trim() });
     if (cuando === 'ahora') {
       if (!publicadorIg) throw new FrasesError('Instagram no está conectado');
       for (const f of lista) {

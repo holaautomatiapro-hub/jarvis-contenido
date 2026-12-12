@@ -137,8 +137,12 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     assert.equal(ig.n, 1);
     const pzIg = jarvis.leerPieza(hecha.imagen.id);
     assert.deepEqual([pzIg.fecha, pzIg.hora, marcadas], ['2026-12-20', '10:30', [hecha.imagen.id]]);
-    await frases.aInstagram({ ids: [f.id], cuando: 'ahora' });
+    assert.equal(frases.listar().frases.find((x) => x.id === f.id).imagen.caption, pzIg.caption, 'la ventana enseña el caption que tiene');
+    await assert.rejects(frases.aInstagram({ ids: [f.id], cuando: 'ahora', captions: { [f.id]: 'x'.repeat(2201) } }), /2.200/);
+    assert.deepEqual(yaPublicadas, [], 'con un caption demasiado largo no se publica');
+    await frases.aInstagram({ ids: [f.id], cuando: 'ahora', captions: { [f.id]: '  Mi caption para hoy  ' } });
     assert.deepEqual(yaPublicadas, [hecha.imagen.id]);
+    assert.equal(jarvis.leerPieza(hecha.imagen.id).caption, 'Mi caption para hoy', 'sale con el caption que escribiste');
     assert.equal(frases.listar().instagram, true);
     // El número de WhatsApp: solo cifras
     assert.equal(frases.ponerWhatsapp({ numero: '+34 600 11 22 33' }).whatsapp, '34600112233');
