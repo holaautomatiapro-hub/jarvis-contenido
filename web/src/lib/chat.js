@@ -113,7 +113,7 @@ export function htmlChat({ datos = {}, foto = null, fondo = null, contraste = 1,
     let cuerpo;
     if (tipo === 'audio') {
       const barras = onda(`${texto}|${b.duracion}|${b.hora}`).map((h) => `<i style="height:calc(${Math.round(h * 46)}px * var(--k))"></i>`).join('');
-      cuerpo = `${nom}<div class="au">${de === 'ellos' ? `<div class="au-yo">${avatar('au-av')}<b class="au-mic">${mic}</b></div>` : ''}<span class="au-play">${play}</span><div class="au-onda"><b class="au-punto"></b>${barras}<span class="au-dur">${esc(duracionAudio(b.duracion))}</span></div>${de === 'yo' ? `<div class="au-yo"><div class="au-av au-tu">${mic}</div></div>` : ''}</div>${texto ? `<div class="au-tr">${esc(texto)}</div>` : ''}${hora}`;
+      cuerpo = `${nom}<div class="au"><span class="au-play">${play}</span><div class="au-onda"><b class="au-punto"></b>${barras}<span class="au-dur">${esc(duracionAudio(b.duracion))}</span></div>${de === 'ellos' ? `<div class="au-yo">${avatar('au-av')}<b class="au-mic">${mic}</b></div>` : `<div class="au-yo"><div class="au-av au-tu">${mic}</div></div>`}</div>${texto ? `<div class="au-tr">${esc(texto)}</div>` : ''}${hora}`;
     } else if (tipo === 'foto') {
       const src = b.foto?.datos || b.foto?.url || '';
       cuerpo = `${nom}<div class="ft${b.difuminar ? ' borrosa' : ''}"><img src="${esc(src)}" alt="">${texto ? '' : `<span class="hora ft-hora">${esc(b.hora || '')}${de === 'yo' ? checks : ''}</span>`}</div>${texto ? `<div class="ft-pie"><span class="t">${esc(texto)}<i class="hueco${de === 'yo' ? ' yo' : ''}"></i></span></div>${hora}` : ''}`;
@@ -186,7 +186,6 @@ ${persona.difuminar ? `.av img,.au-av img{filter:blur(${px(9)});transform:scale(
 .b.yo .au-dur{color:${tt.h}}
 .au-tr{margin-top:${px(40)};font-size:${px(42)};line-height:${px(58)};white-space:pre-wrap;max-width:${px(640)}}
 .b.audio .hora{position:static;justify-content:flex-end;margin-top:${px(6)}}
-.b.audio:not(:has(.au-tr)) .hora{margin-top:${px(-26)}}
 /* Foto */
 .b.foto{padding:${px(7)};width:${px(660)}}
 .b.foto .nom{padding:0 ${px(16)}}
