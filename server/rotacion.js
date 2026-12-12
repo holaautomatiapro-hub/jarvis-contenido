@@ -935,11 +935,11 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     if (!instagram?.stories) throw new RotacionError('Instagram no está conectado');
     const { stories } = await instagram.stories();
     const nuevas = [];
-    let ya = 0, eliminadas = 0;
+    let ya = 0, eliminadas = 0, sinArchivo = 0;
     for (const s of stories) {
       if (db.prepare('SELECT 1 FROM rotacion_descartadas WHERE story_id = ?').get(String(s.id))) { ya++; eliminadas++; continue; }
       if (db.prepare('SELECT id FROM rotacion_fondo WHERE story_id = ?').get(String(s.id))) { ya++; continue; }
-      if (!s.media_url) continue;
+      if (!s.media_url) { sinArchivo++; continue; } // Instagram no da el archivo (p. ej. lleva música con derechos)
       const video = s.tipo === 'video';
       const r = await fetchImpl(s.media_url, { signal: AbortSignal.timeout(5 * 60_000) });
       if (!r.ok || !r.body) { log(`Story ${s.id}: Instagram respondió ${r.status}`); continue; }
@@ -951,9 +951,9 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const fo = anadir({ pieza_id: p.id, archivo: a, story_id: String(s.id) });
       if (fo) nuevas.push(fo.id);
     }
-    apuntar('stories', `${nuevas.length} nuevas, ${ya} ya estaban`);
+    apuntar('stories', `${nuevas.length} nuevas, ${ya} ya estaban${sinArchivo ? `, ${sinArchivo} que Instagram no deja descargar` : ''}`);
     alCambiar();
-    return { nuevas: nuevas.length, yaEstaban: ya, eliminadas };
+    return { nuevas: nuevas.length, yaEstaban: ya, eliminadas, sinArchivo };
   }
 
   // ---------- El plan de un día ----------

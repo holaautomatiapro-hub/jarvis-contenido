@@ -405,6 +405,12 @@ export function createInstagram({ db, vault, env = process.env, fetchImpl = fetc
     let data = [];
     try { ({ data = [] } = await g.get(`${c.igUserId}/stories`, { fields: 'id,media_type,media_url,permalink,timestamp,thumbnail_url' })); }
     catch (e) { throw Object.assign(new Error(`Instagram no ha dado las stories: ${e.message}`), { publico: true }); }
+    // A veces la lista no trae media_url (Meta lo quita, p. ej., si la story lleva música con derechos): se pide otra vez
+    // a cada story por separado, por si así sí lo da
+    for (const s of data) {
+      if (s.media_url) continue;
+      try { const r = await g.get(String(s.id), { fields: 'media_url' }); if (r?.media_url) s.media_url = r.media_url; } catch { /* sigue sin él */ }
+    }
     return {
       cuenta: c.username || null,
       stories: data.map((s) => ({ id: s.id, tipo: s.media_type === 'VIDEO' ? 'video' : 'imagen', media_url: s.media_url || null, miniatura: s.thumbnail_url || null, enlace: s.permalink || null, fecha: s.timestamp || null }))

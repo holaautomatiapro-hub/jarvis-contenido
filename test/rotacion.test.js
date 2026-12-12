@@ -1534,6 +1534,8 @@ test('«Revisar ahora» dice qué pasó con las stories, también si Instagram f
     const r = await falla.revision();
     assert.equal(r.stories.error, 'token caducado');
     const vacia = createRotacion({ db, jarvis, archivos, instagram: { stories: async () => ({ stories: [] }) }, dirAudios: path.join(dir, 'a') });
-    assert.deepEqual((await vacia.revision()).stories, { nuevas: 0, yaEstaban: 0, eliminadas: 0 });
+    assert.deepEqual((await vacia.revision()).stories, { nuevas: 0, yaEstaban: 0, eliminadas: 0, sinArchivo: 0 });
+    const sinVideo = createRotacion({ db, jarvis, archivos, instagram: { stories: async () => ({ stories: [{ id: 'X1', tipo: 'video', media_url: null }] }) }, dirAudios: path.join(dir, 'a') });
+    assert.equal((await sinVideo.revision()).stories.sinArchivo, 1, 'la story sin archivo se cuenta, no desaparece sin más');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
