@@ -429,7 +429,7 @@ function Proyecto({ p, d, cambiar, hacer, onBorrado }) {
           ))}
           {transcrito && (
             <div className="fr-proyecto">
-              <div className="label motor-sub">Frases de este vídeo (imágenes estilo tweet)</div>
+              <div className="label motor-sub">Piezas de este vídeo (posts, carrusel, nota y checklist)</div>
               <Frases proyecto={p.id} />
             </div>
           )}

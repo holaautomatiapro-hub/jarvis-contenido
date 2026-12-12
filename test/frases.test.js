@@ -99,7 +99,8 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     const motor = { palabras: () => ({ palabras: [[0, 1, 'Las'], [1, 2, 'personas'], [2, 3, 'compran']] }), firma: () => ({ quien: 'Jose', cierre: 'Comenta YA' }), programarPruebas: (o) => { programadas.push(o); return { n: o.piezas.length }; } };
     const rotacion = { anadirDeBiblioteca: (o) => { enEngine.push(o); return { anadidas: o.piezas.length }; }, audios: () => [], config: () => ({ segundosFoto: 2 }) };
     let pedido = '';
-    const redactar = async ({ prompt }) => { pedido = prompt; return '{"frases":[["Primera idea.","Remate."],["Segunda idea."]]}'; };
+    let respuesta = '{"frases":[["Primera idea.","Remate."],["Segunda idea."]]}';
+    const redactar = async ({ prompt }) => { pedido = prompt; return respuesta; };
     const marcadas = [];
     const yaPublicadas = [];
     const publicadorIg = { estado: () => ({ disponible: true }), marcar: (id) => marcadas.push(id), publicarAhora: (id) => yaPublicadas.push(id) };
@@ -175,6 +176,27 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     assert.deepEqual(frases.listar({ proyecto: 7 }).frases.map((x) => x.texto).sort(), ['Primera idea.\n\nRemate.', 'Segunda idea.']);
     frases.borrar(f.id);
     assert.equal(frases.listar().frases.length, 2);
+
+    // De un vídeo, varias piezas a la vez: posts, un carrusel resumen, una nota con lista y un checklist
+    const esperar = async () => { for (let i = 0; i < 50 && frases.listar().sacando.length; i++) await new Promise((ok) => setTimeout(ok, 20)); };
+    assert.throws(() => frases.sacarDeVideo(8, { formatos: [] }), /al menos un formato/);
+    respuesta = JSON.stringify({ frases: [['Idea A.']], carrusel: [['Gancho.'], ['Idea 1.'], ['Cierre.']], nota: { titulo: 'Lo práctico', cuerpo: '1. Uno\n2. Dos' }, checklist: { titulo: 'Esta semana', tareas: ['Grabar', 'Publicar'] } });
+    frases.sacarDeVideo(8, { n: 1, formatos: ['frase', 'carrusel', 'nota', 'recordatorios'] });
+    await esperar();
+    assert.match(pedido, /"carrusel"[\s\S]*"nota"[\s\S]*"checklist"/);
+    const de8 = frases.listar({ proyecto: 8 }).frases;
+    assert.deepEqual(de8.map((x) => x.tipo).sort(), ['carrusel', 'frase', 'nota', 'recordatorios']);
+    assert.deepEqual(de8.find((x) => x.tipo === 'carrusel').datos.laminas, ['Gancho.', 'Idea 1.', 'Cierre.']);
+    assert.equal(de8.find((x) => x.tipo === 'recordatorios').datos.cuerpo, '[ ] Grabar\n[ ] Publicar');
+    assert.ok(de8.every((x) => x.estado === 'borrador'), 'todo por validar');
+    // Un testimonio: citas firmadas por el cliente y el carrusel antes / después; nada de notas ni checklists
+    respuesta = JSON.stringify({ frases: [['«Me ha agendado 7 llamadas.»', '— Ángel']], carrusel: [['De 0 a 7 llamadas.'], ['Cierre.']], nota: { titulo: 'No', cuerpo: '1. No' } });
+    frases.sacarDeVideo(9, { n: 1, formatos: ['frase', 'carrusel', 'nota'], cliente: 'Ángel' });
+    await esperar();
+    assert.match(pedido, /testimonio de Ángel[\s\S]*— Ángel[\s\S]*SOLO las cifras/);
+    assert.doesNotMatch(pedido, /"nota"/);
+    assert.deepEqual(frases.listar({ proyecto: 9 }).frases.map((x) => x.tipo).sort(), ['carrusel', 'frase']);
+    for (const x of [...de8, ...frases.listar({ proyecto: 9 }).frases]) frases.borrar(x.id);
 
     // Un chat estilo WhatsApp: la persona con su foto, sus mensajes y los tuyos → imagen 1080×1080
     assert.throws(() => frases.crear({ tipo: 'chat', datos: { persona: { nombre: '' }, burbujas: [{ texto: 'a' }] } }), /nombre de la persona/);
