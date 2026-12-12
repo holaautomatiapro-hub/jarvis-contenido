@@ -584,7 +584,11 @@ export default function Frases({ proyecto = null }) {
   const [nueva, setNueva] = useState('');
   const [elegidas, setElegidas] = useState([]);
   const [aPrueba, setAPrueba] = useState(false);
-  const [cuantas, setCuantas] = useState(6);
+  const [cuantas, setCuantas] = useState(4);
+  // Qué sacar del vídeo y si es un testimonio (con el nombre del cliente)
+  const [formatos, setFormatos] = useState(['frase', 'carrusel', 'nota', 'recordatorios']);
+  const [cliente, setCliente] = useState('');
+  const [esTestimonio, setEsTestimonio] = useState(false);
   const [grande, setGrande] = useState(null);
   const [chat, setChat] = useState(null); // {} para uno nuevo, o la ficha del que se edita
   const [nota, setNota] = useState(null);
@@ -595,7 +599,7 @@ export default function Frases({ proyecto = null }) {
     try { const r = await fn(); if (ok) setAviso({ tipo: 'ok', texto: typeof ok === 'function' ? ok(r) : ok }); recargar(); return r || true; } catch (e) { setAviso({ tipo: 'error', texto: e.message }); return null; }
   };
   if (!d) return <div className="panel panel-pad vacio">{error ? `No se han podido cargar las frases: ${error}` : 'Cargando…'}</div>;
-  const lista = d.frases.filter((f) => (f.tipo || 'frase') === seccion);
+  const lista = proyecto ? d.frases : d.frases.filter((f) => (f.tipo || 'frase') === seccion);
   const cambiar = (id) => { setSeccion(id); setElegidas([]); setAviso(null); try { localStorage.setItem('frases_seccion', id); } catch { /* sin almacenamiento */ } };
   const cuantasDe = (id) => d.frases.filter((f) => (f.tipo || 'frase') === id).length;
   const sacando = proyecto && d.sacando.includes(Number(proyecto));
@@ -651,15 +655,31 @@ export default function Frases({ proyecto = null }) {
       {!proyecto && ['frase', 'carrusel', 'comentarios'].includes(seccion) && <Plantilla p={d.plantilla} hacer={hacer} />}
       {!proyecto && seccion === 'chat' && <FondoChatAjuste claro={d.fondoChat} oscuro={d.fondoChatOscuro} hacer={hacer} />}
       <div className="panel panel-pad fr-nueva">
-        {proyecto ? (
-          <div className="me-fila">
-            <button className="btn" disabled={sacando} onClick={() => hacer(() => api(`/api/motor/proyectos/${proyecto}/frases`, { method: 'POST', body: { n: cuantas } }), 'JARVIS está sacando las frases de lo que dices en el vídeo. Aparecerán aquí, por validar.')}>
-              <Icon name="sparkle" size={14} />{sacando ? 'Sacando frases…' : 'Sacar frases del vídeo'}
-            </button>
-            <label className="me-fila fr-cuantas"><span className="t-dim">Cuántas</span><input className="campo" type="number" min={1} max={12} value={cuantas} onChange={(e) => setCuantas(Number(e.target.value))} /></label>
-            <small className="t-dim">La cabecera (foto, nombre y usuario) se cambia en Laboratorio → Frases.</small>
-          </div>
-        ) : seccion === 'chat' ? (
+        {proyecto ? (() => {
+          const opciones = esTestimonio
+            ? [['frase', 'Citas suyas (posts)'], ['carrusel', 'Carrusel antes / después']]
+            : [['frase', 'Posts estilo tweet'], ['carrusel', 'Carrusel resumen'], ['nota', 'Nota iPhone'], ['recordatorios', 'Checklist']];
+          const elegidos = formatos.filter((x) => opciones.some(([id]) => id === x));
+          const conmutar = (id) => setFormatos((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
+          const pedir = () => hacer(() => api(`/api/motor/proyectos/${proyecto}/frases`, { method: 'POST', body: { n: cuantas, formatos: elegidos, cliente: esTestimonio ? cliente : '' } }), 'JARVIS está sacando las piezas de lo que se dice en el vídeo. Aparecerán aquí, por validar.');
+          return (
+            <>
+              <div className="seg fr-modo">
+                <button type="button" className={!esTestimonio ? 'on' : ''} onClick={() => setEsTestimonio(false)}>Tu contenido</button>
+                <button type="button" className={esTestimonio ? 'on' : ''} onClick={() => setEsTestimonio(true)}>Testimonio de un cliente</button>
+              </div>
+              {esTestimonio && <label className="mp-campo" style={{ maxWidth: 420 }}><span className="label">Nombre del cliente (sale firmando sus citas)</span><input className="campo" value={cliente} maxLength={40} placeholder="Ángel, coach de fitness" onChange={(e) => setCliente(e.target.value)} /></label>}
+              <div className="me-fila">
+                {opciones.map(([id, n]) => <label key={id} className="lab-check"><input type="checkbox" checked={formatos.includes(id)} onChange={() => conmutar(id)} /><span>{n}</span></label>)}
+                {formatos.includes('frase') && <label className="me-fila fr-cuantas"><span className="t-dim">{esTestimonio ? 'Citas' : 'Posts'}</span><input className="campo" type="number" min={1} max={12} value={cuantas} onChange={(e) => setCuantas(Number(e.target.value))} /></label>}
+              </div>
+              <div className="me-fila">
+                <button className="btn" disabled={sacando || !elegidos.length || (esTestimonio && !cliente.trim())} onClick={pedir}><Icon name="sparkle" size={14} />{sacando ? 'Sacando…' : 'Sacar del vídeo'}</button>
+                <small className="t-dim">{esTestimonio ? 'Solo con lo que dice el cliente en el vídeo: JARVIS no inventa cifras. Publícalo con su permiso.' : 'La cabecera (foto, nombre y usuario) se cambia en Laboratorio → Frases.'}</small>
+              </div>
+            </>
+          );
+        })() : seccion === 'chat' ? (
           <div className="me-fila">
             <button className="btn" onClick={() => setChat({})}><Icon name="plus" size={14} />Nuevo chat</button>
             <small className="t-dim">Un testimonio estilo WhatsApp: el nombre y la foto (o la inicial) de la persona, sus mensajes y los tuyos, con su hora.</small>
@@ -695,7 +715,7 @@ export default function Frases({ proyecto = null }) {
           {!proyecto && !d.whatsappDirecto && <button type="button" className="link-btn" title="El número al que te mandas las imágenes por WhatsApp" onClick={() => numeroWhatsapp(true)}>{d.whatsapp ? `WhatsApp: +${d.whatsapp}` : 'Poner tu WhatsApp'}</button>}
         </div>
       )}
-      {!lista.length ? <div className="panel panel-pad vacio">{proyecto ? 'Aún no hay frases de este vídeo.' : SECCIONES.find((x) => x.id === seccion).vacio}</div> : (
+      {!lista.length ? <div className="panel panel-pad vacio">{proyecto ? 'Aún no hay piezas de este vídeo.' : SECCIONES.find((x) => x.id === seccion).vacio}</div> : (
         <div className="fr-lista">
           {lista.map((f) => <Frase key={f.id} f={f} plantilla={d.plantilla} elegida={elegidas.includes(f.id)} marcar={() => marcar(f.id)} hacer={hacer} whatsapp={() => whatsapp(f)} aInstagram={() => setAIg([f.id])} ampliar={() => setGrande(f.id)} editarChat={() => (EDITORES[f.tipo] ? setEditor({ tipo: f.tipo, f }) : f.tipo === 'nota' ? setNota(f) : setChat(f))} />)}
         </div>
