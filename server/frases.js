@@ -148,7 +148,11 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     const tema = temaChat(d);
     const base = TEMAS_CHAT[tema];
     const colores = Object.fromEntries(Object.keys(base).map((k) => [k, esColor(d.colores?.[k]) ? d.colores[k].toLowerCase() : base[k]]));
-    const datos = { persona: { nombre, foto: f ? { path: f.path, url: f.url, nombre: f.nombre, mime: f.mime } : null, difuminar: Boolean(f && d.persona?.difuminar) }, burbujas, colores, tema };
+    // Tu foto en este chat (para tus notas de voz); sin ella se usa la de tu cabecera de Post Instagram
+    const mf = d.yo?.foto || null;
+    if (mf && (!/^image\//.test(String(mf.mime || '')) || !mf.path || !archivos.existe(mf.path))) throw new FrasesError('Tu foto tiene que ser una imagen subida');
+    const yo = mf ? { foto: { path: mf.path, url: mf.url, nombre: mf.nombre, mime: mf.mime } } : null;
+    const datos = { persona: { nombre, foto: f ? { path: f.path, url: f.url, nombre: f.nombre, mime: f.mime } : null, difuminar: Boolean(f && d.persona?.difuminar) }, ...(yo ? { yo } : {}), burbujas, colores, tema };
     const suyos = burbujas.filter((b) => b.de === 'ellos' && b.texto).map((b) => b.texto);
     return { datos, texto: `${nombre}: ${(suyos.length ? suyos : burbujas.map((b) => b.texto || (b.tipo === 'audio' ? 'nota de voz' : b.tipo === 'foto' ? 'foto' : '')).filter(Boolean)).join(' ')}`.slice(0, MAX_TEXTO) };
   }
@@ -280,7 +284,7 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     if (f.tipo === 'chat') {
       // Las fotos de los mensajes, dentro de la página (el navegador del servidor no entra en la biblioteca)
       const conFotos = { ...d, burbujas: (d.burbujas || []).map((b) => (b.foto ? { ...b, foto: { datos: enLinea(b.foto) } } : b)) };
-      return [{ w: LADO_CHAT, h: LADO_CHAT, html: htmlChat({ datos: conFotos, foto: enLinea(d.persona?.foto), miFoto: avatar, fondo: enLinea(fondoChat(temaChat(d))), contraste: fondoChat(temaChat(d))?.contraste, fuentes }) }];
+      return [{ w: LADO_CHAT, h: LADO_CHAT, html: htmlChat({ datos: conFotos, foto: enLinea(d.persona?.foto), miFoto: enLinea(d.yo?.foto) || avatar, fondo: enLinea(fondoChat(temaChat(d))), contraste: fondoChat(temaChat(d))?.contraste, fuentes }) }];
     }
     if (f.tipo === 'nota') return [{ w: ANCHO_NOTA, h: ALTO_NOTA, html: htmlNota({ datos: d, fuentes }) }];
     if (f.tipo === 'carrusel') return (d.laminas || []).map((t) => ({ w: ANCHO_FRASE, h: ALTO_FRASE, html: htmlFrase({ plantilla: p, texto: t, avatar, fuentes }) }));

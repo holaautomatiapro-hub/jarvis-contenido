@@ -49,6 +49,11 @@ test('frases: los párrafos y lo que devuelve JARVIS', () => {
   assert.ok(av.includes('class="ft borrosa"><img src="/f.jpg"'), 'la foto, difuminada');
   assert.equal((av.match(/class="b yo foto/g) || []).length, 1, 'la foto sin subir no sale');
   assert.equal(av, htmlChat({ datos: { persona: { nombre: 'Laura' }, burbujas: [{ de: 'ellos', tipo: 'audio', duracion: '38', texto: 'Tres llamadas <ya>', hora: '21:14' }, { de: 'ellos', tipo: 'audio', hora: '21:15' }, { de: 'yo', tipo: 'foto', foto: { url: '/f.jpg' }, difuminar: true, hora: '21:16' }, { de: 'yo', tipo: 'foto', foto: null, hora: '21:17' }] } }), 'la misma onda en la vista previa y en la imagen');
+  // Tu foto en tus notas de voz: la del chat, si no la que llega (tu cabecera); su difuminado no te difumina a ti
+  const voz = (d, x = {}) => htmlChat({ datos: { persona: { nombre: 'Laura', foto: { url: '/ella.jpg' }, difuminar: true }, burbujas: [{ de: 'yo', tipo: 'audio', duracion: '12', hora: '9:00' }], ...d }, ...x });
+  assert.ok(voz({}, { miFoto: '/cabecera.jpg' }).includes('<img src="/cabecera.jpg"'), 'sin foto en el chat, la de tu cabecera');
+  assert.ok(voz({ yo: { foto: { url: '/yo.jpg' } } }).includes('<img src="/yo.jpg"'), 'la foto que pones en el chat');
+  assert.ok(!/\.b\.yo \.au-av img\{filter:blur/.test(voz({ yo: { foto: { url: '/yo.jpg' } } })), 'difuminar su foto no difumina la tuya');
   assert.ok(c.includes('<svg class="fondo"') && !c.includes('<img class="fondo"'), 'sin fondo propio, los garabatos');
   const conFondo = htmlChat({ fondo: 'data:image/png;base64,AAA', datos: { persona: { nombre: 'A' }, burbujas: [{ de: 'ellos', texto: 'x' }] } });
   assert.ok(conFondo.includes('<img class="fondo" src="data:image/png;base64,AAA"') && !conFondo.includes('<svg class="fondo"'), 'con fondo propio, tu imagen');

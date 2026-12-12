@@ -35,7 +35,7 @@ export function VistaChat({ datos, ancho = 270, onClick }) {
   const fuentes = useFuentes();
   const fondos = useContext(FondoChat);
   const f = fondos?.[temaChat(datos)] || null;
-  const miFoto = fondos?.miFoto || null;
+  const miFoto = datos?.yo?.foto?.url || fondos?.miFoto || null;
   const html = useMemo(() => htmlChat({ datos, miFoto, fondo: f?.url || null, contraste: f?.contraste, fuentes }), [datos, miFoto, f, fuentes]);
   return <VistaHtml html={html} w={LADO_CHAT} h={LADO_CHAT} ancho={ancho} onClick={onClick} />;
 }
@@ -334,6 +334,13 @@ function EditorChat({ f = null, cerrar, hacer }) {
     const ult = x.burbujas[x.burbujas.length - 1];
     return { ...x, burbujas: [...x.burbujas, { de, texto: '', hora: ult?.hora || '', reacciones: '' }] };
   });
+  const refYo = useRef(null);
+  const [subiendoYo, setSubiendoYo] = useState(false);
+  const yo = (c) => setD((x) => ({ ...x, yo: { ...(x.yo || {}), ...c } }));
+  const subirYo = async (file) => {
+    setSubiendoYo(true);
+    try { const a = await subirArchivo(file); yo({ foto: a }); } catch (e) { window.alert(e.message); } finally { setSubiendoYo(false); if (refYo.current) refYo.current.value = ''; }
+  };
   const subir = async (file) => {
     setSubiendo(true);
     try { const a = await subirArchivo(file); persona({ foto: a }); } catch (e) { window.alert(e.message); } finally { setSubiendo(false); if (ref.current) ref.current.value = ''; }
@@ -364,6 +371,19 @@ function EditorChat({ f = null, cerrar, hacer }) {
             <label className="mp-campo"><span className="label">Nombre</span><input className="campo" value={d.persona.nombre} maxLength={40} placeholder="Agustin coach" onChange={(e) => persona({ nombre: e.target.value })} /></label>
             {d.persona.foto && <label className="lab-check"><input type="checkbox" checked={Boolean(d.persona.difuminar)} onChange={(e) => persona({ difuminar: e.target.checked })} /><span>Difuminar su foto</span></label>}
             {d.persona.foto && <button type="button" className="link-btn" onClick={() => persona({ foto: null, difuminar: false })}>Quitar la foto</button>}
+          </div>
+          <span className="label">Tú</span>
+          <div className="me-fila">
+            <button type="button" className="fr-avatar" onClick={() => refYo.current?.click()} title="Tu foto en tus notas de voz (si no, la de tu cabecera de Post Instagram)">
+              {d.yo?.foto?.url ? <img src={d.yo.foto.url} alt="" /> : <Icon name="plus" />}
+              <small>{subiendoYo ? 'Subiendo…' : 'Tu foto'}</small>
+            </button>
+            <input ref={refYo} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && subirYo(e.target.files[0])} />
+            {d.yo?.foto
+              ? <>
+                <button type="button" className="link-btn" onClick={() => setD((x) => { const { yo: _, ...resto } = x; return resto; })}>Quitar la foto</button>
+              </>
+              : <small className="t-dim">Sale en tus notas de voz. Si no pones una, se usa la de tu cabecera de Post Instagram.</small>}
           </div>
           <span className="label">Modo</span>
           <div className="seg fr-modo">
