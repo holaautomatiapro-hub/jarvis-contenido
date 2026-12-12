@@ -1635,7 +1635,10 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
             const fallos = [];
             if (!revision.abre) fallos.push('el archivo no se abre');
             if (revision.abre && revision.tamano !== '1080x1920') fallos.push(`sale a ${revision.tamano}`);
-            if (revision.abre && Math.abs(revision.duracion - revision.esperado) > 0.4) fallos.push(`dura ${revision.duracion} s y debería durar ${revision.esperado} s`);
+            // Cada corte se ajusta a fotogramas (1/30 s): con muchos cortes se suma algo más de medio segundo sin que
+            // falte ni sobre nada del vídeo
+            const cortes = (partes || []).reduce((n, x) => n + (x.trozos?.length || 1), 0);
+            if (revision.abre && Math.abs(revision.duracion - revision.esperado) > 0.4 + cortes / 30) fallos.push(`dura ${revision.duracion} s y debería durar ${revision.esperado} s`);
             if (metrica && revision.tituloHasta > Math.min(1900, (rec?.tituloEstilo || p.titulo_estilo).y + ALTO_TITULO) + 2) fallos.push('el título no cabe donde lo has puesto');
             if (fallos.length) throw new MotorError(`Revisión: ${fallos.join(', ')}`);
             const base = v.nombre || `${p.nombre}-${v.hook >= 0 ? `h${v.hook + 1}` : 'sinhook'}-${v.cuerpo}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -1680,6 +1683,12 @@ export function createMotor({ db, jarvis, archivos, publicadorIg = null, rotacio
       guardar(p.id, { estado: 'listo' });
     }
     // Los vídeos a medias (de cualquier grabación, aunque la grabación ya no diga «montando»)
+    // Los que dieron error solo por la revisión de la duración, que era demasiado estricta con muchos cortes: se
+    // vuelven a montar una vez
+    if (!aj.leer('motor_duracion_v1')) {
+      aj.guardar('motor_duracion_v1', true);
+      db.prepare("UPDATE motor_versiones SET estado = 'pendiente', error = NULL WHERE estado = 'error' AND error LIKE 'Revisión: dura % s y debería durar % s'").run();
+    }
     const porProyecto = new Map();
     for (const v of rows(db.prepare("SELECT id, proyecto_id FROM motor_versiones WHERE estado IN ('montando', 'pendiente') ORDER BY id"))) {
       if (enMarcha.has(`v${v.proyecto_id}`)) continue;

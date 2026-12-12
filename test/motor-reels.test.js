@@ -908,12 +908,17 @@ test('al reiniciar JARVIS a mitad de trabajo: los vídeos a medias se retoman y 
     db.prepare("UPDATE motor_proyectos SET estado = 'transcribiendo' WHERE id = ?").run(t.id);
     const v1 = db.prepare("INSERT INTO motor_versiones (proyecto_id, hook, cuerpo, estado) VALUES (?, -1, 'clip', 'montando')").run(a.id).lastInsertRowid;
     const v2 = db.prepare("INSERT INTO motor_versiones (proyecto_id, hook, cuerpo, estado) VALUES (?, -1, 'clip', 'pendiente')").run(a.id).lastInsertRowid;
+    // Los que fallaron solo por la duración (revisión demasiado estricta) se vuelven a montar; otro error, no
+    const v3 = db.prepare("INSERT INTO motor_versiones (proyecto_id, hook, cuerpo, estado, error) VALUES (?, -1, 'clip', 'error', 'Revisión: dura 168.37 s y debería durar 167.84 s')").run(a.id).lastInsertRowid;
+    const v4 = db.prepare("INSERT INTO motor_versiones (proyecto_id, hook, cuerpo, estado, error) VALUES (?, -1, 'clip', 'error', 'Revisión: sale a 720x1280')").run(a.id).lastInsertRowid;
     const r = motor.reanudar();
-    assert.deepEqual([r.montajes, r.cortados], [2, 1]);
+    assert.deepEqual([r.montajes, r.cortados], [3, 1]);
+    assert.equal(db.prepare('SELECT error FROM motor_versiones WHERE id = ?').get(v4).error, 'Revisión: sale a 720x1280');
+    assert.equal(motor.reanudar().montajes, 0, 'solo una vez');
     assert.match(motor.proyecto(t.id).error, /Transcribir/);
     // Sin vídeo que montar, el montaje falla: los vídeos acaban en error (no «en espera» para siempre)
     for (let i = 0; i < 50 && db.prepare("SELECT COUNT(*) n FROM motor_versiones WHERE estado IN ('pendiente', 'montando')").get().n; i++) await new Promise((ok) => setTimeout(ok, 50));
-    assert.deepEqual([v1, v2].map((id) => db.prepare('SELECT estado FROM motor_versiones WHERE id = ?').get(id).estado), ['error', 'error']);
+    assert.deepEqual([v1, v2, v3].map((id) => db.prepare('SELECT estado FROM motor_versiones WHERE id = ?').get(id).estado), ['error', 'error', 'error']);
     assert.notEqual(motor.proyecto(a.id).estado, 'creando');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

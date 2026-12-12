@@ -26,9 +26,10 @@ function Chip({ clase, cliente, persona, contenido }) {
 function textoStories(st) {
   if (!st) return 'Stories: no se han traído.';
   if (st.error) return `Stories: no se han podido traer (${st.error}).`;
-  const total = (st.nuevas || 0) + (st.yaEstaban || 0);
+  const total = (st.nuevas || 0) + (st.yaEstaban || 0) + (st.sinArchivo || 0);
   if (!total) return 'Instagram no tiene ninguna story publicada ahora mismo (solo da las de las últimas 24 h).';
-  return `Stories: ${st.nuevas} nuevas${st.yaEstaban ? `, ${st.yaEstaban} ya estaban${st.eliminadas ? ` (${st.eliminadas} las eliminaste antes y no se vuelven a traer)` : ''}` : ''}.`;
+  const sin = st.sinArchivo ? ` ${st.sinArchivo === 1 ? '1 story no se ha podido traer' : `${st.sinArchivo} stories no se han podido traer`}: Instagram no deja descargar su archivo (suele pasar cuando llevan música de Instagram). Súbelas tú a Contenido si las quieres en el Engine.` : '';
+  return `Stories: ${st.nuevas} nuevas${st.yaEstaban ? `, ${st.yaEstaban} ya estaban${st.eliminadas ? ` (${st.eliminadas} las eliminaste antes y no se vuelven a traer)` : ''}` : ''}.${sin}`;
 }
 
 export default function Rotacion() {
