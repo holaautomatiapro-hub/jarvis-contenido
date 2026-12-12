@@ -22,6 +22,15 @@ function Chip({ clase, cliente, persona, contenido }) {
   return <span className="rot-chip" style={{ '--c': clase === 'foto' ? '#f59e0b' : '#3d8bff' }} title="JARVIS aún no ha mirado de qué tipo es">{clase === 'foto' ? 'Foto' : 'Vídeo'}</span>;
 }
 
+// Qué pasó al traer las stories en una revisión
+function textoStories(st) {
+  if (!st) return 'Stories: no se han traído.';
+  if (st.error) return `Stories: no se han podido traer (${st.error}).`;
+  const total = (st.nuevas || 0) + (st.yaEstaban || 0);
+  if (!total) return 'Instagram no tiene ninguna story publicada ahora mismo (solo da las de las últimas 24 h).';
+  return `Stories: ${st.nuevas} nuevas${st.yaEstaban ? `, ${st.yaEstaban} ya estaban${st.eliminadas ? ` (${st.eliminadas} las eliminaste antes y no se vuelven a traer)` : ''}` : ''}.`;
+}
+
 export default function Rotacion() {
   const [d, recargar, error] = useRecurso('/api/rotacion', null);
   const [aviso, setAviso] = useState(null);
@@ -137,7 +146,7 @@ function Contenedores({ d, hacer }) {
         <span className="label">Contenedores del día</span>
         <small className="t-dim">Hoy a las <b>{a.ingesta}</b> {a.activa ? '' : '(con el Engine en marcha) '}pasa todo lo clasificado ({clasificadas}) al contenedor de publicación{d.libres != null ? ` · ${d.libres} huecos libres en los ${a.porDelante} días por delante` : ''}</small>
         <small className="t-dim">Revisiones: <b>{(d.revisiones || []).join(' · ') || 'ninguna'}</b>{d.proximaRevision ? ` (la próxima, a las ${d.proximaRevision})` : ''}: traen las stories y añaden las de hoy, lo nuevo y lo publicado hoy.</small>
-        <button className="btn" disabled={d.trabajando} onClick={() => hacer(() => api('/api/rotacion/revisar', { method: 'POST' }), 'Revisado: stories de hoy, lo nuevo sin programar y lo publicado hoy, en sus contenedores.')}>Revisar ahora</button>
+        <button className="btn" disabled={d.trabajando} onClick={() => hacer(() => api('/api/rotacion/revisar', { method: 'POST' }), (r) => `Revisado. ${textoStories(r?.stories)} Lo nuevo sin programar y lo publicado hoy, en sus contenedores.`)}>Revisar ahora</button>
       </div>
       <div className="rot-flujo">
         <div className="rot-clasif">

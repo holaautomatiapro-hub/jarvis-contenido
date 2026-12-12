@@ -285,7 +285,9 @@ test('las stories entran directas al Engine, sin clasificar; las eliminadas no s
     const s1 = rot.fondo().find((f) => f.story_id === 'S1');
     rot.eliminarFondo(s1.id);
     assert.ok(!jarvis.listarPiezas().some((p) => p.origen_ref === 'story:S1'));
-    assert.equal((await rot.ingerir()).nuevas, 0, 'la eliminada no se vuelve a bajar');
+    const r3 = await rot.ingerir();
+    assert.equal(r3.nuevas, 0, 'la eliminada no se vuelve a bajar');
+    assert.equal(r3.eliminadas, 1, 'y se cuenta aparte, para decírtelo');
     // Al actualizar: lo que se quedó «Por decidir» por su tipo entra en el Engine (una vez)
     const s2 = rot.fondo().find((f) => f.story_id === 'S2');
     db.prepare('UPDATE rotacion_fondo SET activa = 0, revisar = 1 WHERE id = ?').run(s2.id);
@@ -1519,5 +1521,19 @@ test('una vez: los vídeos de fotos ya programados se rehacen con los huecos en 
     rot.ponerAjustes({ activa: true });
     await rot.revisar();
     assert.equal(JSON.parse(db.prepare("SELECT valor FROM ajustes WHERE clave = 'rotacion_fotos_negro_v1'").get().valor), true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('«Revisar ahora» dice qué pasó con las stories, también si Instagram falla', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-rotacion-'));
+  try {
+    const db = openDb(':memory:');
+    const jarvis = createJarvis({ db, vault: createVault(path.join(dir, 'V')) });
+    const archivos = createArchivos({ dir: path.join(dir, 'contenido') });
+    const falla = createRotacion({ db, jarvis, archivos, instagram: { stories: async () => { throw new Error('token caducado'); } }, dirAudios: path.join(dir, 'a') });
+    const r = await falla.revision();
+    assert.equal(r.stories.error, 'token caducado');
+    const vacia = createRotacion({ db, jarvis, archivos, instagram: { stories: async () => ({ stories: [] }) }, dirAudios: path.join(dir, 'a') });
+    assert.deepEqual((await vacia.revision()).stories, { nuevas: 0, yaEstaban: 0, eliminadas: 0 });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

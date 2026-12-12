@@ -50,42 +50,29 @@ export function leerFrases(respuesta) {
 }
 
 // Sacar de un vídeo varias piezas a la vez: posts estilo tweet, un carrusel que lo resume, una nota de iPhone con lista
-// y un checklist (Recordatorios). Con un testimonio (cliente), sus frases citadas con su nombre y un carrusel
-// «antes / después» solo con lo que dice él: nada inventado.
+// y un checklist (Recordatorios)
 export const FORMATOS_VIDEO = ['frase', 'carrusel', 'nota', 'recordatorios'];
-export const FORMATOS_TESTIMONIO = ['frase', 'carrusel'];
-export function promptPiezas({ transcripcion, formatos = ['frase'], n = 4, quien = '', evitar = [], cliente = '' }) {
+export function promptPiezas({ transcripcion, formatos = ['frase'], n = 4, quien = '', evitar = [] }) {
   const t = String(transcripcion).slice(0, 9000);
   const pide = [];
   const forma = [];
-  if (cliente) {
-    if (formatos.includes('frase')) {
-      pide.push(`- "frases": ${n} citas de ${cliente}, con sus propias palabras del vídeo (puedes quitar muletillas y repeticiones, pero no cambies lo que dice, ni cifras, ni el sentido). Cada una, 1 a 3 párrafos cortos (como mucho 45 palabras en total); el último párrafo es exactamente "— ${cliente}". Elige lo que más vende: resultados concretos, el cambio que ha notado, lo que le sorprendió.`);
-      forma.push('"frases":[["«cita»","— nombre"]]');
-    }
-    if (formatos.includes('carrusel')) {
-      pide.push(`- "carrusel": un carrusel de 5 a 7 láminas «antes / después» del caso de ${cliente}: gancho con su resultado, cómo estaba antes, qué cambió, sus resultados (SOLO las cifras y hechos que dice en el vídeo; si no da cifras, no pongas ninguna) y una última lámina de cierre que invite a escribirte, sin hashtags. Cada lámina, 1 a 3 párrafos cortos, como mucho 40 palabras.`);
-      forma.push('"carrusel":[["párrafo 1","párrafo 2"],["párrafo 1"]]');
-    }
-  } else {
-    if (formatos.includes('frase')) {
-      pide.push(`- "frases": ${n} frases para publicar como imagen estilo tweet: una idea fuerte cada una, dicha como la diría quien habla (directa, en segunda persona, sin rodeos); 1 a 3 párrafos cortos, como mucho 45 palabras; el último remata la idea; todas distintas.`);
-      forma.push('"frases":[["párrafo 1","párrafo 2"],["párrafo 1"]]');
-    }
-    if (formatos.includes('carrusel')) {
-      pide.push('- "carrusel": un carrusel de 5 a 7 láminas que resuma el vídeo: lámina 1, el gancho (la promesa o el problema); en medio, una idea por lámina en el orden del vídeo; la última, el remate y una invitación a escribirte. Cada lámina, 1 a 3 párrafos cortos, como mucho 40 palabras.');
-      forma.push('"carrusel":[["párrafo 1","párrafo 2"],["párrafo 1"]]');
-    }
-    if (formatos.includes('nota')) {
-      pide.push('- "nota": una nota de iPhone con lo práctico del vídeo: "titulo" corto (como mucho 10 palabras) y "cuerpo" con una lista numerada ("1. …" cada línea, de 3 a 7 puntos, como mucho 15 palabras cada uno) y, si encaja, una línea en blanco y una frase final que remate.');
-      forma.push('"nota":{"titulo":"…","cuerpo":"1. …\\n2. …\\n\\nRemate"}');
-    }
-    if (formatos.includes('recordatorios')) {
-      pide.push('- "checklist": una lista de tareas sacada del vídeo, como la tendría quien aplica lo que dice: "titulo" corto y "tareas" (de 4 a 7, como mucho 10 palabras cada una, empezando por un verbo).');
-      forma.push('"checklist":{"titulo":"…","tareas":["…","…"]}');
-    }
+  if (formatos.includes('frase')) {
+    pide.push(`- "frases": ${n} frases para publicar como imagen estilo tweet: una idea fuerte cada una, dicha como la diría quien habla (directa, en segunda persona, sin rodeos); 1 a 3 párrafos cortos, como mucho 45 palabras; el último remata la idea; todas distintas.`);
+    forma.push('"frases":[["párrafo 1","párrafo 2"],["párrafo 1"]]');
   }
-  return `A partir de lo que se dice en este vídeo${quien ? ` (de ${quien})` : ''}${cliente ? `, un testimonio de ${cliente}` : ''}, prepara piezas para Instagram:
+  if (formatos.includes('carrusel')) {
+    pide.push('- "carrusel": un carrusel de 5 a 7 láminas que resuma el vídeo: lámina 1, el gancho (la promesa o el problema); en medio, una idea por lámina en el orden del vídeo; la última, el remate y una invitación a escribirte. Cada lámina, 1 a 3 párrafos cortos, como mucho 40 palabras.');
+    forma.push('"carrusel":[["párrafo 1","párrafo 2"],["párrafo 1"]]');
+  }
+  if (formatos.includes('nota')) {
+    pide.push('- "nota": una nota de iPhone con lo práctico del vídeo: "titulo" corto (como mucho 10 palabras) y "cuerpo" con una lista numerada ("1. …" cada línea, de 3 a 7 puntos, como mucho 15 palabras cada uno) y, si encaja, una línea en blanco y una frase final que remate.');
+    forma.push('"nota":{"titulo":"…","cuerpo":"1. …\\n2. …\\n\\nRemate"}');
+  }
+  if (formatos.includes('recordatorios')) {
+    pide.push('- "checklist": una lista de tareas sacada del vídeo, como la tendría quien aplica lo que dice: "titulo" corto y "tareas" (de 4 a 7, como mucho 10 palabras cada una, empezando por un verbo).');
+    forma.push('"checklist":{"titulo":"…","tareas":["…","…"]}');
+  }
+  return `A partir de lo que se dice en este vídeo${quien ? ` (de ${quien})` : ''}, prepara piezas para Instagram:
 
 ${t}
 ${evitar.length ? `\nEstas ya están hechas: no repitas ninguna ni su idea:\n${evitar.slice(0, 40).map((x) => `- ${String(x).replace(/\s+/g, ' ').slice(0, 200)}`).join('\n')}\n` : ''}
@@ -398,7 +385,7 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
   }
 
   // JARVIS saca frases de lo que dices en un vídeo del Laboratorio (en segundo plano: tarda un poco)
-  function sacarDeVideo(proyectoId, { n = 6, formatos = null, cliente = '' } = {}) {
+  function sacarDeVideo(proyectoId, { n = 6, formatos = null } = {}) {
     if (!redactar) throw new FrasesError('JARVIS no puede escribir ahora (falta Claude)');
     if (!motor?.palabras) throw new FrasesError('El Laboratorio no está disponible');
     const pid = Number(proyectoId);
@@ -408,16 +395,14 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     const cuantas = Math.min(12, Math.max(1, Math.round(Number(n) || 6)));
     const transcripcion = palabras.map((w) => w[2]).join(' ');
     const evitar = rows(db.prepare("SELECT texto FROM frases WHERE proyecto_id = ? AND tipo = 'frase'"), pid).map((x) => x.texto);
-    const quien = String(cliente || '').replace(/\s+/g, ' ').trim().slice(0, 40);
-    const validos = quien ? FORMATOS_TESTIMONIO : FORMATOS_VIDEO;
-    const pedidos = Array.isArray(formatos) ? validos.filter((x) => formatos.includes(x)) : null;
+    const pedidos = Array.isArray(formatos) ? FORMATOS_VIDEO.filter((x) => formatos.includes(x)) : null;
     if (pedidos && !pedidos.length) throw new FrasesError('Elige al menos un formato');
     sacando.add(pid);
     alCambiar();
-    if (pedidos && (quien || pedidos.some((x) => x !== 'frase'))) {
+    if (pedidos && pedidos.some((x) => x !== 'frase')) {
       (async () => {
         try {
-          const r = await redactar({ prompt: promptPiezas({ transcripcion, formatos: pedidos, n: cuantas, quien: motor.firma?.().quien || '', evitar, cliente: quien }), limiteMs: 8 * 60_000 });
+          const r = await redactar({ prompt: promptPiezas({ transcripcion, formatos: pedidos, n: cuantas, quien: motor.firma?.().quien || '', evitar }), limiteMs: 8 * 60_000 });
           const l = leerPiezas(r);
           if (!l) throw new Error('no ha devuelto las piezas en el formato esperado');
           let hechas = 0;
@@ -431,7 +416,7 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
               hechas++;
             } catch (e) { fallos.push(`${x.tipo}: ${e.message}`); }
           }
-          log(`Frases: ${hechas} piezas sacadas del vídeo ${pid}${quien ? ` (testimonio de ${quien})` : ''}${fallos.length ? ` · ${fallos.join('; ')}` : ''}`);
+          log(`Frases: ${hechas} piezas sacadas del vídeo ${pid}${fallos.length ? ` · ${fallos.join('; ')}` : ''}`);
         } catch (e) {
           db.prepare("INSERT INTO frases (texto, proyecto_id, estado, error) VALUES (?, ?, 'error', ?)").run('(sin piezas)', pid, `JARVIS no ha podido sacar las piezas: ${e.message}`);
         } finally { sacando.delete(pid); alCambiar(); }

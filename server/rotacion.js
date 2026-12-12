@@ -935,9 +935,10 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     if (!instagram?.stories) throw new RotacionError('Instagram no está conectado');
     const { stories } = await instagram.stories();
     const nuevas = [];
-    let ya = 0;
+    let ya = 0, eliminadas = 0;
     for (const s of stories) {
-      if (db.prepare('SELECT id FROM rotacion_fondo WHERE story_id = ?').get(String(s.id)) || db.prepare('SELECT 1 FROM rotacion_descartadas WHERE story_id = ?').get(String(s.id))) { ya++; continue; }
+      if (db.prepare('SELECT 1 FROM rotacion_descartadas WHERE story_id = ?').get(String(s.id))) { ya++; eliminadas++; continue; }
+      if (db.prepare('SELECT id FROM rotacion_fondo WHERE story_id = ?').get(String(s.id))) { ya++; continue; }
       if (!s.media_url) continue;
       const video = s.tipo === 'video';
       const r = await fetchImpl(s.media_url, { signal: AbortSignal.timeout(5 * 60_000) });
@@ -952,7 +953,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     }
     apuntar('stories', `${nuevas.length} nuevas, ${ya} ya estaban`);
     alCambiar();
-    return { nuevas: nuevas.length, yaEstaban: ya };
+    return { nuevas: nuevas.length, yaEstaban: ya, eliminadas };
   }
 
   // ---------- El plan de un día ----------
@@ -1970,10 +1971,12 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       }
       if (rehechas || rellenadas) bendecir(manana);
       cajasAlDia(true);
+      // Lo que pasó al traer las stories, para decírtelo (si Instagram falla, antes solo quedaba en la consola)
+      let stories = null;
       if (anadir && instagram?.stories) {
         aj.guardar('rotacion_stories', ahora().getTime());
-        try { await ingerir(); } catch (e) { log(`Rotación: stories (${e.message})`); }
-      }
+        try { stories = await ingerir(); } catch (e) { stories = { error: e.message }; log(`Rotación: stories (${e.message})`); apuntar('error', `Stories: ${e.message}`); }
+      } else if (anadir) stories = { error: 'Instagram no está conectado' };
       try { await juzgarEntrada(); } catch (e) { log(`Rotación: entrada (${e.message})`); }
       const vistas = await detectarClientes();
       try { nombresEnTitulo(); } catch { /* nada */ }
@@ -1984,7 +1987,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
         const c = verCajas();
         apuntar('cola', `Revisión: ${c.stories.length} stories de hoy, ${c.nuevo.length} sin salir, ${c.repe.length} publicadas hoy`);
       }
-      return { rehechas, clientesVistos: vistas.revisadas, revision: anadir };
+      return { rehechas, clientesVistos: vistas.revisadas, revision: anadir, stories };
     } finally {
       enCiclo = false;
       aj.guardar('rotacion_ciclo', ahora().getTime());
