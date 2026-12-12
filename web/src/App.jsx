@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Barra, { Cabecera, TABS } from './components/Barra.jsx';
 import Captura from './components/Captura.jsx';
+import FalloVista from './components/FalloVista.jsx';
 import Inicio from './views/Inicio.jsx';
 import Contenido from './views/Contenido.jsx';
 import Laboratorio from './views/Laboratorio.jsx';
@@ -57,7 +58,7 @@ export default function App() {
       <Barra tab={tab} onTab={go} />
       <main className="principal">
         <Cabecera tab={tab} onTab={go} />
-        {vista}
+        <FalloVista seccion={tab}>{vista}</FalloVista>
       </main>
       {captura && <Captura tipo={captura} onClose={cerrar} />}
     </div>

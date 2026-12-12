@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { normaliza } from '../../lib/api.js';
 import { num } from '../../lib/formato.js';
 import Icon from '../../components/Icon.jsx';
-import { diaCorto, diaLargo, hoyIso, mesDe, nombreMes, sumarMeses } from '../../lib/fechas.js';
+import { celdasMes, diaCorto, diaLargo, hoyIso, mesDe, nombreMes, sumarMeses } from '../../lib/fechas.js';
 import { EditorFases } from './Fases.jsx';
 import { redDe } from '../../lib/redes.js';
 import { colorCategoria } from '../../lib/categorias.js';
@@ -165,6 +165,7 @@ export function Calendario({ piezas, marcaDe = () => null, versiones = [], carpe
   }, [piezas, versiones]);
   const redesTxt = (p) => (conPieza.get(p.id) || []).map((v) => `${redDe(v.red).corto}${v.estado === 'publicado' ? ' ✓' : ''}`).join(', ');
   const delDia = porDia.get(dia) || [];
+  const celdas = celdasMes(mes);
 
   const soltar = (f) => (e) => {
     e.preventDefault();
@@ -188,12 +189,10 @@ export function Calendario({ piezas, marcaDe = () => null, versiones = [], carpe
           {DIAS.map((d) => <div key={d} className="cal-dia-nombre">{d}</div>)}
           {celdas.map((f) => {
             const lista = porDia.get(f) || [];
-            const pl = planDe.get(f);
-            const clase = ['cal-celda', mesDe(f) !== mes && 'fuera', f === dia && 'sel', sobre === f && 'sobre', pl && !pl.porDefecto && 'con-sem'].filter(Boolean).join(' ');
+            const clase = ['cal-celda', mesDe(f) !== mes && 'fuera', f === dia && 'sel', sobre === f && 'sobre'].filter(Boolean).join(' ');
             return (
               <div
-                key={f} className={clase} tabIndex={0} style={pl ? { '--sem': pl.color } : undefined}
-                title={pl ? `${pl.semana}${pl.post ? ` · Post: ${pl.post}` : ''}${pl.stories ? ` · Stories: ${pl.stories}` : ''}${pl.directo ? ` · Directo: ${pl.directo}` : ''}` : undefined}
+                key={f} className={clase} tabIndex={0}
                 onClick={(e) => abrirMenu(f, e.currentTarget)}
                 onDoubleClick={() => { setMenu(null); onNuevo(f); }}
                 onKeyDown={(e) => e.key === 'Enter' && abrirMenu(f, e.currentTarget)}
