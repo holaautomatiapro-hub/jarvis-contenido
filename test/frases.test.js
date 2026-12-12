@@ -189,14 +189,7 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     assert.deepEqual(de8.find((x) => x.tipo === 'carrusel').datos.laminas, ['Gancho.', 'Idea 1.', 'Cierre.']);
     assert.equal(de8.find((x) => x.tipo === 'recordatorios').datos.cuerpo, '[ ] Grabar\n[ ] Publicar');
     assert.ok(de8.every((x) => x.estado === 'borrador'), 'todo por validar');
-    // Un testimonio: citas firmadas por el cliente y el carrusel antes / después; nada de notas ni checklists
-    respuesta = JSON.stringify({ frases: [['«Me ha agendado 7 llamadas.»', '— Ángel']], carrusel: [['De 0 a 7 llamadas.'], ['Cierre.']], nota: { titulo: 'No', cuerpo: '1. No' } });
-    frases.sacarDeVideo(9, { n: 1, formatos: ['frase', 'carrusel', 'nota'], cliente: 'Ángel' });
-    await esperar();
-    assert.match(pedido, /testimonio de Ángel[\s\S]*— Ángel[\s\S]*SOLO las cifras/);
-    assert.doesNotMatch(pedido, /"nota"/);
-    assert.deepEqual(frases.listar({ proyecto: 9 }).frases.map((x) => x.tipo).sort(), ['carrusel', 'frase']);
-    for (const x of [...de8, ...frases.listar({ proyecto: 9 }).frases]) frases.borrar(x.id);
+    for (const x of de8) frases.borrar(x.id);
 
     // Un chat estilo WhatsApp: la persona con su foto, sus mensajes y los tuyos → imagen 1080×1080
     assert.throws(() => frases.crear({ tipo: 'chat', datos: { persona: { nombre: '' }, burbujas: [{ texto: 'a' }] } }), /nombre de la persona/);

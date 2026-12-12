@@ -585,10 +585,8 @@ export default function Frases({ proyecto = null }) {
   const [elegidas, setElegidas] = useState([]);
   const [aPrueba, setAPrueba] = useState(false);
   const [cuantas, setCuantas] = useState(4);
-  // Qué sacar del vídeo y si es un testimonio (con el nombre del cliente)
+  // Qué sacar del vídeo
   const [formatos, setFormatos] = useState(['frase', 'carrusel', 'nota', 'recordatorios']);
-  const [cliente, setCliente] = useState('');
-  const [esTestimonio, setEsTestimonio] = useState(false);
   const [grande, setGrande] = useState(null);
   const [chat, setChat] = useState(null); // {} para uno nuevo, o la ficha del que se edita
   const [nota, setNota] = useState(null);
@@ -656,26 +654,19 @@ export default function Frases({ proyecto = null }) {
       {!proyecto && seccion === 'chat' && <FondoChatAjuste claro={d.fondoChat} oscuro={d.fondoChatOscuro} hacer={hacer} />}
       <div className="panel panel-pad fr-nueva">
         {proyecto ? (() => {
-          const opciones = esTestimonio
-            ? [['frase', 'Citas suyas (posts)'], ['carrusel', 'Carrusel antes / después']]
-            : [['frase', 'Posts estilo tweet'], ['carrusel', 'Carrusel resumen'], ['nota', 'Nota iPhone'], ['recordatorios', 'Checklist']];
+          const opciones = [['frase', 'Posts estilo tweet'], ['carrusel', 'Carrusel resumen'], ['nota', 'Nota iPhone'], ['recordatorios', 'Checklist']];
           const elegidos = formatos.filter((x) => opciones.some(([id]) => id === x));
           const conmutar = (id) => setFormatos((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
-          const pedir = () => hacer(() => api(`/api/motor/proyectos/${proyecto}/frases`, { method: 'POST', body: { n: cuantas, formatos: elegidos, cliente: esTestimonio ? cliente : '' } }), 'JARVIS está sacando las piezas de lo que se dice en el vídeo. Aparecerán aquí, por validar.');
+          const pedir = () => hacer(() => api(`/api/motor/proyectos/${proyecto}/frases`, { method: 'POST', body: { n: cuantas, formatos: elegidos } }), 'JARVIS está sacando las piezas de lo que se dice en el vídeo. Aparecerán aquí, por validar.');
           return (
             <>
-              <div className="seg fr-modo">
-                <button type="button" className={!esTestimonio ? 'on' : ''} onClick={() => setEsTestimonio(false)}>Tu contenido</button>
-                <button type="button" className={esTestimonio ? 'on' : ''} onClick={() => setEsTestimonio(true)}>Testimonio de un cliente</button>
-              </div>
-              {esTestimonio && <label className="mp-campo" style={{ maxWidth: 420 }}><span className="label">Nombre del cliente (sale firmando sus citas)</span><input className="campo" value={cliente} maxLength={40} placeholder="Ángel, coach de fitness" onChange={(e) => setCliente(e.target.value)} /></label>}
               <div className="me-fila">
                 {opciones.map(([id, n]) => <label key={id} className="lab-check"><input type="checkbox" checked={formatos.includes(id)} onChange={() => conmutar(id)} /><span>{n}</span></label>)}
-                {formatos.includes('frase') && <label className="me-fila fr-cuantas"><span className="t-dim">{esTestimonio ? 'Citas' : 'Posts'}</span><input className="campo" type="number" min={1} max={12} value={cuantas} onChange={(e) => setCuantas(Number(e.target.value))} /></label>}
+                {formatos.includes('frase') && <label className="me-fila fr-cuantas"><span className="t-dim">Posts</span><input className="campo" type="number" min={1} max={12} value={cuantas} onChange={(e) => setCuantas(Number(e.target.value))} /></label>}
               </div>
               <div className="me-fila">
-                <button className="btn" disabled={sacando || !elegidos.length || (esTestimonio && !cliente.trim())} onClick={pedir}><Icon name="sparkle" size={14} />{sacando ? 'Sacando…' : 'Sacar del vídeo'}</button>
-                <small className="t-dim">{esTestimonio ? 'Solo con lo que dice el cliente en el vídeo: JARVIS no inventa cifras. Publícalo con su permiso.' : 'La cabecera (foto, nombre y usuario) se cambia en Laboratorio → Frases.'}</small>
+                <button className="btn" disabled={sacando || !elegidos.length} onClick={pedir}><Icon name="sparkle" size={14} />{sacando ? 'Sacando…' : 'Sacar del vídeo'}</button>
+                <small className="t-dim">La cabecera (foto, nombre y usuario) se cambia en Laboratorio → Frases.</small>
               </div>
             </>
           );
