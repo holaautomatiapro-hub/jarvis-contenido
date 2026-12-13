@@ -448,8 +448,10 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     if (!rotacion) throw new FrasesError('El Loop Engine no está disponible');
     const piezas = [];
     for (const id of Array.isArray(ids) ? ids : [ids]) {
+      // Entra la imagen (o las láminas del carrusel): el Engine la publica como post 4:5 o carrusel, no como reel
       const f = hecha(id);
-      piezas.push(f.tipo === 'carrusel' ? await reelDe(f) : f.pieza_id);
+      await aJpg(f);
+      piezas.push(f.pieza_id);
     }
     const r = rotacion.anadirDeBiblioteca({ piezas });
     alCambiar();

@@ -260,13 +260,9 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     for (const a of pzCa.archivos) assert.deepEqual(medidas(readFileSync(archivos.ruta(a.path))), [1080, 1350]);
     assert.equal(pzCa.caption, 'Gancho.\n\nDesarrollo.\n\nCon dos párrafos.\n\nComenta SETTER\n\nComenta YA');
     assert.equal(caHecho.imagen.archivos.length, 3);
-    // Al Loop Engine entra su reel (las láminas seguidas), y a WhatsApp van todas
+    // Al Loop Engine entra el carrusel tal cual (sale como carrusel, no como reel), y a WhatsApp van todas
     await frases.alEngine({ ids: [ca.id] });
-    const caReel = frases.listar().frases.find((x) => x.id === ca.id).video;
-    assert.deepEqual(enEngine.at(-1), { piezas: [caReel.id] });
-    const dur = spawnSync(ff, ['-i', archivos.ruta(caReel.archivo.path)], { encoding: 'utf8' }).stderr;
-    assert.match(dur, /1080x1920/);
-    assert.match(dur, /Duration: 00:00:0(8|9)/, 'tres láminas de 3 s');
+    assert.deepEqual(enEngine.at(-1), { piezas: [pzCa.id] });
     enviadas.length = 0;
     await frases.enviarWhatsapp({ ids: [ca.id] });
     assert.equal(enviadas.length, 3);

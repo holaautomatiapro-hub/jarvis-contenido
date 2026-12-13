@@ -958,7 +958,19 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
 
   // ---------- El plan de un día ----------
   const planDe = (fecha) => rows(db.prepare('SELECT * FROM rotacion_plan WHERE fecha = ? ORDER BY hora, id'), fecha);
+  // Las imágenes de Laboratorio → Frases (post estilo tweet, chat, nota, carrusel…) salen tal cual, como post 4:5 o
+  // carrusel, no como reel: son para leerse en el feed. Solo si son JPG (la API de Instagram no admite otra cosa)
+  const esJpgA = (a) => /^image\/jpe?g$/.test(a?.mime || '') || /\.jpe?g$/i.test(a?.nombre || '');
+  function postDeFrase(f) {
+    const p = f.pieza_id ? piezaDe(f.pieza_id) : null;
+    if (!p || !String(p.origen_ref || '').startsWith('frase:') || !['post', 'carrusel'].includes(p.formato)) return null;
+    const l = p.archivos || [];
+    if (!l.length || l.length > 10 || !l.every(esJpgA) || l.some((a) => !archivos.existe(a.path))) return null;
+    return l;
+  }
   async function renderizar(f, tmp) {
+    const post = postDeFrase(f);
+    if (post) return { archivo: post[0], archivos: post, formato: post.length > 1 ? 'carrusel' : 'post', nuevo: false, audio: null };
     const c = config();
     const origen = archivos.ruta(f.archivo.path);
     const base = `rotacion-${f.id}-${Date.now()}`;
@@ -1147,7 +1159,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
         const r = await renderizar(f, tmp);
         const caption = unirCaption(fijos[i] || cuerpos?.[i] || '', c.cierre);
         const titulo = nombreReel(f);
-        const p = jarvis.crearPieza({ titulo, estado: 'listo', formato: 'reel', carpeta: 'Rotación', archivos: [r.archivo], caption, fecha, hora, origen_ref: `rotacion:${f.id}`, origen: 'dashboard', registrarActividad: false });
+        const p = jarvis.crearPieza({ titulo, estado: 'listo', formato: r.formato || 'reel', carpeta: 'Rotación', archivos: r.archivos || [r.archivo], caption, fecha, hora, origen_ref: `rotacion:${f.id}`, origen: 'dashboard', registrarActividad: false });
         const fila = db.prepare('INSERT INTO rotacion_plan (fecha, hora, fondo_id, pieza_id, render, titulo_auto) VALUES (?, ?, ?, ?, ?, ?)').run(fecha, hora, f.id, p.id, r.nuevo ? r.archivo.path : null, titulo);
         db.prepare('UPDATE rotacion_fondo SET veces = veces + 1, ultima = CASE WHEN ultima IS NULL OR ultima < ? THEN ? ELSE ultima END WHERE id = ?').run(fecha, fecha, f.id);
         if (publicadorIg) {
@@ -1239,6 +1251,24 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       rmSync(tmp, { recursive: true, force: true });
       if (rehechas) alCambiar();
     }
+  }
+
+  // Una vez: lo de Frases que ya estaba programado como reel (y aún no ha salido) pasa a post 4:5 o carrusel
+  function frasesAPost() {
+    let pasadas = 0;
+    for (const pl of rows(db.prepare('SELECT * FROM rotacion_plan WHERE pieza_id IS NOT NULL AND render IS NOT NULL AND fecha >= ?'), dia())) {
+      const f = leerFondo(pl.fondo_id);
+      const imgs = f && postDeFrase(f);
+      if (!imgs) continue;
+      const p = jarvis.leerPieza(pl.pieza_id);
+      if (!p || p.ig_estado || p.estado === 'publicado' || p.archivos?.[0]?.path !== pl.render) continue; // salió, se está publicando o la cambiaste tú
+      jarvis.actualizarPieza(p.id, { archivos: imgs, formato: imgs.length > 1 ? 'carrusel' : 'post' }, 'rotacion');
+      db.prepare('UPDATE rotacion_plan SET render = NULL WHERE id = ?').run(pl.id);
+      try { archivos.borrar(pl.render); } catch { /* ya no estaba */ }
+      pasadas++;
+    }
+    if (pasadas) { apuntar('plan', `Frases: ${pasadas} programadas pasan de reel a post`); alCambiar(); }
+    return pasadas;
   }
 
   // Una sola, a la fecha y hora que dices tú (desde los contenedores)
@@ -2073,6 +2103,10 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   async function revisar() {
     const c = config();
     if (!c.activa || trabajando || enCiclo) return null;
+    if (!aj.leer('rotacion_frases_post_v1')) {
+      aj.guardar('rotacion_frases_post_v1', true);
+      try { frasesAPost(); } catch (e) { apuntar('error', `Frases a post: ${e.message}`); }
+    }
     if (!aj.leer('rotacion_fotos_negro_v1')) {
       aj.guardar('rotacion_fotos_negro_v1', true);
       try { await rehacerFotosEnNegro(); } catch (e) { apuntar('error', `Fotos en negro: ${e.message}`); }
@@ -2211,5 +2245,5 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return { activa: c.activa, trabajando: trabajando || enCiclo, publicadas: plan.filter((x) => x.pieza?.ig_estado === 'publicado').length, total: plan.length, proxima: plan.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null };
   }
 
-  return { rehacerFotosEnNegro, verCaptionsClientes, ponerCaptionsClientes, actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, llenarCajas, verCajas, meterEnCaja, quitarDeCaja, devolverACaja, vaciarResiduos, juzgarEntrada, ordenarCaja, horaEnCaja, vuelta, revision, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
+  return { rehacerFotosEnNegro, frasesAPost, verCaptionsClientes, ponerCaptionsClientes, actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, llenarCajas, verCajas, meterEnCaja, quitarDeCaja, devolverACaja, vaciarResiduos, juzgarEntrada, ordenarCaja, horaEnCaja, vuelta, revision, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
 }
