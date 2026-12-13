@@ -296,5 +296,21 @@ test('frases: plantilla, validar (hace la imagen), sacar de un vídeo, al Loop E
     assert.deepEqual([conv.length, conv[0].mime, conv[0].nombre], [1, 'image/jpeg', 'frase-viejo.jpg']);
     assert.deepEqual(medidas(readFileSync(archivos.ruta(conv[0].path))), [1080, 1350]);
     assert.equal(archivos.existe(aPng.path), false, 'el PNG se quita');
+
+    // Notificaciones del móvil: con icono subido (y sin él, la inicial); dos láminas → carrusel; su caption
+    assert.throws(() => frases.crear({ tipo: 'notificaciones', datos: { laminas: [{ notis: [{ app: 'calendly', texto: ' ' }] }] } }), /al menos una notificación/);
+    assert.throws(() => frases.crear({ tipo: 'notificaciones', datos: { laminas: [{ notis: [{ app: 'calendly', texto: 'x', icono: { path: 'no/existe.jpg', mime: 'image/jpeg' } }] }] } }), /El icono tiene que ser una imagen subida/);
+    const nf = frases.crear({ tipo: 'notificaciones', datos: { hora: '7:02', laminas: [
+      { notis: [{ app: 'calendly', nombre: 'Calendly', cuando: 'ahora', texto: 'Nuevo evento: Marta — lunes 10:30', icono: avatar }, { app: 'whatsapp', nombre: 'WhatsApp', remitente: 'Laura', texto: 'Perfecto, el lunes' }] },
+      { titulo: 'Cada mañana', notis: [{ app: 'raro', nombre: 'Setter IA', texto: '4 llamadas agendadas' }] },
+    ] } });
+    assert.equal(nf.datos.laminas[1].notis[0].app, 'otra', 'una app que no existe: «otra»');
+    await frases.aprobar({ ids: [nf.id] });
+    const noHecho = frases.listar().frases.find((x) => x.id === nf.id);
+    const pzNo = jarvis.leerPieza(noHecho.imagen.id);
+    assert.equal(pzNo.formato, 'carrusel');
+    assert.equal(pzNo.archivos.length, 2);
+    for (const a of pzNo.archivos) assert.deepEqual(medidas(readFileSync(archivos.ruta(a.path))), [1080, 1350]);
+    assert.equal(pzNo.caption, 'Calendly: Nuevo evento: Marta — lunes 10:30\nWhatsApp: Laura · Perfecto, el lunes\n\nCada mañana\nSetter IA: 4 llamadas agendadas\n\nComenta YA');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
