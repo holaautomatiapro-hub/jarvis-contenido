@@ -1539,3 +1539,36 @@ test('«Revisar ahora» dice qué pasó con las stories, también si Instagram f
     assert.equal((await sinVideo.revision()).stories.sinArchivo, 1, 'la story sin archivo se cuenta, no desaparece sin más');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('las imágenes de Frases salen del Engine como post 4:5 (no como reel); lo ya programado como reel pasa a post una vez', { timeout: 120_000 }, async () => {
+  const ff = await rutaFfmpeg();
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-frase-post-'));
+  try {
+    const ahora = new Date('2026-12-10T08:00:00');
+    const { db, jarvis, archivos, rot } = montar(dir, () => ahora);
+    rot.ponerAjustes({ porDia: 2, desde: '10:00', hasta: '20:00', porDelante: 1, aprender: false, segundosFoto: 3 });
+    const foto = path.join(dir, 'frase.jpg');
+    assert.equal(spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:size=1080x1350', '-frames:v', '1', foto]).status, 0);
+    const frase = jarvis.crearPieza({ titulo: 'Frase', estado: 'listo', formato: 'post', carpeta: 'Frases', origen_ref: 'frase:1', archivos: [await archivos.guardar(createReadStream(foto), { nombre: 'frase-1.jpg', mime: 'image/jpeg' })] });
+    const captura = jarvis.crearPieza({ titulo: 'Captura', estado: 'listo', archivos: [await archivos.guardar(createReadStream(foto), { nombre: 'captura.jpg', mime: 'image/jpeg' })] });
+    rot.anadirDeBiblioteca({ piezas: [frase.id, captura.id] });
+    await rot.ciclo();
+    const plan = rows(db, 'SELECT * FROM rotacion_plan WHERE pieza_id IS NOT NULL');
+    const deFondo = (pid) => plan.find((pl) => rot.fondo().find((f) => f.id === pl.fondo_id)?.pieza_id === pid);
+    const pF = jarvis.leerPieza(deFondo(frase.id).pieza_id);
+    assert.equal(pF.formato, 'post');
+    assert.equal(pF.archivos[0].path, frase.archivos[0].path, 'la imagen tal cual');
+    assert.equal(deFondo(frase.id).render, null);
+    const pC = jarvis.leerPieza(deFondo(captura.id).pieza_id);
+    assert.equal(pC.formato, 'reel', 'una captura normal sigue siendo reel');
+    assert.match(pC.archivos[0].mime, /^video\//);
+    // Una frase que se programó antes como reel: pasa a post y su vídeo se borra
+    const pl = deFondo(frase.id);
+    const video = await archivos.guardar(createReadStream(foto), { nombre: 'viejo.mp4', mime: 'video/mp4' });
+    jarvis.actualizarPieza(pl.pieza_id, { archivos: [video], formato: 'reel' });
+    db.prepare('UPDATE rotacion_plan SET render = ? WHERE id = ?').run(video.path, pl.id);
+    assert.equal(rot.frasesAPost(), 1);
+    assert.equal(jarvis.leerPieza(pl.pieza_id).formato, 'post');
+    assert.ok(!existsSync(archivos.ruta(video.path)), 'el reel viejo se borra');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

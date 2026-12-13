@@ -153,7 +153,7 @@ function EditorCarrusel({ f = null, plantilla, cerrar, hacer }) {
         </div>
       ))}
       {d.laminas.length < MAX_LAMINAS && <div className="me-fila"><button type="button" className="btn btn-sec" onClick={() => { setD((x) => ({ laminas: [...x.laminas, ''] })); setVer(d.laminas.length); }}><Icon name="plus" size={14} />Añadir lámina</button></div>}
-      <small className="t-dim">De 2 a 10 láminas, con tu cabecera de Post Instagram. Las vacías no salen. En Instagram sale como carrusel; al Loop Engine y como reel de prueba va como un reel con las láminas seguidas.</small>
+      <small className="t-dim">De 2 a 10 láminas, con tu cabecera de Post Instagram. Las vacías no salen. En Instagram y en el Loop Engine sale como carrusel; como reel de prueba va como un reel con las láminas seguidas.</small>
     </EditorBase>
   );
 }
