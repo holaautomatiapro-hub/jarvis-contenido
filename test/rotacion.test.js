@@ -1572,3 +1572,20 @@ test('las imágenes de Frases salen del Engine como post 4:5 (no como reel); lo 
     assert.ok(!existsSync(archivos.ruta(video.path)), 'el reel viejo se borra');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('si hoy se ha quedado corto y ya no quedan horas fijas, lo que falta se reparte entre ahora y el final de la franja', { timeout: 90_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-corto-'));
+  try {
+    const ahora = new Date('2026-12-10T17:00:00');
+    const { db, rot, nueva } = montar(dir, () => ahora);
+    // 10 al día de 08:00 a 20:00 (una cada 80 min): a las 17:00 solo quedan 2 horas fijas (18:40 y 20:00)
+    rot.ponerAjustes({ porDia: 10, desde: '08:00', hasta: '20:00', porDelante: 1, aprender: false });
+    for (let i = 1; i <= 12; i++) rot.cambiarFondo(await nueva(`Pieza ${i}`), { tipo: 'reflexion' });
+    const r = await rot.planificar('2026-12-10', { completar: true });
+    const horas = rows(db, "SELECT hora FROM rotacion_plan WHERE fecha = '2026-12-10' AND pieza_id IS NOT NULL ORDER BY hora").map((x) => x.hora);
+    assert.equal(r.programadas, 10, JSON.stringify(r));
+    assert.ok(horas.every((h) => h > '17:00' && h <= '20:00'), horas.join(' '));
+    const mins = horas.map((h) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3)));
+    assert.ok(mins.slice(1).every((m, i) => m - mins[i] >= 10), `al menos 10 min entre una y otra: ${horas.join(' ')}`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
