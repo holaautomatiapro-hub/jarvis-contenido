@@ -9,6 +9,7 @@ import { htmlFrase, parrafos, PLANTILLA_FRASE, ANCHO_FRASE, ALTO_FRASE } from '.
 import { htmlChat, contrasteFondo, LADO_CHAT, MAX_BURBUJAS, TEMAS_CHAT, temaChat, esColor, tipoBurbuja, conContenido, duracionAudio } from '../web/src/lib/chat.js';
 import { htmlNota, lineasNota, ANCHO_NOTA, ALTO_NOTA } from '../web/src/lib/nota.js';
 import { htmlComentarios, ANCHO_COMENTARIOS, ALTO_COMENTARIOS, MAX_COMENTARIOS, conTexto } from '../web/src/lib/comentarios.js';
+import { htmlNotificaciones, ANCHO_NOTIS, ALTO_NOTIS, MAX_NOTIS, MAX_LAMINAS_NOTIS, APPS_NOTI } from '../web/src/lib/notificaciones.js';
 import { htmlRecordatorios, tareasRecordatorios, COLORES_RECORDATORIOS, ANCHO_RECORDATORIOS, ALTO_RECORDATORIOS } from '../web/src/lib/recordatorios.js';
 import { htmlNotion, lineasNotion, ANCHO_NOTION, ALTO_NOTION } from '../web/src/lib/notion.js';
 import { urlsFuentes } from './fuentes.js';
@@ -22,7 +23,7 @@ export class FrasesError extends Error {
 const MAX_TEXTO = 600;
 export const MAX_LAMINAS = 10;
 // Los formatos que guardan sus datos en `datos` (JSON); el post estilo tweet ('frase') solo lleva el texto
-const CON_DATOS = new Set(['chat', 'nota', 'carrusel', 'comentarios', 'recordatorios', 'notion']);
+const CON_DATOS = new Set(['chat', 'nota', 'carrusel', 'comentarios', 'recordatorios', 'notion', 'notificaciones']);
 
 export function promptFrases({ transcripcion, n, quien = '', evitar = [] }) {
   return `Saca ${n} frases para publicar en Instagram como imagen estilo tweet${quien ? ` (de ${quien})` : ''}, a partir de lo que se dice en este vídeo:
@@ -250,7 +251,29 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     const datos = { ruta: corto(d.ruta, 80), icono: corto(d.icono, 8), titulo, propiedad: corto(d.propiedad, 30), valor: corto(d.valor, 30), cuerpo };
     return { datos, texto: [titulo, cuerpo.replace(/\s+/g, ' ')].filter(Boolean).join(' · ').slice(0, MAX_TEXTO) };
   }
-  const VALIDAR = { chat: chatValido, nota: notaValida, carrusel: carruselValido, comentarios: comentariosValidos, recordatorios: recordatoriosValido, notion: notionValido };
+  // Notificaciones del móvil: una o varias láminas (carrusel), cada una con notificaciones apiladas. Los iconos y las
+  // fotos son imágenes que sube el usuario
+  const fotoValida = (a, que) => {
+    if (!a) return null;
+    if (!/^image\//.test(String(a.mime || '')) || !a.path || !archivos.existe(a.path)) throw new FrasesError(`${que} tiene que ser una imagen subida`);
+    return { path: a.path, url: a.url, nombre: a.nombre, mime: a.mime };
+  };
+  function notificacionesValida(d = {}) {
+    const laminas = (Array.isArray(d.laminas) ? d.laminas : []).map((l) => ({
+      titulo: corto(l?.titulo, 140),
+      notis: (Array.isArray(l?.notis) ? l.notis : []).map((n) => ({
+        app: APPS_NOTI[n?.app] ? n.app : 'otra', nombre: corto(n?.nombre, 30), cuenta: corto(n?.cuenta, 40), cuando: corto(n?.cuando, 16),
+        remitente: corto(n?.remitente, 60), texto: corto(n?.texto, 220), icono: fotoValida(n?.icono, 'El icono'), imagen: fotoValida(n?.imagen, 'La imagen de la notificación'),
+      })).filter((n) => n.texto || n.remitente),
+    })).filter((l) => l.notis.length || l.titulo);
+    if (!laminas.some((l) => l.notis.length)) throw new FrasesError('Escribe al menos una notificación');
+    if (laminas.length > MAX_LAMINAS_NOTIS) throw new FrasesError(`Como mucho ${MAX_LAMINAS_NOTIS} láminas`);
+    if (laminas.some((l) => l.notis.length > MAX_NOTIS)) throw new FrasesError(`Como mucho ${MAX_NOTIS} notificaciones por lámina`);
+    const datos = { hora: corto(d.hora, 8), fecha: corto(d.fecha, 60), oscurecer: Math.min(80, Math.max(0, Math.round(Number(d.oscurecer ?? 35)) || 0)), fondo: fotoValida(d.fondo, 'El fondo'), laminas };
+    const n0 = laminas.flatMap((l) => l.notis)[0];
+    return { datos, texto: (laminas[0].titulo || `${n0.nombre || 'Notificación'}: ${[n0.remitente, n0.texto].filter(Boolean).join(' · ')}`).slice(0, MAX_TEXTO) };
+  }
+  const VALIDAR = { notificaciones: notificacionesValida, chat: chatValido, nota: notaValida, carrusel: carruselValido, comentarios: comentariosValidos, recordatorios: recordatoriosValido, notion: notionValido };
   const validarDe = (tipo) => VALIDAR[tipo];
   function crear({ texto, proyecto_id = null, tipo = 'frase', datos = null } = {}) {
     if (CON_DATOS.has(tipo)) {
@@ -307,6 +330,7 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
       const c = (d0.comentarios || []).find((x) => !x.tuyo);
       return c ? `«${c.texto}»\n\n— @${c.usuario || 'usuario'}` : '';
     }
+    if (f.tipo === 'notificaciones') return (d0.laminas || []).map((l) => [l.titulo, ...(l.notis || []).map((n) => `${n.nombre || 'Notificación'}: ${[n.remitente, n.texto].filter(Boolean).join(' · ')}`)].filter(Boolean).join('\n')).join('\n\n');
     if (f.tipo === 'recordatorios') return [d0.titulo, tareasRecordatorios(d0.cuerpo).map((t) => `${t.hecha ? '✅' : '◻️'} ${t.texto}`).join('\n')].filter(Boolean).join('\n\n');
     if (f.tipo === 'notion') {
       const l = lineasNotion(d0.cuerpo).map((x) => (x.tipo === 'blanco' ? '' : x.tipo === 'casilla' ? `${x.marcada ? '✅' : '◻️'} ${x.texto}` : x.tipo === 'item' ? `${x.marca} ${x.texto}` : x.tipo === 'cita' ? `“${x.texto}”` : x.texto)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -323,7 +347,7 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     return suyos.length ? `«${suyos.join(' ')}»\n\n— ${d.persona?.nombre || ''}` : '';
   };
   const caption = (f) => [cuerpoCaption(f), motor?.firma?.().cierre || ''].filter(Boolean).join('\n\n');
-  const PREFIJO = { chat: 'Chat', nota: 'Nota', carrusel: 'Carrusel', comentarios: 'Comentarios', recordatorios: 'Recordatorios', notion: 'Notion' };
+  const PREFIJO = { notificaciones: 'Notificaciones', chat: 'Chat', nota: 'Nota', carrusel: 'Carrusel', comentarios: 'Comentarios', recordatorios: 'Recordatorios', notion: 'Notion' };
   const tituloDe = (f) => { const t = PREFIJO[f.tipo] ? `${PREFIJO[f.tipo]} · ${datosDe(f)?.titulo || f.texto}` : parrafos(f.texto)[0] || 'Frase'; return t.length > 80 ? `${t.slice(0, 77)}…` : t; };
   // Las páginas que se fotografían para cada formato (la misma que la vista previa)
   function paginas(f, p, avatar) {
@@ -337,6 +361,11 @@ export function createFrases({ db, jarvis, archivos, aj, motor = null, rotacion 
     if (f.tipo === 'nota') return [{ w: ANCHO_NOTA, h: ALTO_NOTA, html: htmlNota({ datos: d, fuentes }) }];
     if (f.tipo === 'carrusel') return (d.laminas || []).map((t) => ({ w: ANCHO_FRASE, h: ALTO_FRASE, html: htmlFrase({ plantilla: p, texto: t, avatar, fuentes }) }));
     if (f.tipo === 'comentarios') return [{ w: ANCHO_COMENTARIOS, h: ALTO_COMENTARIOS, html: htmlComentarios({ datos: d, plantilla: p, avatar, fuentes }) }];
+    if (f.tipo === 'notificaciones') {
+      // Los iconos, las fotos y el fondo, dentro de la página
+      const conFotos = { ...d, fondo: d.fondo ? { datos: enLinea(d.fondo) } : null };
+      return (d.laminas || []).map((l) => ({ w: ANCHO_NOTIS, h: ALTO_NOTIS, html: htmlNotificaciones({ datos: conFotos, lamina: { ...l, notis: (l.notis || []).map((n) => ({ ...n, icono: n.icono ? { datos: enLinea(n.icono) } : null, imagen: n.imagen ? { datos: enLinea(n.imagen) } : null })) }, fuentes }) }));
+    }
     if (f.tipo === 'recordatorios') return [{ w: ANCHO_RECORDATORIOS, h: ALTO_RECORDATORIOS, html: htmlRecordatorios({ datos: d, fuentes }) }];
     if (f.tipo === 'notion') return [{ w: ANCHO_NOTION, h: ALTO_NOTION, html: htmlNotion({ datos: d, fuentes }) }];
     return [{ w: ANCHO_FRASE, h: ALTO_FRASE, html: htmlFrase({ plantilla: p, texto: f.texto, avatar, fuentes }) }];

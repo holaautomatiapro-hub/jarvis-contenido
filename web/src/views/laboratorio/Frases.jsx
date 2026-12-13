@@ -9,6 +9,7 @@ import { htmlNota, ANCHO_NOTA, ALTO_NOTA, notaInicial, CASILLA } from '../../lib
 import { htmlComentarios, comentariosInicial, MAX_COMENTARIOS, conTexto } from '../../lib/comentarios.js';
 import { htmlRecordatorios, recordatoriosInicial, COLORES_RECORDATORIOS, tareasRecordatorios } from '../../lib/recordatorios.js';
 import { htmlNotion, notionInicial } from '../../lib/notion.js';
+import { htmlNotificaciones, notificacionesInicial, notiNueva, APPS_NOTI, MAX_NOTIS, MAX_LAMINAS_NOTIS } from '../../lib/notificaciones.js';
 import { FormPruebas, cuerpoPruebas, pruebasInicial } from './MotorPiezas.jsx';
 
 // Laboratorio → Frases: imágenes estilo tweet con tu foto, tu nombre y tu usuario. Las escribes tú o las saca JARVIS de
@@ -56,6 +57,11 @@ export function VistaRecordatorios({ datos, ancho = 270, onClick }) {
   const html = useMemo(() => htmlRecordatorios({ datos, fuentes }), [datos, fuentes]);
   return <VistaPagina html={html} ancho={ancho} onClick={onClick} />;
 }
+export function VistaNotificaciones({ datos, lamina = 0, ancho = 270, onClick }) {
+  const fuentes = useFuentes();
+  const html = useMemo(() => htmlNotificaciones({ datos, lamina: datos?.laminas?.[lamina] || datos?.laminas?.[0], fuentes }), [datos, lamina, fuentes]);
+  return <VistaPagina html={html} ancho={ancho} onClick={onClick} />;
+}
 export function VistaNotion({ datos, ancho = 270, onClick }) {
   const fuentes = useFuentes();
   const html = useMemo(() => htmlNotion({ datos, fuentes }), [datos, fuentes]);
@@ -65,7 +71,7 @@ export function VistaNotion({ datos, ancho = 270, onClick }) {
 // primera) y cuántas lleva.
 function Vista({ f, plantilla, ancho, onClick, n = 0 }) {
   const hechas = f.estado === 'hecha' ? f.imagen?.archivos || (f.imagen?.archivo ? [f.imagen.archivo] : []) : [];
-  const laminas = f.tipo === 'carrusel' ? f.datos?.laminas || [] : [];
+  const laminas = ['carrusel', 'notificaciones'].includes(f.tipo) ? f.datos?.laminas || [] : [];
   const total = hechas.length > 1 ? hechas.length : laminas.length;
   const k = Math.min(n, Math.max(0, total - 1));
   const vista = hechas.length ? <img className="fr-img" src={hechas[Math.min(k, hechas.length - 1)].url} alt="" loading="lazy" style={{ width: ancho }} onClick={onClick} title={onClick ? 'Ver más grande' : undefined} />
@@ -74,6 +80,7 @@ function Vista({ f, plantilla, ancho, onClick, n = 0 }) {
         : f.tipo === 'comentarios' ? <VistaComentarios datos={f.datos} plantilla={plantilla} ancho={ancho} onClick={onClick} />
           : f.tipo === 'recordatorios' ? <VistaRecordatorios datos={f.datos} ancho={ancho} onClick={onClick} />
             : f.tipo === 'notion' ? <VistaNotion datos={f.datos} ancho={ancho} onClick={onClick} />
+              : f.tipo === 'notificaciones' ? <VistaNotificaciones datos={f.datos} lamina={k} ancho={ancho} onClick={onClick} />
               : <VistaFrase plantilla={plantilla} texto={f.tipo === 'carrusel' ? laminas[k] || '' : f.texto} ancho={ancho} onClick={onClick} />;
   if (total < 2) return vista;
   return <div className="fr-carrusel">{vista}<span className="fr-laminas">{k + 1}/{total}</span></div>;
@@ -154,6 +161,87 @@ function EditorCarrusel({ f = null, plantilla, cerrar, hacer }) {
       ))}
       {d.laminas.length < MAX_LAMINAS && <div className="me-fila"><button type="button" className="btn btn-sec" onClick={() => { setD((x) => ({ laminas: [...x.laminas, ''] })); setVer(d.laminas.length); }}><Icon name="plus" size={14} />Añadir lámina</button></div>}
       <small className="t-dim">De 2 a 10 láminas, con tu cabecera de Post Instagram. Las vacías no salen. En Instagram y en el Loop Engine sale como carrusel; como reel de prueba va como un reel con las láminas seguidas.</small>
+    </EditorBase>
+  );
+}
+
+// Notificaciones del móvil: la pantalla de bloqueo con notificaciones (Calendly, WhatsApp, Instagram, el setter…), en
+// una o varias láminas. Los iconos y las fotos los subes tú; JARVIS recuerda el último icono de cada app en este navegador.
+const leerIconos = () => { try { return JSON.parse(localStorage.getItem('frases_iconos_noti') || '{}'); } catch { return {}; } };
+const guardarIcono = (app, cual, a) => { try { const x = leerIconos(); x[app] = { ...(x[app] || {}), [cual]: a }; localStorage.setItem('frases_iconos_noti', JSON.stringify(x)); } catch { /* sin almacenamiento */ } };
+function EditorNotificaciones({ f = null, cerrar, hacer }) {
+  const [d, setD] = useState(() => {
+    if (f?.datos) return copia(f.datos);
+    const x = notificacionesInicial();
+    const ic = leerIconos().calendly || {};
+    x.laminas[0].notis[0] = { ...x.laminas[0].notis[0], icono: ic.icono || null, imagen: ic.imagen || null };
+    try { const fo = JSON.parse(localStorage.getItem('frases_fondo_noti') || 'null'); if (fo) x.fondo = fo; } catch { /* nada */ }
+    return x;
+  });
+  const [ver, setVer] = useState(0);
+  const [subiendo, setSubiendo] = useState(null);
+  const lam = Math.min(ver, d.laminas.length - 1);
+  const ponLamina = (i, c) => setD((x) => ({ ...x, laminas: x.laminas.map((l, j) => (j === i ? { ...l, ...c } : l)) }));
+  const ponNoti = (i, k, c) => setD((x) => ({ ...x, laminas: x.laminas.map((l, j) => (j === i ? { ...l, notis: l.notis.map((n, m) => (m === k ? { ...n, ...c } : n)) } : l)) }));
+  const nueva = (app) => { const ic = leerIconos()[app] || {}; return { ...notiNueva(app), icono: ic.icono || null, imagen: ic.imagen || null }; };
+  const cambiarApp = (i, k, app) => { const ic = leerIconos()[app] || {}; ponNoti(i, k, { app, nombre: APPS_NOTI[app].nombre, texto: d.laminas[i].notis[k].texto || APPS_NOTI[app].texto, icono: ic.icono || null, imagen: ic.imagen || null }); };
+  const subir = async (file, donde) => {
+    if (!file) return;
+    setSubiendo(donde.clave);
+    try {
+      const a = await subirArchivo(file);
+      if (donde.fondo) { setD((x) => ({ ...x, fondo: a })); try { localStorage.setItem('frases_fondo_noti', JSON.stringify(a)); } catch { /* nada */ } }
+      else { ponNoti(donde.i, donde.k, { [donde.cual]: a }); guardarIcono(d.laminas[donde.i].notis[donde.k].app, donde.cual, a); }
+    } catch (e) { window.alert(e.message); } finally { setSubiendo(null); }
+  };
+  const Subir = ({ texto, donde, puesto, quitar }) => (
+    <span className="me-fila">
+      <label className="btn btn-sec" style={{ cursor: 'pointer' }}>{subiendo === donde.clave ? 'Subiendo…' : texto}<input type="file" accept="image/*" hidden onChange={(e) => { subir(e.target.files?.[0], donde); e.target.value = ''; }} /></label>
+      {puesto && <button type="button" className="link-btn" onClick={quitar}>Quitar</button>}
+    </span>
+  );
+  const hayNoti = d.laminas.some((l) => l.notis.some((n) => n.texto.trim() || n.remitente.trim()));
+  const l = d.laminas[lam];
+  return (
+    <EditorBase f={f} tipo="notificaciones" titulo={f ? 'Editar las notificaciones' : 'Nuevas notificaciones'} d={d} listo={hayNoti} cerrar={cerrar} hacer={hacer}
+      vista={<><VistaNotificaciones datos={d} lamina={lam} ancho={380} /><small className="t-dim">Lámina {lam + 1} de {d.laminas.length}</small></>}>
+      <span className="label">La pantalla</span>
+      <div className="me-fila">
+        <label className="mp-campo"><span className="label">Hora</span><input className="campo" value={d.hora} onChange={(e) => setD((x) => ({ ...x, hora: e.target.value }))} style={{ width: 100 }} /></label>
+        <label className="mp-campo" style={{ flex: 1 }}><span className="label">Fecha (vacía: la de hoy)</span><input className="campo" value={d.fecha} placeholder="Sábado, 13 de diciembre" onChange={(e) => setD((x) => ({ ...x, fecha: e.target.value }))} /></label>
+      </div>
+      <div className="me-fila">
+        <Subir texto={d.fondo ? 'Cambiar el fondo' : 'Fondo de pantalla'} donde={{ clave: 'fondo', fondo: true }} puesto={d.fondo} quitar={() => { setD((x) => ({ ...x, fondo: null })); try { localStorage.removeItem('frases_fondo_noti'); } catch { /* nada */ } }} />
+        <label className="mp-campo"><span className="label">Oscurecer el fondo: {d.oscurecer}%</span><input type="range" min="0" max="80" value={d.oscurecer} onChange={(e) => setD((x) => ({ ...x, oscurecer: Number(e.target.value) }))} /></label>
+      </div>
+      <div className="me-fila"><span className="label">Láminas</span>
+        <div className="seg">{d.laminas.map((_, i) => <button key={i} type="button" className={lam === i ? 'on' : ''} onClick={() => setVer(i)}>{i + 1}</button>)}</div>
+        {d.laminas.length < MAX_LAMINAS_NOTIS && <button type="button" className="btn btn-sec" onClick={() => { setD((x) => ({ ...x, laminas: [...x.laminas, { titulo: '', notis: [nueva('calendly')] }] })); setVer(d.laminas.length); }}><Icon name="plus" size={14} />Añadir lámina</button>}
+        {d.laminas.length > 1 && <button type="button" className="link-btn" onClick={() => { setD((x) => ({ ...x, laminas: x.laminas.filter((_, j) => j !== lam) })); setVer(Math.max(0, lam - 1)); }}>Quitar esta lámina</button>}
+      </div>
+      <label className="mp-campo"><span className="label">Texto encima (opcional)</span><input className="campo" value={l.titulo} placeholder="Esto es lo que me encuentro cada mañana" onChange={(e) => ponLamina(lam, { titulo: e.target.value })} /></label>
+      <span className="label">Las notificaciones de la lámina {lam + 1}</span>
+      {l.notis.map((n, k) => (
+        <div key={k} className="fr-burbuja">
+          <div className="me-fila">
+            <div className="seg">{Object.keys(APPS_NOTI).map((app) => <button key={app} type="button" className={n.app === app ? 'on' : ''} onClick={() => cambiarApp(lam, k, app)}>{APPS_NOTI[app].nombre || 'Otra'}</button>)}</div>
+            <Flechas i={k} n={l.notis.length} mov={(a, b) => ponLamina(lam, { notis: mover(l.notis, a, b) })} quitar={(a) => ponLamina(lam, { notis: l.notis.filter((_, j) => j !== a) })} />
+          </div>
+          <div className="me-fila">
+            <input className="campo" style={{ flex: 1 }} value={n.nombre} placeholder="Nombre de la app" onChange={(e) => ponNoti(lam, k, { nombre: e.target.value })} />
+            <input className="campo" style={{ flex: 1 }} value={n.cuenta} placeholder="Cuenta (opcional)" onChange={(e) => ponNoti(lam, k, { cuenta: e.target.value })} />
+            <input className="campo" style={{ width: 90 }} value={n.cuando} placeholder="ahora" onChange={(e) => ponNoti(lam, k, { cuando: e.target.value })} />
+          </div>
+          <input className="campo" value={n.remitente} placeholder="Quién (en negrita, opcional): p. ej. el nombre del lead" onChange={(e) => ponNoti(lam, k, { remitente: e.target.value })} />
+          <textarea className="campo" rows={2} value={n.texto} placeholder="Nuevo evento: Marta Navarro — mañana 10:30" onChange={(e) => ponNoti(lam, k, { texto: e.target.value })} />
+          <div className="me-fila">
+            <Subir texto={n.icono ? 'Cambiar icono' : 'Icono de la app'} donde={{ clave: `i${lam}-${k}`, i: lam, k, cual: 'icono' }} puesto={n.icono} quitar={() => ponNoti(lam, k, { icono: null })} />
+            <Subir texto={n.imagen ? 'Cambiar imagen' : 'Imagen de la derecha'} donde={{ clave: `g${lam}-${k}`, i: lam, k, cual: 'imagen' }} puesto={n.imagen} quitar={() => ponNoti(lam, k, { imagen: null })} />
+          </div>
+        </div>
+      ))}
+      {l.notis.length < MAX_NOTIS && <div className="me-fila"><button type="button" className="btn btn-sec" onClick={() => ponLamina(lam, { notis: [...l.notis, nueva(l.notis.at(-1)?.app || 'whatsapp')] })}><Icon name="plus" size={14} />Añadir notificación</button></div>}
+      <small className="t-dim">Los iconos y las imágenes los subes tú (JARVIS no lleva logos de otras marcas); recuerda el último de cada app. Sin icono sale un círculo con la inicial. Con varias láminas sale como carrusel. Úsalo con avisos que te han llegado de verdad.</small>
     </EditorBase>
   );
 }
@@ -571,9 +659,10 @@ const SECCIONES = [
   { id: 'carrusel', nombre: 'Carrusel', icono: 'layers', vacio: 'Aún no hay carruseles.', nuevo: 'Nuevo carrusel', ayuda: 'Varias láminas estilo tweet con tu cabecera: gancho, desarrollo y cierre. En Instagram sale como carrusel.' },
   { id: 'comentarios', nombre: 'Comentarios IG', icono: 'heart', vacio: 'Aún no hay comentarios.', nuevo: 'Nuevos comentarios', ayuda: 'Un hilo de comentarios de Instagram con tus respuestas (con tu usuario, tu foto y tu verificado).' },
   { id: 'recordatorios', nombre: 'Recordatorios', icono: 'checkCircle', vacio: 'Aún no hay recordatorios.', nuevo: 'Nuevos recordatorios', ayuda: 'Una lista de Recordatorios de iPhone: las tareas, marcadas o no, con su color.' },
+  { id: 'notificaciones', nombre: 'Notificaciones', icono: 'bell', vacio: 'Aún no hay notificaciones.', nuevo: 'Nuevas notificaciones', ayuda: 'La pantalla de bloqueo del móvil con notificaciones de Calendly, WhatsApp, Instagram o el setter. Con varias láminas, carrusel.' },
   { id: 'notion', nombre: 'Notion', icono: 'doc', vacio: 'Aún no hay páginas.', nuevo: 'Nueva página', ayuda: 'Una página de Notion: título, una propiedad y el texto con casillas, listas, encabezados y citas.' },
 ];
-const EDITORES = { carrusel: EditorCarrusel, comentarios: EditorComentarios, recordatorios: EditorRecordatorios, notion: EditorNotion };
+const EDITORES = { notificaciones: EditorNotificaciones, carrusel: EditorCarrusel, comentarios: EditorComentarios, recordatorios: EditorRecordatorios, notion: EditorNotion };
 const leerSeccion = () => { try { const v = localStorage.getItem('frases_seccion'); return SECCIONES.some((x) => x.id === v) ? v : 'frase'; } catch { return 'frase'; } };
 
 export default function Frases({ proyecto = null }) {
