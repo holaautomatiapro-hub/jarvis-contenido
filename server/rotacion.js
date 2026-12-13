@@ -1054,6 +1054,18 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       let horas = fecha === dia() ? libres.filter((h) => h > yaHora) : libres;
       // Lo que ya está programado (o ya ha salido) ese día por otro lado (Grok, tú…) también cuenta para el objetivo del día
       const caben = Math.max(0, c.porDia - otras - vivas.length);
+      // Hoy se ha quedado corto (p. ej. JARVIS estaba apagado o se quitó algo) y ya no quedan horas fijas para lo que
+      // falta: se reparte lo que falta entre ahora y el final de la franja, con al menos 10 minutos entre una y otra
+      if (fecha === dia() && horas.length < caben) {
+        const ini = Math.max(aMin(c.desde), aMin(yaHora) + 5);
+        const fin = aMin(c.hasta);
+        const n = Math.min(caben, Math.floor((fin - ini) / 10) + 1);
+        if (fin > ini && n > horas.length) {
+          const ocupadas = new Set(vivas.map((q) => q.hora));
+          const densas = [...new Set(Array.from({ length: n }, (_, i) => aHora(n === 1 ? ini : ini + Math.round((i * (fin - ini)) / (n - 1)))))].filter((h) => !ocupadas.has(h));
+          if (densas.length > horas.length) horas = densas;
+        }
+      }
       if (horas.length > caben) horas = caben ? [...new Set(Array.from({ length: caben }, (_, i) => horas[caben === 1 ? 0 : Math.round((i * (horas.length - 1)) / (caben - 1))]))] : [];
       if (!horas.length) return { fecha, programadas: 0, lleno: true };
       // Lo que ya está en la cola (programado y aún sin salir) no se repite: vuelve cuando se publique
