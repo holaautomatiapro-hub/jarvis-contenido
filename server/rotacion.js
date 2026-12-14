@@ -1343,6 +1343,42 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     }
     return quitadas;
   }
+  // Hoy y mañana no se quedan cortos: si les faltan publicaciones y todo el fondo ya está en la cola (no queda nada libre
+  // con que llenarlos), se traen las del final de la cola (las de los últimos días programados) a sus huecos. Lo que no
+  // encaje por la mezcla vuelve a la cola y la programación de la noche lo vuelve a poner al final.
+  async function adelantarDelFinal(fecha) {
+    const c = config();
+    const desde = sumar(dia(), 1);
+    const probadas = new Set();
+    let traidas = 0;
+    let faltaban = null;
+    for (let vuelta = 0; vuelta < 4; vuelta++) {
+      const { vivas, otras } = ocupacion(fecha);
+      const faltan = c.porDia - otras - vivas.length;
+      if (faltaban == null) faltaban = faltan;
+      if (faltan <= 0) break;
+      const traer = [];
+      for (const pl of rows(db.prepare('SELECT * FROM rotacion_plan WHERE fecha > ? AND pieza_id IS NOT NULL ORDER BY fecha DESC, hora DESC, id DESC'), fecha > desde ? fecha : desde)) {
+        if (traer.length >= faltan) break;
+        if (probadas.has(pl.fondo_id)) continue;
+        const p = piezaDe(pl.pieza_id);
+        if (!p || p.ig_estado || p.fecha !== pl.fecha || p.hora !== pl.hora) continue; // ya sale, dio error o la moviste tú
+        traer.push({ pl, p });
+      }
+      if (!traer.length) break;
+      for (const { pl, p } of traer) { probadas.add(pl.fondo_id); quitarDelPlan(pl, p); }
+      const r = await planificar(fecha, { completar: true, solo: traer.map((x) => x.pl.fondo_id) });
+      traidas += r.programadas || 0;
+      // Lo que no ha encajado (por la mezcla) vuelve a su día
+      const yaEnPlan = new Set(rows(db.prepare('SELECT fondo_id FROM rotacion_plan WHERE fecha >= ? AND pieza_id IS NOT NULL'), dia()).map((x) => x.fondo_id));
+      const porFecha = new Map();
+      for (const { pl } of traer) if (!yaEnPlan.has(pl.fondo_id)) porFecha.set(pl.fecha, [...(porFecha.get(pl.fecha) || []), pl.fondo_id]);
+      for (const [f, ids] of porFecha) { try { await planificar(f, { completar: true, solo: ids }); } catch { /* vuelve al final en la programación de la noche */ } }
+      if (!r.programadas) break;
+    }
+    if (traidas) apuntar('cola', `${fecha}: le faltaban ${faltaban}; ${traidas} traídas del final de la cola`);
+    return traidas;
+  }
   // Quita una publicación del plan (aún sin salir) y la pieza vuelve a la cola
   function quitarDelPlan(pl, p) {
     try { const { pieza } = jarvis.borrarPieza(p.id); if (pl.render) for (const x of pieza?.archivos || []) archivos.borrar(x.path); } catch { /* ya no estaba */ }
@@ -2010,6 +2046,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       let rellenadas = 0;
       for (let k = 0; k <= 1; k++) {
         try { rellenadas += (await planificar(sumar(dia(), k), { completar: true, solo })).programadas || 0; } catch (e) { log(`Rotación: ${e.message}`); }
+        try { rellenadas += await adelantarDelFinal(sumar(dia(), k)); } catch (e) { log(`Rotación: adelantar (${e.message})`); }
       }
       if (rehechas || rellenadas) bendecir(manana);
       cajasAlDia(true);
@@ -2063,6 +2100,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const nuevas = lasNuevas.length;
       const apartadas = desplazar({ clientes: lasNuevas.filter(esCliente).length, otros: lasNuevas.filter((f) => !esCliente(f)).length });
       const r = await rellenar(mirando ? 1 : null);
+      for (let k = 0; k <= 1; k++) { try { r.programadas += await adelantarDelFinal(sumar(dia(), k)); } catch (e) { log(`Rotación: adelantar (${e.message})`); } }
       try { bendecir(); } catch (e) { log(`Rotación: ${e.message}`); }
       if (r.programadas || apartadas) apuntar('cola', `${r.programadas} programadas (${r.dias.map((x) => `${x.fecha}: ${x.programadas}`).join(', ')})${apartadas ? ` · ${apartadas} republicaciones se retrasan para dejar sitio a lo nuevo` : ''}${r.errores.length ? ` · ${r.errores.length} con error` : ''}`);
       try { retitular(); } catch (e) { log(`Rotación: no se han podido poner los nombres de los reels (${e.message})`); }
@@ -2257,5 +2295,5 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return { activa: c.activa, trabajando: trabajando || enCiclo, publicadas: plan.filter((x) => x.pieza?.ig_estado === 'publicado').length, total: plan.length, proxima: plan.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null };
   }
 
-  return { rehacerFotosEnNegro, frasesAPost, verCaptionsClientes, ponerCaptionsClientes, actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, llenarCajas, verCajas, meterEnCaja, quitarDeCaja, devolverACaja, vaciarResiduos, juzgarEntrada, ordenarCaja, horaEnCaja, vuelta, revision, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
+  return { adelantarDelFinal, rehacerFotosEnNegro, frasesAPost, verCaptionsClientes, ponerCaptionsClientes, actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, llenarCajas, verCajas, meterEnCaja, quitarDeCaja, devolverACaja, vaciarResiduos, juzgarEntrada, ordenarCaja, horaEnCaja, vuelta, revision, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
 }

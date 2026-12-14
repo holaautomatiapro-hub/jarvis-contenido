@@ -1589,3 +1589,29 @@ test('si hoy se ha quedado corto y ya no quedan horas fijas, lo que falta se rep
     assert.ok(mins.slice(1).every((m, i) => m - mins[i] >= 10), `al menos 10 min entre una y otra: ${horas.join(' ')}`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('si hoy se queda corto y todo el fondo ya está en la cola, se traen piezas del final de la cola', { timeout: 90_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-adelantar-'));
+  try {
+    const ahora = new Date('2026-12-10T08:00:00');
+    const { db, jarvis, rot, nueva } = montar(dir, () => ahora);
+    rot.ponerAjustes({ porDia: 4, desde: '10:00', hasta: '20:00', porDelante: 3, aprender: false });
+    for (let i = 1; i <= 16; i++) rot.cambiarFondo(await nueva(`Pieza ${i}`), { tipo: i % 2 ? 'reflexion' : 'yo' });
+    await rot.ciclo();
+    const porDia = () => Object.fromEntries(rows(db, 'SELECT fecha, COUNT(*) AS n FROM rotacion_plan WHERE pieza_id IS NOT NULL GROUP BY fecha ORDER BY fecha').map((r) => [r.fecha, r.n]));
+    assert.deepEqual(porDia(), { '2026-12-10': 4, '2026-12-11': 4, '2026-12-12': 4, '2026-12-13': 4 });
+    // Se quitan 2 de hoy (borradas a mano): no queda nada libre en el fondo con que llenarlas
+    for (const pl of rows(db, "SELECT * FROM rotacion_plan WHERE fecha = '2026-12-10' ORDER BY hora LIMIT 2")) {
+      jarvis.borrarPieza(pl.pieza_id);
+      db.prepare('DELETE FROM rotacion_plan WHERE id = ?').run(pl.id);
+      db.prepare('UPDATE rotacion_fondo SET activa = 0 WHERE id = ?').run(pl.fondo_id); // y esas no vuelven
+    }
+    // La revisión de cada 15 minutos lo arregla sola
+    await rot.vuelta();
+    const d = porDia();
+    assert.equal(d['2026-12-10'], 4, JSON.stringify(d));
+    assert.equal(d['2026-12-13'], 2, 'salen del último día');
+    assert.equal(await rot.adelantarDelFinal('2026-12-10'), 0, 'lleno: no hace nada');
+
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
