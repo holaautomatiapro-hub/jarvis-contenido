@@ -1146,7 +1146,9 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     // Los testimonios de un cliente con caption propio (Ajustes) llevan ese, tal cual: no pasan por JARVIS
     const listaClientes = captionsClientes();
     const fijos = orden.map((f) => (esCliente(f) ? captionDeCliente(f.persona, listaClientes) : null));
-    const aRedactar = orden.map((f, i) => (fijos[i] ? null : i)).filter((i) => i !== null);
+    // Los pantallazos de éxito llevan solo tu caption predeterminado (el cierre), sin nada delante
+    const soloCierre = orden.map((f) => tipoDe(f) === 'exito' && Boolean(String(c.cierre || '').trim()));
+    const aRedactar = orden.map((f, i) => (fijos[i] || soloCierre[i] ? null : i)).filter((i) => i !== null);
     if (redactar && aRedactar.length) {
       const dirVista = dirRevision ? path.join(dirRevision, `rot-captions-${fecha}-${Date.now()}`) : null;
       try {
@@ -1173,7 +1175,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       ocupadas.add(hora);
       try {
         const r = await renderizar(f, tmp);
-        const caption = unirCaption(fijos[i] || cuerpos?.[i] || '', c.cierre);
+        const caption = soloCierre[i] ? String(c.cierre).trim() : unirCaption(fijos[i] || cuerpos?.[i] || '', c.cierre);
         const titulo = nombreReel(f);
         const p = jarvis.crearPieza({ titulo, estado: 'listo', formato: r.formato || 'reel', carpeta: 'Rotación', archivos: r.archivos || [r.archivo], caption, fecha, hora, origen_ref: `rotacion:${f.id}`, origen: 'dashboard', registrarActividad: false });
         const fila = db.prepare('INSERT INTO rotacion_plan (fecha, hora, fondo_id, pieza_id, render, titulo_auto) VALUES (?, ?, ?, ?, ?, ?)').run(fecha, hora, f.id, p.id, r.nuevo ? r.archivo.path : null, titulo);
@@ -1235,6 +1237,23 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     }
     return { ...verCaptionsClientes(), cambiadas };
   }
+  // Una vez: los pantallazos de éxito ya programados que aún no han salido pasan a llevar solo tu caption predeterminado
+  function exitosSoloCierre() {
+    if (aj.leer('rotacion_exito_cierre_v1', false)) return 0;
+    const cierre = String(config().cierre || '').trim();
+    if (!cierre) return 0;
+    let n = 0;
+    for (const r of rows(db.prepare(`SELECT f.*, pl.pieza_id AS plan_pieza FROM rotacion_plan pl JOIN rotacion_fondo f ON f.id = pl.fondo_id WHERE pl.pieza_id IS NOT NULL AND pl.fecha >= ?`), dia())) {
+      if (tipoDe(r) !== 'exito') continue;
+      const p = piezaDe(r.plan_pieza);
+      if (!p || p.estado === 'publicado' || ['publicado', 'procesando'].includes(p.ig_estado) || p.ig_media_id || p.caption === cierre) continue;
+      try { jarvis.actualizarPieza(p.id, { caption: cierre }); n++; } catch { /* la siguiente */ }
+    }
+    aj.guardar('rotacion_exito_cierre_v1', true);
+    if (n) { apuntar('plan', `Pantallazos de éxito: ${n} programados pasan a llevar solo tu caption predeterminado`); alCambiar(); }
+    return n;
+  }
+
   // Una vez: los vídeos de fotos (capturas) que siguen programados y aún no han salido se hicieron con la misma foto
   // difuminada de fondo; se rehacen con los huecos en negro. Mismo audio no: se toma el siguiente del banco.
   async function rehacerFotosEnNegro() {
@@ -2193,6 +2212,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       aj.guardar('rotacion_frases_post_v1', true);
       try { frasesAPost(); } catch (e) { apuntar('error', `Frases a post: ${e.message}`); }
     }
+    try { exitosSoloCierre(); } catch (e) { apuntar('error', `Caption de éxitos: ${e.message}`); }
     if (!aj.leer('rotacion_fotos_negro_v1')) {
       aj.guardar('rotacion_fotos_negro_v1', true);
       try { await rehacerFotosEnNegro(); } catch (e) { apuntar('error', `Fotos en negro: ${e.message}`); }
@@ -2331,5 +2351,5 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return { activa: c.activa, trabajando: trabajando || enCiclo, publicadas: plan.filter((x) => x.pieza?.ig_estado === 'publicado').length, total: plan.length, proxima: plan.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null };
   }
 
-  return { espaciarPosts, adelantarDelFinal, rehacerFotosEnNegro, frasesAPost, verCaptionsClientes, ponerCaptionsClientes, actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, llenarCajas, verCajas, meterEnCaja, quitarDeCaja, devolverACaja, vaciarResiduos, juzgarEntrada, ordenarCaja, horaEnCaja, vuelta, revision, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
+  return { exitosSoloCierre, espaciarPosts, adelantarDelFinal, rehacerFotosEnNegro, frasesAPost, verCaptionsClientes, ponerCaptionsClientes, actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, llenarCajas, verCajas, meterEnCaja, quitarDeCaja, devolverACaja, vaciarResiduos, juzgarEntrada, ordenarCaja, horaEnCaja, vuelta, revision, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
 }
