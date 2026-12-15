@@ -1653,3 +1653,28 @@ test('los posts de Frases salen como mucho uno al día y uno cada 3 días; los q
     assert.ok(separados(l), `posts muy juntos tras separar: ${l.join(' ')}`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('los pantallazos de éxito llevan solo tu caption predeterminado, sin nada delante; lo ya programado se corrige una vez', { timeout: 90_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-exito-'));
+  try {
+    const ahora = new Date('2026-12-10T08:00:00');
+    let pedidos = 0;
+    const redactar = async ({ prompt }) => { pedidos++; const n = (prompt.match(/^\d+\./gm) || []).length || 4; return JSON.stringify({ captions: Array.from({ length: 4 }, () => 'Texto escrito por JARVIS') }); };
+    const { db, jarvis, rot, nueva } = montar(dir, () => ahora, { redactar });
+    const cierre = 'Si no me conoces, soy Javi · Comenta «SETTER» 👇';
+    rot.ponerAjustes({ porDia: 2, desde: '10:00', hasta: '20:00', porDelante: 1, aprender: false, cierre });
+    const exito = await nueva('Pantallazo pago'); rot.cambiarFondo(exito, { tipo: 'exito' });
+    const otra = await nueva('Reflexión'); rot.cambiarFondo(otra, { tipo: 'reflexion' });
+    await rot.ciclo();
+    const cap = (fid) => { const pl = rows(db, 'SELECT * FROM rotacion_plan WHERE fondo_id = ? AND pieza_id IS NOT NULL', fid)[0]; return jarvis.leerPieza(pl.pieza_id); };
+    assert.equal(cap(exito).caption, cierre, 'el éxito, solo el caption predeterminado');
+    assert.equal(cap(otra).caption, `Texto escrito por JARVIS\n\n${cierre}`);
+    assert.ok(pedidos >= 1);
+    // Un éxito ya programado con texto delante (antes de este cambio): se deja solo el predeterminado, una vez
+    jarvis.actualizarPieza(cap(exito).id, { caption: `Algo delante\n\n${cierre}` });
+    assert.equal(rot.exitosSoloCierre(), 1);
+    assert.equal(cap(exito).caption, cierre);
+    assert.equal(cap(otra).caption, `Texto escrito por JARVIS\n\n${cierre}`, 'lo demás no se toca');
+    assert.equal(rot.exitosSoloCierre(), 0, 'solo una vez');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
