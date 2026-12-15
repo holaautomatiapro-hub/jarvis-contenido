@@ -1615,3 +1615,41 @@ test('si hoy se queda corto y todo el fondo ya está en la cola, se traen piezas
 
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('los posts de Frases salen como mucho uno al día y uno cada 3 días; los que quedaron juntos se separan', { timeout: 180_000 }, async () => {
+  const ff = await rutaFfmpeg();
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-posts-'));
+  try {
+    const ahora = new Date('2026-12-10T08:00:00');
+    const { db, jarvis, archivos, rot, nueva } = montar(dir, () => ahora);
+    rot.ponerAjustes({ porDia: 3, desde: '10:00', hasta: '20:00', porDelante: 7, aprender: false });
+    const foto = path.join(dir, 'frase.jpg');
+    assert.equal(spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:size=1080x1350', '-frames:v', '1', foto]).status, 0);
+    const frases = [];
+    for (let i = 1; i <= 5; i++) frases.push(jarvis.crearPieza({ titulo: `Frase ${i}`, estado: 'listo', formato: 'post', carpeta: 'Frases', origen_ref: `frase:${i}`, archivos: [await archivos.guardar(createReadStream(foto), { nombre: `frase-${i}.jpg`, mime: 'image/jpeg' })] }));
+    rot.anadirDeBiblioteca({ piezas: frases.map((f) => f.id) });
+    for (let i = 1; i <= 25; i++) rot.cambiarFondo(await nueva(`Pieza ${i}`), { tipo: 'reflexion' });
+    const fechasPost = () => rows(db, 'SELECT fecha, pieza_id FROM rotacion_plan WHERE pieza_id IS NOT NULL ORDER BY fecha, hora')
+      .filter((pl) => ['post', 'carrusel'].includes(jarvis.leerPieza(pl.pieza_id)?.formato)).map((pl) => pl.fecha);
+    const separados = (l) => l.every((d, i) => i === 0 || (new Date(d) - new Date(l[i - 1])) / 864e5 >= 3);
+    await rot.ciclo();
+    let l = fechasPost();
+    assert.ok(l.length >= 2, l.join(' '));
+    assert.ok(separados(l), `posts muy juntos: ${l.join(' ')}`);
+    // Varios posts metidos el mismo día (como pasaba antes): se deja uno y los otros vuelven a la cola
+    const dia = l[0];
+    const otros = rows(db, 'SELECT * FROM rotacion_plan WHERE pieza_id IS NOT NULL AND fecha = ?', dia).filter((pl) => !['post', 'carrusel'].includes(jarvis.leerPieza(pl.pieza_id)?.formato)).slice(0, 2);
+    const resto = rows(db, 'SELECT * FROM rotacion_plan WHERE pieza_id IS NOT NULL AND fecha > ?', dia).filter((pl) => ['post', 'carrusel'].includes(jarvis.leerPieza(pl.pieza_id)?.formato));
+    for (let i = 0; i < Math.min(otros.length, resto.length); i++) {
+      db.prepare('UPDATE rotacion_plan SET fecha = ?, hora = ? WHERE id = ?').run(dia, otros[i].hora, resto[i].id);
+      jarvis.actualizarPieza(resto[i].pieza_id, { fecha: dia, hora: otros[i].hora });
+      db.prepare('UPDATE rotacion_plan SET fecha = ?, hora = ? WHERE id = ?').run(resto[i].fecha, resto[i].hora, otros[i].id);
+      jarvis.actualizarPieza(otros[i].pieza_id, { fecha: resto[i].fecha, hora: resto[i].hora });
+    }
+    assert.ok(fechasPost().filter((d) => d === dia).length >= 2, 'el día quedó con varios posts');
+    assert.ok(await rot.espaciarPosts() >= 1);
+    l = fechasPost();
+    assert.equal(l.filter((d) => d === dia).length, 1, l.join(' '));
+    assert.ok(separados(l), `posts muy juntos tras separar: ${l.join(' ')}`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

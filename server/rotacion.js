@@ -1079,7 +1079,11 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const enSolo = (f) => !soloIds || soloIds.has(f.id) || Boolean(f.familia && soloFam.has(f.familia));
       const prio = prioridadCajas();
       const preparar = (f) => ({ ...conRendimiento(paraMezcla(f), ap), clase: esFoto(f) ? 'foto' : 'video', prioridad: prio.get(f.id) ?? (f.familia ? prio.get(`fam:${f.familia}`) : undefined) });
-      const pool = candidatasPlan(usados).filter(enSolo).map(preparar).sort(porPrioridad);
+      // Los posts de Frases (imagen 4:5 o carrusel): como mucho uno al día y uno cada 3 días más o menos
+      const bloqueoPost = postCerca(fecha);
+      let conPost = false;
+      const pool = candidatasPlan(usados).filter(enSolo).map(preparar).sort(porPrioridad)
+        .filter((f) => { if (!postDeFrase(f)) return true; if (bloqueoPost || conPost) return false; conPost = true; return true; });
       // Lo que no es de clientes, como siempre; los clientes, por turnos (ordenClientes)
       const eleccion = elegir({ fondo: pool.filter((f) => !esCliente(f)), n: horas.length, aprender: aprende, fecha });
       const { pendientes, descansan } = eleccion;
@@ -1263,6 +1267,36 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       rmSync(tmp, { recursive: true, force: true });
       if (rehechas) alCambiar();
     }
+  }
+
+  // ¿Hay un post de Frases programado (o ya salido) a menos de 3 días de esa fecha?
+  const DIAS_ENTRE_POSTS = 3;
+  const esPostPieza = (p) => ['post', 'carrusel'].includes(p?.formato);
+  function postCerca(fecha, sin = null) {
+    for (const pl of rows(db.prepare('SELECT id, pieza_id FROM rotacion_plan WHERE pieza_id IS NOT NULL AND fecha > ? AND fecha < ?'), sumar(fecha, -DIAS_ENTRE_POSTS), sumar(fecha, DIAS_ENTRE_POSTS))) {
+      if (pl.id === sin) continue;
+      const p = piezaDe(pl.pieza_id);
+      if (p && p.ig_estado !== 'error' && esPostPieza(p)) return true;
+    }
+    return false;
+  }
+  // Los posts de Frases que quedaron muy juntos (varios el mismo día o a menos de 3 días): se deja el primero y los demás
+  // vuelven a la cola; sus huecos se llenan con otras piezas. Lo publicado, lo que se está publicando y lo que moviste tú
+  // a mano no se toca.
+  async function espaciarPosts() {
+    let ultimo = null;
+    const dias = new Set();
+    let quitados = 0;
+    for (const pl of rows(db.prepare('SELECT * FROM rotacion_plan WHERE pieza_id IS NOT NULL AND fecha >= ? ORDER BY fecha, hora, id'), sumar(dia(), -(DIAS_ENTRE_POSTS - 1)))) {
+      const p = piezaDe(pl.pieza_id);
+      if (!p || p.ig_estado === 'error' || !esPostPieza(p)) continue;
+      const fijo = p.ig_estado || p.fecha !== pl.fecha || p.hora !== pl.hora || pl.fecha < dia();
+      if (!fijo && ultimo && pl.fecha < sumar(ultimo, DIAS_ENTRE_POSTS)) { quitarDelPlan(pl, p); dias.add(pl.fecha); quitados++; continue; }
+      ultimo = pl.fecha;
+    }
+    for (const d of [...dias].sort()) { try { await planificar(d, { completar: true }); } catch (e) { log(`Rotación: ${e.message}`); } }
+    if (quitados) apuntar('plan', `Posts de Frases: ${quitados} estaban muy juntos y vuelven a la cola (uno cada ${DIAS_ENTRE_POSTS} días)`);
+    return quitados;
   }
 
   // Una vez: lo de Frases que ya estaba programado como reel (y aún no ha salido) pasa a post 4:5 o carrusel
@@ -2035,6 +2069,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       try { nombresEnTitulo(); } catch (e) { log(`Rotación: nombres (${e.message})`); }
       // Solo hoy y mañana: los días de más adelante los arregla la programación de la noche, que los vuelve a llenar
       // al momento (aquí se quedarían vacíos hasta entonces)
+      try { await espaciarPosts(); } catch (e) { log(`Rotación: posts (${e.message})`); }
       const manana = sumar(dia(), 1);
       const devueltas = [];
       const rehechas = equilibrar({ hasta: manana, alQuitar: (id) => devueltas.push(id) });
@@ -2099,6 +2134,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const lasNuevas = agrupar(fondoMezcla(), enCola()).filter((f) => f.activa && !f.veces && !(esCliente(f) && vistos.has(clavePersona(f))));
       const nuevas = lasNuevas.length;
       const apartadas = desplazar({ clientes: lasNuevas.filter(esCliente).length, otros: lasNuevas.filter((f) => !esCliente(f)).length });
+      try { await espaciarPosts(); } catch (e) { log(`Rotación: posts (${e.message})`); }
       const r = await rellenar(mirando ? 1 : null);
       for (let k = 0; k <= 1; k++) { try { r.programadas += await adelantarDelFinal(sumar(dia(), k)); } catch (e) { log(`Rotación: adelantar (${e.message})`); } }
       try { bendecir(); } catch (e) { log(`Rotación: ${e.message}`); }
@@ -2295,5 +2331,5 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return { activa: c.activa, trabajando: trabajando || enCiclo, publicadas: plan.filter((x) => x.pieza?.ig_estado === 'publicado').length, total: plan.length, proxima: plan.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null };
   }
 
-  return { adelantarDelFinal, rehacerFotosEnNegro, frasesAPost, verCaptionsClientes, ponerCaptionsClientes, actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, llenarCajas, verCajas, meterEnCaja, quitarDeCaja, devolverACaja, vaciarResiduos, juzgarEntrada, ordenarCaja, horaEnCaja, vuelta, revision, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
+  return { espaciarPosts, adelantarDelFinal, rehacerFotosEnNegro, frasesAPost, verCaptionsClientes, ponerCaptionsClientes, actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, llenarCajas, verCajas, meterEnCaja, quitarDeCaja, devolverACaja, vaciarResiduos, juzgarEntrada, ordenarCaja, horaEnCaja, vuelta, revision, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
 }
