@@ -1086,8 +1086,10 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       // Los posts de Frases (imagen 4:5 o carrusel): como mucho uno al día y uno cada 3 días más o menos
       const bloqueoPost = postCerca(fecha);
       let conPost = false;
-      // Las versiones de un vídeo del Laboratorio: como mucho una al día; cada día la siguiente que no esté ya en la cola
-      const famDia = new Set(quedan.map((q) => leerFondo(q.fondo_id)?.familia).filter(Boolean));
+      // Las versiones de un vídeo del Laboratorio: como mucho una cada 3 días (programada o ya salida), cada vez la
+      // siguiente que no esté ya en la cola
+      const famDia = new Set(rows(db.prepare(`SELECT DISTINCT f.familia FROM rotacion_plan pl JOIN rotacion_fondo f ON f.id = pl.fondo_id
+        WHERE pl.pieza_id IS NOT NULL AND f.familia IS NOT NULL AND pl.fecha > ? AND pl.fecha < ?`), sumar(fecha, -DIAS_ENTRE_VERSIONES), sumar(fecha, DIAS_ENTRE_VERSIONES)).map((r) => r.familia));
       const pool = candidatasPlan(usados, famDia).filter(enSolo).map(preparar).sort(porPrioridad)
         .filter((f) => { if (!postDeFrase(f)) return true; if (bloqueoPost || conPost) return false; conPost = true; return true; });
       // Lo que no es de clientes, como siempre; los clientes, por turnos (ordenClientes)
@@ -1296,6 +1298,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
 
   // ¿Hay un post de Frases programado (o ya salido) a menos de 3 días de esa fecha?
   const DIAS_ENTRE_POSTS = 3;
+  const DIAS_ENTRE_VERSIONES = 3;
   const esPostPieza = (p) => ['post', 'carrusel'].includes(p?.formato);
   function postCerca(fecha, sin = null) {
     for (const pl of rows(db.prepare('SELECT id, pieza_id FROM rotacion_plan WHERE pieza_id IS NOT NULL AND fecha > ? AND fecha < ?'), sumar(fecha, -DIAS_ENTRE_POSTS), sumar(fecha, DIAS_ENTRE_POSTS))) {
