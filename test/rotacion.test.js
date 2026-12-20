@@ -1699,3 +1699,17 @@ test('las versiones de un vídeo del Laboratorio salen todas, en orden y como mu
     assert.deepEqual(salen.slice(0, 3), [1, 2, 3], `las que no han salido, en orden: ${salen.join(' ')}`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('orden de las versiones: original, gancho 1, 2 y 3 con el título 1; luego lo mismo con el título 2 y el 3', () => {
+  // Como las guarda el Laboratorio: el original es hook -1; orden = título × 100 + hook
+  const fondo = [];
+  let id = 1;
+  for (const t of [3, 1, 2]) for (const h of [3, -1, 2, 1]) fondo.push({ id: id++, familia: 'motor:1:5', orden: t * 100 + h, activa: true, veces: 0, t, h });
+  const salen = [];
+  for (let i = 0; i < 12; i++) {
+    const r = agrupar(fondo, new Set(), new Set())[0];
+    salen.push(`${r.h === -1 ? 'O' : `G${r.h}`}·T${r.t}`);
+    fondo.find((f) => f.id === r.id).veces = 1;
+  }
+  assert.deepEqual(salen, ['O·T1', 'G1·T1', 'G2·T1', 'G3·T1', 'O·T2', 'G1·T2', 'G2·T2', 'G3·T2', 'O·T3', 'G1·T3', 'G2·T3', 'G3·T3']);
+});
