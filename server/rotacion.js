@@ -339,11 +339,15 @@ export function ordenClientes(clientes, ultima = new Map()) {
   return out;
 }
 
-// Las versiones de un mismo vídeo del Laboratorio (el mismo vídeo con otros ganchos y títulos) salen de una en una: la
-// familia cuenta como una sola pieza y, cada vez que le toca (una vez por vuelta al fondo), sale su siguiente versión:
-// sin gancho · título 1, gancho 1 · título 1, gancho 2 · título 1… y luego lo mismo con el título 2; al acabar, vuelta a
-// empezar. ocupadas: ids del fondo que ya están en el plan (si una versión está, la familia entera también).
-export function agrupar(fondo, ocupadas = new Set()) {
+// Las versiones de un mismo vídeo del Laboratorio (el mismo vídeo con otros ganchos y títulos) salen de una en una, en
+// orden: sin gancho · título 1, gancho 1 · título 1, gancho 2 · título 1… y luego lo mismo con el título 2; al acabar,
+// vuelta a empezar. ocupadas: ids del fondo que ya están en el plan.
+// Sin famFuera (la forma de antes): si una versión está en el plan, la familia entera también.
+// Con famFuera (al programar un día): las familias que ya tienen una versión ese día no entran (una al día como mucho);
+// las demás dan su siguiente versión que no esté ya en la cola. Mientras queden versiones sin salir ninguna vez, la
+// siguiente cuenta como nueva (sale delante, como lo nuevo); cuando han salido todas, la familia vuelve a contar como
+// una sola pieza ya publicada.
+export function agrupar(fondo, ocupadas = new Set(), famFuera = null) {
   const sueltas = [];
   const familias = new Map();
   for (const f of fondo) {
@@ -351,12 +355,12 @@ export function agrupar(fondo, ocupadas = new Set()) {
     familias.set(f.familia, [...(familias.get(f.familia) || []), f]);
   }
   const reps = [];
-  for (const g of familias.values()) {
-    if (g.some((f) => ocupadas.has(f.id))) continue;
-    const vivas = g.filter((f) => f.activa);
+  for (const [fam, g] of familias.entries()) {
+    if (famFuera ? famFuera.has(fam) : g.some((f) => ocupadas.has(f.id))) continue;
+    const vivas = g.filter((f) => f.activa && (!famFuera || !ocupadas.has(f.id)));
     if (!vivas.length) continue;
     const sig = [...vivas].sort((a, b) => (a.veces || 0) - (b.veces || 0) || (a.orden ?? 0) - (b.orden ?? 0) || a.id - b.id)[0];
-    reps.push({ ...sig, veces: g.reduce((s, f) => s + (f.veces || 0), 0), ultima: g.map((f) => f.ultima).filter(Boolean).sort().pop() || null, pendiente: g.some((f) => f.pendiente), versiones: g.length });
+    reps.push({ ...sig, veces: famFuera && !sig.veces ? 0 : g.reduce((s, f) => s + (f.veces || 0), 0), ultima: g.map((f) => f.ultima).filter(Boolean).sort().pop() || null, pendiente: g.some((f) => f.pendiente), versiones: g.length });
   }
   return [...sueltas, ...reps].sort((a, b) => a.id - b.id);
 }
@@ -803,7 +807,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
   }
   // Fuera de la programación: lo que está en residuos y lo que aún está en la entrada (JARVIS no ha visto si sirve)
   const fueraHoy = () => new Set([...rows(db.prepare('SELECT fondo_id FROM rotacion_caja_fuera')).map((r) => r.fondo_id), ...rows(db.prepare('SELECT id FROM rotacion_fondo WHERE util IS NULL')).map((r) => r.id)]);
-  const candidatasPlan = (ocupadas) => { enlazarLaboratorio(); return agrupar(conTipo(), new Set([...ocupadas, ...fueraHoy()])); };
+  const candidatasPlan = (ocupadas, famFuera = null) => { enlazarLaboratorio(); return agrupar(conTipo(), new Set([...ocupadas, ...fueraHoy()]), famFuera); };
   // El orden que le diste en los contenedores (lo de antes, primero)
   // El orden de los contenedores (por pieza y, de las versiones del Laboratorio, por vídeo: sale la versión que toca)
   const prioridadCajas = () => {
@@ -1082,7 +1086,11 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       // Los posts de Frases (imagen 4:5 o carrusel): como mucho uno al día y uno cada 3 días más o menos
       const bloqueoPost = postCerca(fecha);
       let conPost = false;
-      const pool = candidatasPlan(usados).filter(enSolo).map(preparar).sort(porPrioridad)
+      // Las versiones de un vídeo del Laboratorio: como mucho una cada 3 días (programada o ya salida), cada vez la
+      // siguiente que no esté ya en la cola
+      const famDia = new Set(rows(db.prepare(`SELECT DISTINCT f.familia FROM rotacion_plan pl JOIN rotacion_fondo f ON f.id = pl.fondo_id
+        WHERE pl.pieza_id IS NOT NULL AND f.familia IS NOT NULL AND pl.fecha > ? AND pl.fecha < ?`), sumar(fecha, -DIAS_ENTRE_VERSIONES), sumar(fecha, DIAS_ENTRE_VERSIONES)).map((r) => r.familia));
+      const pool = candidatasPlan(usados, famDia).filter(enSolo).map(preparar).sort(porPrioridad)
         .filter((f) => { if (!postDeFrase(f)) return true; if (bloqueoPost || conPost) return false; conPost = true; return true; });
       // Lo que no es de clientes, como siempre; los clientes, por turnos (ordenClientes)
       const eleccion = elegir({ fondo: pool.filter((f) => !esCliente(f)), n: horas.length, aprender: aprende, fecha });
@@ -1290,6 +1298,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
 
   // ¿Hay un post de Frases programado (o ya salido) a menos de 3 días de esa fecha?
   const DIAS_ENTRE_POSTS = 3;
+  const DIAS_ENTRE_VERSIONES = 3;
   const esPostPieza = (p) => ['post', 'carrusel'].includes(p?.formato);
   function postCerca(fecha, sin = null) {
     for (const pl of rows(db.prepare('SELECT id, pieza_id FROM rotacion_plan WHERE pieza_id IS NOT NULL AND fecha > ? AND fecha < ?'), sumar(fecha, -DIAS_ENTRE_POSTS), sumar(fecha, DIAS_ENTRE_POSTS))) {
@@ -1378,7 +1387,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     const porId = new Map(fondoMezcla().map((f) => [f.id, f]));
     const limite = new Date(ahora().getTime() + 30 * 60_000);
     const antes = db.prepare(`SELECT 1 FROM rotacion_plan p2 JOIN rotacion_fondo f2 ON f2.id = p2.fondo_id
-      WHERE p2.pieza_id IS NOT NULL AND p2.id <> ? AND (p2.fondo_id = ? OR (? IS NOT NULL AND f2.familia = ?)) AND (p2.fecha < ? OR (p2.fecha = ? AND p2.hora < ?)) LIMIT 1`);
+      WHERE p2.pieza_id IS NOT NULL AND p2.id <> ? AND p2.fondo_id = ? AND (p2.fecha < ? OR (p2.fecha = ? AND p2.hora < ?)) LIMIT 1`);
     let quitadas = 0;
     let quedanC = clientes;
     let quedanO = otros;
@@ -1389,7 +1398,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const p = piezaDe(pl.pieza_id);
       if (!p || ['publicado', 'procesando', 'error'].includes(p.ig_estado)) continue;
       if (new Date(`${pl.fecha}T${p.hora || pl.hora}:00`) < limite) continue;
-      if (!antes.get(pl.id, pl.fondo_id, pl.familia, pl.familia, pl.fecha, pl.fecha, pl.hora)) continue; // lo nuevo no se aparta
+      if (!antes.get(pl.id, pl.fondo_id, pl.fecha, pl.fecha, pl.hora)) continue; // lo nuevo (también una versión que aún no ha salido) no se aparta
       quitarDelPlan(pl, p);
       if (deCliente && quedanC) quedanC--; else quedanO--;
       quitadas++;
