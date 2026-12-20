@@ -1452,9 +1452,7 @@ test('cuando se rehace mañana durante el día, se vuelve a llenar también con 
     ahora = new Date('2026-12-10T08:20:00');
     await rot.revisar();
     assert.ok(rows(db, 'SELECT detalle FROM rotacion_registro').some((x) => /se rehacen/.test(x.detalle || '')), 'mañana se ha rehecho');
-    // Con lo que hay libre no da para llenarlo sin juntar clientes: se queda corto un rato…
-    assert.ok(manana().length < 4);
-    // …y en cuanto sale lo de hoy, la siguiente pasada lo vuelve a llenar (sin esperar a la programación de la noche)
+    // Ahora las versiones que aún no están en la cola también sirven para llenarlo; en todo caso, en cuanto sale lo de hoy, la siguiente pasada lo vuelve a llenar (sin esperar a la programación de la noche)
     db.prepare("UPDATE piezas SET ig_estado = 'publicado', estado = 'publicado', publicar_ig = 0, ig_publicado_en = ? WHERE fecha = '2026-12-10' AND origen_ref LIKE 'rotacion:%'").run(new Date('2026-12-10T10:00:00').toISOString());
     ahora = new Date('2026-12-10T10:40:00');
     await rot.revisar();
@@ -1676,5 +1674,28 @@ test('los pantallazos de éxito llevan solo tu caption predeterminado, sin nada 
     assert.equal(cap(exito).caption, cierre);
     assert.equal(cap(otra).caption, `Texto escrito por JARVIS\n\n${cierre}`, 'lo demás no se toca');
     assert.equal(rot.exitosSoloCierre(), 0, 'solo una vez');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('las versiones de un vídeo del Laboratorio salen todas, en orden y como mucho una al día', { timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-versiones-'));
+  try {
+    const ahora = new Date('2026-12-10T08:00:00');
+    const { db, rot, nueva } = montar(dir, () => ahora);
+    rot.ponerAjustes({ porDia: 3, desde: '10:00', hasta: '20:00', porDelante: 6, aprender: false });
+    // Un vídeo con 4 versiones (sin gancho · título 1, gancho 1 · título 1, sin gancho · título 2, gancho 1 · título 2)
+    const vs = [];
+    for (const [k, orden] of [0, 1, 100, 101].entries()) { const id = await nueva(`Versión ${k + 1}`); vs.push(id); db.prepare("UPDATE rotacion_fondo SET familia = 'motor:7:1', orden = ? WHERE id = ?").run(orden, id); }
+    for (let i = 1; i <= 8; i++) await nueva(`Pieza ${i}`);
+    // Una versión ya salió antes (como pasa en tu Engine): las demás siguen contando como nuevas
+    db.prepare("UPDATE rotacion_fondo SET veces = 1, ultima = '2026-12-01' WHERE id = ?").run(vs[0]);
+    await rot.ciclo();
+    const plan = rows(db, 'SELECT fecha, fondo_id FROM rotacion_plan WHERE pieza_id IS NOT NULL ORDER BY fecha, hora');
+    const deVersiones = plan.filter((pl) => vs.includes(pl.fondo_id));
+    const porDia = {};
+    for (const pl of deVersiones) porDia[pl.fecha] = (porDia[pl.fecha] || 0) + 1;
+    assert.ok(Object.values(porDia).every((n) => n === 1), `como mucho una al día: ${JSON.stringify(porDia)}`);
+    const salen = deVersiones.map((pl) => vs.indexOf(pl.fondo_id));
+    assert.deepEqual(salen.slice(0, 3), [1, 2, 3], `las que no han salido, en orden: ${salen.join(' ')}`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
