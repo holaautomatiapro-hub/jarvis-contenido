@@ -3069,3 +3069,10 @@ button.rot-item-titulo:hover { text-decoration: underline; }
 .fr-fondo > small { flex: 1; min-width: 220px; align-self: center; }
 .fr-modo { align-self: flex-start; }
 .fr-intensidad { display: flex; flex-direction: column; gap: 2px; font-size: 12px; } .fr-intensidad input { width: 120px; }
+/* El fondo del Loop Engine: seleccionar varias */
+.rot-sel { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 10px; margin-bottom: 10px; border-radius: 10px; border: 1px solid var(--border-soft); background: var(--panel-2, var(--panel-3)); }
+.rot-sel-todas { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.rot-ficha { position: relative; }
+.rot-ficha-sel { position: absolute; top: 12px; left: 12px; z-index: 1; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: rgba(0, 0, 0, .55); cursor: pointer; }
+.rot-ficha-sel input { width: 16px; height: 16px; cursor: pointer; }
+.rot-ficha.marcada { outline: 2px solid var(--accent, #7c3aed); outline-offset: -1px; }
