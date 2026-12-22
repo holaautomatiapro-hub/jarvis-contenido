@@ -286,6 +286,33 @@ function Fondo({ tipo: cual, onClose }) {
   const revisar = tipo === 'revisar';
   const eliminar = (ids) => window.confirm(ids.length === 1 ? '¿Eliminarla? Se borra de la biblioteca y no se vuelve a traer.' : `¿Eliminar las ${ids.length}? Se borran de la biblioteca y no se vuelven a traer.`) && hacer(() => api('/api/rotacion/fondo/eliminar', { method: 'POST', body: { ids } }));
   const meter = (ids) => hacer(() => api('/api/rotacion/fondo/meter', { method: 'POST', body: { ids } }));
+  // Selección de varias: las acciones van una a una (lo de una versión del Laboratorio vale para todo su vídeo)
+  const [sel, setSel] = useState([]);
+  const [haciendo, setHaciendo] = useState(null);
+  const vivos = new Set(items.map((x) => x.id));
+  const marcadas = sel.filter((id) => vivos.has(id));
+  const todas = items.length > 0 && items.every((x) => marcadas.includes(x.id));
+  const alternarSel = (id) => setSel((l) => (l.includes(id) ? l.filter((y) => y !== id) : [...l, id]));
+  const aVarias = async (texto, fn, confirmar = null) => {
+    if (!marcadas.length || (confirmar && !window.confirm(confirmar))) return;
+    setError(null);
+    const fallos = [];
+    for (let k = 0; k < marcadas.length; k++) {
+      setHaciendo(`${texto} ${k + 1} de ${marcadas.length}…`);
+      try { await fn(marcadas[k]); } catch (e) { fallos.push(e.message); }
+    }
+    setHaciendo(null);
+    if (fallos.length) setError(`${fallos.length} no se han podido cambiar: ${fallos[0]}`);
+    setSel([]);
+    recargar();
+  };
+  const patch = (body) => (id) => api(`/api/rotacion/fondo/${id}`, { method: 'PATCH', body });
+  const enBloque = async (texto, fn, confirmar = null) => {
+    if (!marcadas.length || (confirmar && !window.confirm(confirmar))) return;
+    setError(null); setHaciendo(`${texto}…`);
+    try { await fn(marcadas); setSel([]); } catch (e) { setError(e.message); }
+    setHaciendo(null); recargar();
+  };
   return (
     <Modal titulo={`El fondo · ${nombre} (${items.length})`} onClose={onClose} ancho={980}>
       {error && <div className="aviso error">{error}</div>}
@@ -296,10 +323,33 @@ function Fondo({ tipo: cual, onClose }) {
           <button className="btn btn-sec" onClick={() => eliminar(items.map((x) => x.id))}><Icon name="trash" size={14} />Eliminar todas</button>
         </div>
       )}
+      {!revisar && items.length > 0 && (
+        <div className="rot-sel">
+          <label className="rot-sel-todas"><input type="checkbox" checked={todas} onChange={() => setSel(todas ? [] : items.map((x) => x.id))} />{marcadas.length ? `${marcadas.length} seleccionadas` : 'Seleccionar todas'}</label>
+          {haciendo ? <small className="t-dim">{haciendo}</small> : marcadas.length > 0 && (
+            <div className="motor-fila">
+              <button className="chip" onClick={() => aVarias('Pausando', patch({ activa: false }))}>Pausar</button>
+              <button className="chip" onClick={() => aVarias('Reactivando', patch({ activa: true }))}>Reactivar</button>
+              <button className="chip" title="Las mete en su contenedor del día para que se programen esta noche" onClick={() => enBloque('Metiendo', (ids) => api('/api/rotacion/cajas/meter', { method: 'POST', body: { ids } }))}><Icon name="plus" />Al contenedor</button>
+              <select className="chip" value="" onChange={(e) => { const t = e.target.value; e.target.value = ''; if (t) aVarias('Cambiando el tipo', patch({ tipo: t })); }}>
+                <option value="">Cambiar tipo…</option>
+                {Object.entries(TIPOS).map(([k, t]) => <option key={k} value={k}>{t.largo}</option>)}
+              </select>
+              <button className="chip" onClick={() => aVarias('Marcando', patch({ cliente: true }))}>Cliente hablando ✓</button>
+              <button className="chip" onClick={() => aVarias('Marcando', patch({ cliente: false }))}>No es cliente</button>
+              <button className="chip" title="El mismo nombre = la misma persona (los testimonios van por turnos de cliente)" onClick={() => { const n = window.prompt('¿Quién es el cliente en todas las seleccionadas? (nombre y apellido; vacío si no se sabe)', ''); if (n !== null) aVarias('Poniendo el nombre', patch({ cliente: true, persona: n })); }}>Poner nombre…</button>
+              <button className="chip" onClick={() => aVarias('Sacando', (id) => api(`/api/rotacion/fondo/${id}`, { method: 'DELETE' }), `¿Sacar las ${marcadas.length} del Engine? (Siguen en la biblioteca.)`)}><Icon name="x" />Sacar</button>
+              <button className="chip" onClick={() => enBloque('Eliminando', (ids) => api('/api/rotacion/fondo/eliminar', { method: 'POST', body: { ids } }), `¿Eliminar las ${marcadas.length}? Se borran de la biblioteca y no se vuelven a traer.`)}><Icon name="trash" />Eliminar</button>
+              <button className="chip" onClick={() => setSel([])}>Quitar selección</button>
+            </div>
+          )}
+        </div>
+      )}
       {!lista ? <div className="vacio">Cargando…</div> : !items.length ? <div className="vacio">No hay nada aquí.</div> : (
         <div className="rot-fondo">
           {items.map((x) => (
-            <div key={x.id} className={`rot-ficha${x.activa || revisar ? '' : ' apagada'}`}>
+            <div key={x.id} className={`rot-ficha${x.activa || revisar ? '' : ' apagada'}${marcadas.includes(x.id) ? ' marcada' : ''}`}>
+              {!revisar && <label className="rot-ficha-sel" title="Seleccionar"><input type="checkbox" checked={marcadas.includes(x.id)} onChange={() => alternarSel(x.id)} /></label>}
               <Mini a={x.archivo} />
               <small title={x.titulo || x.descripcion || ''}>{x.titulo || x.descripcion || x.archivo?.nombre}</small>
               {x.error && <small className="motor-err">{x.error}</small>}
