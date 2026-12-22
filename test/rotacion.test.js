@@ -1718,3 +1718,27 @@ test('orden de las versiones: original, gancho 1, 2 y 3 con el título 1; luego 
   }
   assert.deepEqual(salen, ['O·T1', 'G1·T1', 'G2·T1', 'G3·T1', 'O·T2', 'G1·T2', 'G2·T2', 'G3·T2', 'O·T3', 'G1·T3', 'G2·T3', 'G3·T3']);
 });
+
+test('si bajas las publicaciones al día o pausas piezas, lo ya programado se ajusta', { timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-ajustar-'));
+  try {
+    const ahora = new Date('2026-12-10T08:00:00');
+    const { db, rot, nueva } = montar(dir, () => ahora);
+    rot.ponerAjustes({ porDia: 4, desde: '10:00', hasta: '20:00', porDelante: 3, aprender: false });
+    const ids = [];
+    for (let i = 1; i <= 16; i++) ids.push(await nueva(`Pieza ${i}`));
+    const clientes = ids.slice(0, 3);
+    for (const [k, id] of clientes.entries()) rot.cambiarFondo(id, { cliente: true, persona: `Cliente${k}` });
+    await rot.ciclo();
+    const porDia = () => Object.fromEntries(rows(db, 'SELECT fecha, COUNT(*) AS n FROM rotacion_plan WHERE pieza_id IS NOT NULL GROUP BY fecha ORDER BY fecha').map((r) => [r.fecha, r.n]));
+    assert.ok(Object.values(porDia()).some((n) => n === 4), JSON.stringify(porDia()));
+    assert.ok(rows(db, 'SELECT fondo_id FROM rotacion_plan WHERE pieza_id IS NOT NULL').some((r) => clientes.includes(r.fondo_id)), 'había clientes programados');
+    // 2 al día y sin los testimonios (pausados)
+    rot.ponerAjustes({ porDia: 2 });
+    for (const id of clientes) rot.cambiarFondo(id, { activa: false });
+    await rot.ciclo();
+    assert.ok(Object.values(porDia()).every((n) => n <= 2), JSON.stringify(porDia()));
+    assert.ok(!rows(db, 'SELECT fondo_id FROM rotacion_plan WHERE pieza_id IS NOT NULL').some((r) => clientes.includes(r.fondo_id)), 'los pausados ya no están programados');
+    assert.ok(rows(db, 'SELECT detalle FROM rotacion_registro').some((x) => /vuelven a la cola|salen de lo programado/.test(x.detalle || '')));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
