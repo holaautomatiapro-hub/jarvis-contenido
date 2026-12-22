@@ -1245,6 +1245,47 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     }
     return { ...verCaptionsClientes(), cambiadas };
   }
+  // La cola sigue a tus Ajustes y a lo que pausas: lo pausado sale de lo programado y, si bajas las publicaciones al día,
+  // lo que sobra de cada día vuelve a la cola (primero lo que se republica, de lo último del día hacia atrás). No se toca
+  // lo publicado, lo que se está publicando, lo que sale en menos de 30 minutos ni lo que moviste tú a mano.
+  function ajustarCola() {
+    const c = config();
+    const limite = new Date(ahora().getTime() + 30 * 60_000);
+    const porId = new Map(conTipo().map((f) => [f.id, f]));
+    const movible = (pl, p) => p && !['publicado', 'procesando'].includes(p.ig_estado) && !p.ig_media_id && p.estado !== 'publicado'
+      && p.fecha === pl.fecha && (p.hora || pl.hora) === pl.hora && new Date(`${pl.fecha}T${pl.hora}:00`) >= limite;
+    let pausadas = 0;
+    let sobran = 0;
+    for (const pl of rows(db.prepare('SELECT * FROM rotacion_plan WHERE fecha >= ? AND pieza_id IS NOT NULL ORDER BY fecha, hora'), dia())) {
+      const f = porId.get(pl.fondo_id);
+      if (f && f.activa) continue;
+      const p = piezaDe(pl.pieza_id);
+      if (!movible(pl, p)) continue;
+      quitarDelPlan(pl, p);
+      pausadas++;
+    }
+    const fechas = rows(db.prepare('SELECT DISTINCT fecha FROM rotacion_plan WHERE fecha >= ? AND pieza_id IS NOT NULL ORDER BY fecha'), dia()).map((r) => r.fecha);
+    const antes = db.prepare('SELECT 1 FROM rotacion_plan WHERE fondo_id = ? AND id <> ? AND pieza_id IS NOT NULL AND (fecha < ? OR (fecha = ? AND hora < ?)) LIMIT 1');
+    for (const fecha of fechas) {
+      const { vivas, otras } = ocupacion(fecha);
+      let exceso = vivas.length + otras - c.porDia;
+      if (exceso <= 0) continue;
+      const candidatas = [...vivas].sort((a, b) => b.hora.localeCompare(a.hora))
+        .map((pl) => ({ pl, p: piezaDe(pl.pieza_id), repe: Boolean(antes.get(pl.fondo_id, pl.id, pl.fecha, pl.fecha, pl.hora)) || (porId.get(pl.fondo_id)?.veces || 0) > 1 }))
+        .filter((x) => movible(x.pl, x.p));
+      for (const x of [...candidatas.filter((y) => y.repe), ...candidatas.filter((y) => !y.repe)]) {
+        if (exceso <= 0) break;
+        quitarDelPlan(x.pl, x.p);
+        exceso--;
+        sobran++;
+      }
+    }
+    if (pausadas) apuntar('plan', `${pausadas} ${pausadas === 1 ? 'pieza pausada sale' : 'piezas pausadas salen'} de lo programado`);
+    if (sobran) apuntar('plan', `Ajustes: ${c.porDia} al día; ${sobran} ${sobran === 1 ? 'publicación sobraba y vuelve' : 'publicaciones sobraban y vuelven'} a la cola`);
+    if (pausadas || sobran) alCambiar();
+    return { pausadas, sobran };
+  }
+
   // Una vez: los pantallazos de éxito ya programados que aún no han salido pasan a llevar solo tu caption predeterminado
   function exitosSoloCierre() {
     if (aj.leer('rotacion_exito_cierre_v1', false)) return 0;
@@ -2097,6 +2138,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       try { nombresEnTitulo(); } catch (e) { log(`Rotación: nombres (${e.message})`); }
       // Solo hoy y mañana: los días de más adelante los arregla la programación de la noche, que los vuelve a llenar
       // al momento (aquí se quedarían vacíos hasta entonces)
+      try { ajustarCola(); } catch (e) { log(`Rotación: ajustar la cola (${e.message})`); }
       try { await espaciarPosts(); } catch (e) { log(`Rotación: posts (${e.message})`); }
       const manana = sumar(dia(), 1);
       const devueltas = [];
@@ -2162,6 +2204,7 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
       const lasNuevas = agrupar(fondoMezcla(), enCola()).filter((f) => f.activa && !f.veces && !(esCliente(f) && vistos.has(clavePersona(f))));
       const nuevas = lasNuevas.length;
       const apartadas = desplazar({ clientes: lasNuevas.filter(esCliente).length, otros: lasNuevas.filter((f) => !esCliente(f)).length });
+      try { ajustarCola(); } catch (e) { log(`Rotación: ajustar la cola (${e.message})`); }
       try { await espaciarPosts(); } catch (e) { log(`Rotación: posts (${e.message})`); }
       const r = await rellenar(mirando ? 1 : null);
       for (let k = 0; k <= 1; k++) { try { r.programadas += await adelantarDelFinal(sumar(dia(), k)); } catch (e) { log(`Rotación: adelantar (${e.message})`); } }
@@ -2360,5 +2403,5 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return { activa: c.activa, trabajando: trabajando || enCiclo, publicadas: plan.filter((x) => x.pieza?.ig_estado === 'publicado').length, total: plan.length, proxima: plan.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null };
   }
 
-  return { exitosSoloCierre, espaciarPosts, adelantarDelFinal, rehacerFotosEnNegro, frasesAPost, verCaptionsClientes, ponerCaptionsClientes, actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, llenarCajas, verCajas, meterEnCaja, quitarDeCaja, devolverACaja, vaciarResiduos, juzgarEntrada, ordenarCaja, horaEnCaja, vuelta, revision, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
+  return { ajustarCola, exitosSoloCierre, espaciarPosts, adelantarDelFinal, rehacerFotosEnNegro, frasesAPost, verCaptionsClientes, ponerCaptionsClientes, actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, llenarCajas, verCajas, meterEnCaja, quitarDeCaja, devolverACaja, vaciarResiduos, juzgarEntrada, ordenarCaja, horaEnCaja, vuelta, revision, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
 }
