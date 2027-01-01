@@ -1742,3 +1742,27 @@ test('si bajas las publicaciones al día o pausas piezas, lo ya programado se aj
     assert.ok(rows(db, 'SELECT detalle FROM rotacion_registro').some((x) => /vuelven a la cola|salen de lo programado/.test(x.detalle || '')));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('«Vaciar lo programado»: el Engine se pone en pausa y se borra lo programado que no ha salido; lo demás no se toca', { timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'jarvis-vaciar-'));
+  try {
+    const ahora = new Date('2026-12-10T08:00:00');
+    const { db, jarvis, rot, nueva } = montar(dir, () => ahora);
+    rot.ponerAjustes({ activa: true, porDia: 3, desde: '10:00', hasta: '20:00', porDelante: 3, aprender: false });
+    for (let i = 1; i <= 12; i++) await nueva(`Pieza ${i}`);
+    await rot.ciclo();
+    const plan = rows(db, 'SELECT * FROM rotacion_plan WHERE pieza_id IS NOT NULL ORDER BY fecha, hora');
+    assert.ok(plan.length >= 9);
+    // Una ya publicada y una pieza tuya fuera del Engine
+    db.prepare("UPDATE piezas SET ig_estado = 'publicado', estado = 'publicado' WHERE id = ?").run(plan[0].pieza_id);
+    const mia = jarvis.crearPieza({ titulo: 'Mía', estado: 'listo', fecha: '2026-12-11', hora: '12:00' });
+    const r = rot.vaciarProgramado();
+    assert.equal(r.borradas, plan.length - 1);
+    assert.equal(rot.config().activa, false, 'el Engine queda en pausa');
+    assert.deepEqual(rows(db, 'SELECT pieza_id FROM rotacion_plan WHERE pieza_id IS NOT NULL').map((x) => x.pieza_id), [plan[0].pieza_id], 'solo queda lo publicado');
+    assert.ok(jarvis.leerPieza(plan[0].pieza_id), 'lo publicado sigue');
+    assert.throws(() => jarvis.leerPieza(plan[1].pieza_id), /no existe/, 'lo programado se borra del calendario');
+    assert.ok(jarvis.leerPieza(mia.id), 'lo tuyo fuera del Engine no se toca');
+    assert.equal(rot.fondo().length, 12, 'el fondo se queda como está');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

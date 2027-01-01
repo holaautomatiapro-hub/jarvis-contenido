@@ -1245,6 +1245,24 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     }
     return { ...verCaptionsClientes(), cambiadas };
   }
+  // Dejar de publicar en masa: el Engine se pone en pausa y se borra del calendario todo lo que tenía programado y aún no
+  // ha salido (sus vídeos preparados también). Lo publicado y lo que se está publicando en ese momento no se toca; lo que
+  // programaste tú fuera del Engine, tampoco. El fondo se queda como está, por si un día lo vuelves a poner en marcha.
+  function vaciarProgramado() {
+    ponerAjustes({ activa: false });
+    let borradas = 0;
+    for (const pl of rows(db.prepare('SELECT * FROM rotacion_plan WHERE fecha >= ? AND pieza_id IS NOT NULL ORDER BY fecha, hora'), sumar(dia(), -1))) {
+      const p = piezaDe(pl.pieza_id);
+      if (p && (['publicado', 'procesando'].includes(p.ig_estado) || p.ig_media_id || p.estado === 'publicado')) continue;
+      if (p) quitarDelPlan(pl, p);
+      else db.prepare('DELETE FROM rotacion_plan WHERE id = ?').run(pl.id);
+      borradas++;
+    }
+    apuntar('plan', `Loop Engine en pausa y calendario vaciado: ${borradas} ${borradas === 1 ? 'publicación programada borrada' : 'publicaciones programadas borradas'}`);
+    alCambiar();
+    return { borradas };
+  }
+
   // La cola sigue a tus Ajustes y a lo que pausas: lo pausado sale de lo programado y, si bajas las publicaciones al día,
   // lo que sobra de cada día vuelve a la cola (primero lo que se republica, de lo último del día hacia atrás). No se toca
   // lo publicado, lo que se está publicando, lo que sale en menos de 30 minutos ni lo que moviste tú a mano.
@@ -2403,5 +2421,5 @@ export function createRotacion({ db, jarvis, archivos, publicadorIg = null, inst
     return { activa: c.activa, trabajando: trabajando || enCiclo, publicadas: plan.filter((x) => x.pieza?.ig_estado === 'publicado').length, total: plan.length, proxima: plan.find((x) => x.hora > ya && x.pieza?.ig_estado !== 'publicado')?.hora || null };
   }
 
-  return { ajustarCola, exitosSoloCierre, espaciarPosts, adelantarDelFinal, rehacerFotosEnNegro, frasesAPost, verCaptionsClientes, ponerCaptionsClientes, actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, llenarCajas, verCajas, meterEnCaja, quitarDeCaja, devolverACaja, vaciarResiduos, juzgarEntrada, ordenarCaja, horaEnCaja, vuelta, revision, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
+  return { vaciarProgramado, ajustarCola, exitosSoloCierre, espaciarPosts, adelantarDelFinal, rehacerFotosEnNegro, frasesAPost, verCaptionsClientes, ponerCaptionsClientes, actividad, estado, panel, reintentar, ponerAjustes, config, audios, subirAudio, rutaAudio, borrarAudio, fondo, candidatas, anadirDeBiblioteca, cambiarFondo, marcas, llenarCajas, verCajas, meterEnCaja, quitarDeCaja, devolverACaja, vaciarResiduos, juzgarEntrada, ordenarCaja, horaEnCaja, vuelta, revision, quitarFondo, eliminarFondo, eliminarVarias, meterVarias, ingerir, planificar, completarYRepartir, ciclo, rellenar, revisar, iniciar, parar, limpiar, verPlan, dia, sumar };
 }
